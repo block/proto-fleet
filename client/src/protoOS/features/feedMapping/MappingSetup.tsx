@@ -9,7 +9,7 @@ import {
 import { Alert } from "@/shared/assets/icons";
 import Button, { variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
-import Dialog from "@/shared/components/Dialog";
+import Dialog, { ConfirmDialog } from "@/shared/components/Dialog";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 
 const phases: Record<string, string> = {
@@ -352,53 +352,45 @@ export function MappingSetup({
         </Dialog>
       ) : null}
       {open && verify ? (
-        <Dialog
+        <ConfirmDialog
           open
           manageFocus
           title="Verify hashboard wiring?"
+          cancelText="Back"
+          confirmText="Queue verification"
+          confirmDisabled={!state.canVerify}
+          whileBusy="dismissible"
           onDismiss={() => setVerify(false)}
-          buttons={[
-            { text: "Back", variant: variants.secondary, onClick: () => setVerify(false) },
-            {
-              text: "Queue verification",
-              variant: variants.primary,
-              disabled: !state.canVerify,
-              onClick: async () => {
-                await state.verify(verifyBoards.map((board) => board.mac));
-                setVerify(false);
-              },
-            },
-          ]}
+          onConfirm={async () => {
+            await state.verify(verifyBoards.map((board) => board.mac));
+            setVerify(false);
+          }}
         >
           <p className="text-300">
             Queue checks for {verifyBoards.length} hashboards. Each check can briefly stop and restart a hashboard.
             Verification does not change the configured physical locations.
           </p>
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
       {open && clearUnknown ? (
-        <Dialog
+        <ConfirmDialog
           open
           manageFocus
           title="Clear the unknown mapping result?"
+          cancelText="Back"
+          confirmText="I checked the controller"
+          whileBusy="dismissible"
           onDismiss={() => setClearUnknown(false)}
-          buttons={[
-            { text: "Back", variant: variants.secondary, onClick: () => setClearUnknown(false) },
-            {
-              text: "I checked the controller",
-              variant: variants.primary,
-              onClick: () => {
-                state.clear();
-                setClearUnknown(false);
-              },
-            },
-          ]}
+          onConfirm={() => {
+            state.clear();
+            setClearUnknown(false);
+          }}
         >
           <p className="text-300">
             Confirm that you checked the controller and feed power states. Clearing this browser record does not cancel
             a mapping run.
           </p>
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
     </>
   );

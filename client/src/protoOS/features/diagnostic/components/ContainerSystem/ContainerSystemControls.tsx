@@ -11,7 +11,7 @@ import { toFanReversalReadback, useDryCoolerHold } from "@/protoOS/features/cont
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import Stat from "@/shared/components/Stat";
 import Switch from "@/shared/components/Switch";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
@@ -187,27 +187,24 @@ function ContainerSystemControlCards({
     return `${setpointLabel(item.name)}${suffix ? ` (${suffix})` : ""}`;
   };
   const confirmation = powerConfirmation ? (
-    <Dialog
+    <ConfirmDialog
       title={powerConfirmation.title}
       subtitle={powerConfirmation.subtitle}
       manageFocus
       preventScroll
+      confirmText={powerConfirmation.action}
+      confirmVariant={
+        powerConfirmation.name === MAIN_BREAKER && !powerConfirmation.value ? variants.danger : variants.primary
+      }
+      confirmDisabled={controlPending || (coolerLocked && powerConfirmation.name.startsWith("dry_cooler"))}
+      whileBusy="dismissible"
       onDismiss={() => setPowerConfirmation(undefined)}
-      buttons={[
-        { text: "Cancel", variant: variants.secondary, onClick: () => setPowerConfirmation(undefined) },
-        {
-          text: powerConfirmation.action,
-          variant:
-            powerConfirmation.name === MAIN_BREAKER && !powerConfirmation.value ? variants.danger : variants.primary,
-          disabled: controlPending || (coolerLocked && powerConfirmation.name.startsWith("dry_cooler")),
-          onClick: () => {
-            setPowerConfirmation(undefined);
-            if (useMinerStore.getState().connectionGeneration === powerConfirmation.generation) {
-              saveControl(powerConfirmation.name, powerConfirmation.value, powerConfirmation.label);
-            }
-          },
-        },
-      ]}
+      onConfirm={() => {
+        setPowerConfirmation(undefined);
+        if (useMinerStore.getState().connectionGeneration === powerConfirmation.generation) {
+          saveControl(powerConfirmation.name, powerConfirmation.value, powerConfirmation.label);
+        }
+      }}
     />
   ) : null;
 

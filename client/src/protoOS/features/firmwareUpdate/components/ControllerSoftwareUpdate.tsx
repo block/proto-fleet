@@ -1,4 +1,5 @@
 import { useState } from "react";
+import StopTrackingDialog from "./StopTrackingDialog";
 import type {
   ControllerRollout,
   ControllerRolloutPhase,
@@ -316,27 +317,14 @@ export default function ControllerSoftwareUpdate({
         </Dialog>
       ) : null}
       {open && releasing ? (
-        <Dialog
-          title="Stop tracking this update?"
+        <StopTrackingDialog
           subtitle={
             tracking
               ? "This browser will no longer show it. Nothing changes on the controllers."
               : "This browser will no longer show it. The uploaded package may stay on the controllers. You cannot discard it here later."
           }
-          subtitleSize="text-300"
-          manageFocus
+          onStop={state.release}
           onDismiss={() => setConfirmingRelease(false)}
-          buttons={[
-            { text: "Keep tracking", variant: "secondary", onClick: () => setConfirmingRelease(false) },
-            {
-              text: "Stop tracking",
-              variant: "primary",
-              onClick: () => {
-                state.release();
-                setConfirmingRelease(false);
-              },
-            },
-          ]}
         />
       ) : null}
     </div>

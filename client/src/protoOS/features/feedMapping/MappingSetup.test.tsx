@@ -8,6 +8,7 @@ import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import ContainerUnlocatedHashboards from "@/protoOS/components/UnlocatedHashboards";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+import { createDeferred } from "@/tests/deferred";
 
 function MappingSetup(props: Omit<Parameters<typeof FeedMappingProvider>[0], "children">) {
   return (
@@ -129,6 +130,8 @@ test("a failed active-run read blocks new writes without hiding unlocated boards
 
 test("queues wiring verification only after confirmation and only for the displayed boards", async () => {
   const mapping = api();
+  const verification = createDeferred();
+  mapping.verify.mockReturnValueOnce(verification.promise);
   mapping.assess.mockResolvedValue({ ...assessment, mode: "switch_ports" });
   render(<MappingSetup mapping={mapping} deviceId="ct1" />);
   const dialog = await open();
@@ -139,6 +142,10 @@ test("queues wiring verification only after confirmation and only for the displa
   fireEvent.click(within(confirm).getByRole("button", { name: "Queue verification" }));
   await waitFor(() => expect(mapping.verify).toHaveBeenCalledTimes(1));
   expect(mapping.verify.mock.calls[0][0]).toEqual(["aa:bb:cc:00:00:01"]);
+  expect(within(confirm).getByRole("button", { name: "Queue verification" })).toBeDisabled();
+  expect(within(confirm).getByRole("button", { name: "Back" })).toBeEnabled();
+  await act(async () => verification.resolve());
+  expect(await screen.findByRole("dialog", { name: "Hashboard mapping" })).toHaveTextContent("Verification is queued.");
 });
 
 test("does not send Start if the device view unmounts during the preflight read", async () => {

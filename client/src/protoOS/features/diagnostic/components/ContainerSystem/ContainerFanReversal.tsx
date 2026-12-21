@@ -24,7 +24,7 @@ import {
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import Modal from "@/shared/components/Modal";
 import Select from "@/shared/components/Select";
 import Stat from "@/shared/components/Stat";
@@ -173,26 +173,21 @@ export default function ContainerFanReversal({ settingsPending, dryCoolerAuto, o
       <p className="text-200 text-text-primary-70">{availability.reason}</p>
     ) : null;
   const confirmation = confirming ? (
-    <Dialog
+    <ConfirmDialog
       title="Fan reversal"
       subtitle={`Reverse ${scope} for ${confirming.durationMinutes} minutes?`}
       manageFocus
       preventScroll
+      confirmText="Reverse fans"
+      confirmDisabled={!availability.available}
+      whileBusy="dismissible"
       onDismiss={() => setConfirming(undefined)}
-      buttons={[
-        { text: "Cancel", variant: variants.secondary, onClick: () => setConfirming(undefined) },
-        {
-          text: "Reverse fans",
-          variant: variants.primary,
-          disabled: !availability.available,
-          onClick: () => {
-            const { durationMinutes, generation: confirmedGeneration } = confirming;
-            setConfirming(undefined);
-            if (!availability.available) return;
-            void send(durationMinutes, confirmedGeneration);
-          },
-        },
-      ]}
+      onConfirm={() => {
+        const { durationMinutes, generation: confirmedGeneration } = confirming;
+        setConfirming(undefined);
+        if (!availability.available) return;
+        void send(durationMinutes, confirmedGeneration);
+      }}
     />
   ) : null;
 

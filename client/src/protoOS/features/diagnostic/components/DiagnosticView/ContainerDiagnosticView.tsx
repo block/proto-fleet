@@ -31,7 +31,7 @@ import { useFlowUnit, useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { ChevronDown } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import StatusCircle from "@/shared/components/StatusCircle";
 import type { StatusCircleStatus } from "@/shared/components/StatusCircle/constants";
@@ -640,7 +640,7 @@ const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; sett
         <WholeContainerControls settings={settings} />
       </div>
       {confirmation && confirmation.generation === generation ? (
-        <Dialog
+        <ConfirmDialog
           title={`${confirmation.on ? "Power on" : "Power off"} ${confirmation.label}?`}
           subtitle={
             outletTarget
@@ -653,16 +653,12 @@ const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; sett
           }
           manageFocus
           preventScroll
+          confirmText={confirmation.on ? "Power on" : "Power off"}
+          confirmVariant={confirmation.on ? variants.primary : variants.danger}
+          confirmDisabled={locked}
+          whileBusy="dismissible"
           onDismiss={() => setConfirmation(undefined)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setConfirmation(undefined) },
-            {
-              text: confirmation.on ? "Power on" : "Power off",
-              variant: confirmation.on ? variants.primary : variants.danger,
-              disabled: locked,
-              onClick: confirm,
-            },
-          ]}
+          onConfirm={confirm}
         />
       ) : null}
     </section>
