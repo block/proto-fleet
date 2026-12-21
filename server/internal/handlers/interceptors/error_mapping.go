@@ -44,6 +44,10 @@ func mapError(err error) error {
 		return nil
 	}
 
+	if errors.Is(err, context.Canceled) && fleeterror.CodeOf(err) == connect.CodeInternal {
+		return fleeterror.NewCanceledError().ConnectError()
+	}
+
 	var fleetErr fleeterror.FleetError
 	if errors.As(err, &fleetErr) {
 		return fleetErr.ConnectError()

@@ -19,6 +19,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestResolveDeviceCommandRoutesPreservesCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// The canceled context must stop the transaction before it needs a connection.
+	svc := &Service{}
+	_, err := svc.resolveDeviceCommandRoutes(ctx, 1, []resolvedDevice{{id: 1, identifier: "controller"}})
+
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 func TestContainerMiningReadBoundsAuthorizationAndPreservesCallerDeadline(t *testing.T) {
 	for _, action := range []string{"status", "power_target"} {
 		for _, callerTimeout := range []time.Duration{0, time.Second} {
