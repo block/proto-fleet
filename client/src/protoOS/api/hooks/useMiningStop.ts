@@ -1,35 +1,12 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
+import { type CommandCallbacks, useMinerCommand } from "./useMinerCommand";
 
-import { ErrorProps } from "@/protoOS/api/apiResponseTypes";
-
-import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import { useAuthRetry } from "@/protoOS/store";
-
-interface StopMiningProps {
-  onError?: (err: ErrorProps) => void;
-  onSuccess?: () => void;
-}
-
-const useMiningStop = () => {
-  const { adapter } = useMinerHosting();
-  const [pending, setPending] = useState<boolean>(false);
-  const authRetry = useAuthRetry();
-
+export const useMiningStop = () => {
+  const { pending, run } = useMinerCommand();
   const stopMining = useCallback(
-    ({ onError, onSuccess }: StopMiningProps = {}) => {
-      if (!adapter) return;
-
-      setPending(true);
-      authRetry({
-        request: (header) => adapter.stopMining(header),
-        onSuccess,
-        onError,
-      }).finally(() => setPending(false));
-    },
-    [adapter, authRetry],
+    (callbacks: CommandCallbacks = {}) => run((adapter, params) => adapter.stopMining(params), callbacks),
+    [run],
   );
 
   return useMemo(() => ({ pending, stopMining }), [pending, stopMining]);
 };
-
-export { useMiningStop };

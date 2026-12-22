@@ -21,8 +21,8 @@ import { observationState } from "@/protoOS/features/diagnostic/components/Diagn
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { plantComponentLabel, plantName } from "@/protoOS/utils/plantLabels";
-import Button, { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import Button from "@/shared/components/Button";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useNow } from "@/shared/hooks/useNow";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
@@ -162,24 +162,19 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
   ];
 
   const dialog = confirming ? (
-    <Dialog
+    <ConfirmDialog
       title={COPY[confirming.action].title}
       subtitle={COPY[confirming.action].subtitle}
       manageFocus
       preventScroll
+      confirmText={COPY[confirming.action].button}
+      whileBusy="dismissible"
       onDismiss={() => setConfirming(undefined)}
-      buttons={[
-        { text: "Cancel", variant: variants.secondary, onClick: () => setConfirming(undefined) },
-        {
-          text: COPY[confirming.action].button,
-          variant: variants.primary,
-          onClick: () => {
-            const { action, generation } = confirming;
-            setConfirming(undefined);
-            void send(action, generation);
-          },
-        },
-      ]}
+      onConfirm={() => {
+        const { action, generation } = confirming;
+        setConfirming(undefined);
+        void send(action, generation);
+      }}
     />
   ) : null;
 

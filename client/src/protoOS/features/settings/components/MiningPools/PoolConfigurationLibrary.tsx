@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CONTAINER_MINING_PAUSED } from "./constants";
 import PoolConfigurationUpdates, { PoolConfigurationUpdateResults } from "./PoolConfigurationUpdates";
 import PoolHashboards, { UnassignedHashboards } from "./PoolHashboards";
 import {
@@ -167,7 +168,7 @@ export default function PoolConfigurationLibrary({
       </div>
       {noGroupSpace ? <p role="status">{MINING_GROUP_LIMIT_MESSAGE}</p> : null}
       {configuration.suspended ? (
-        <Callout intent="warning" prefixIcon={<Alert />} title="Container mining is paused." />
+        <Callout intent="warning" prefixIcon={<Alert />} title={CONTAINER_MINING_PAUSED} />
       ) : null}
       {inventoryWarning ? (
         <div role="alert" className="flex flex-col gap-3">

@@ -23,8 +23,8 @@ import ComponentSection from "@/protoOS/features/diagnostic/components/Component
 import type { ModuleNode } from "@/protoOS/store/contract";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
-import Button, { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import Button from "@/shared/components/Button";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import { pushToast } from "@/shared/features/toaster";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
@@ -356,21 +356,16 @@ export default function ModuleVoltageSection({
         ) : null}
       </div>
       {editing?.kind === "fixed" && range ? (
-        <Dialog
+        <ConfirmDialog
           title="Set a fixed module voltage?"
           subtitle="Applies to every hashboard in this module and stops automatic voltage tuning for them until you switch back."
           manageFocus
           preventScroll
+          confirmText="Set voltage"
+          confirmDisabled={!parsed || "error" in parsed}
+          whileBusy="dismissible"
           onDismiss={() => setEditing(undefined)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setEditing(undefined) },
-            {
-              text: "Set voltage",
-              variant: variants.primary,
-              disabled: !parsed || "error" in parsed,
-              onClick: confirmFixed,
-            },
-          ]}
+          onConfirm={confirmFixed}
         >
           <Input
             id="module-fixed-voltage"
@@ -386,26 +381,21 @@ export default function ModuleVoltageSection({
             error={editing.touched && parsed && "error" in parsed ? parsed.error : undefined}
           />
           <p className="mt-2 text-200 text-text-primary-70">Supported range: {formatRange(range)}.</p>
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
       {editing?.kind === "automatic" ? (
-        <Dialog
+        <ConfirmDialog
           title="Return to automatic voltage?"
           subtitle="Firmware tunes every hashboard in this module again."
           manageFocus
           preventScroll
+          confirmText="Use automatic voltage"
+          whileBusy="dismissible"
           onDismiss={() => setEditing(undefined)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setEditing(undefined) },
-            {
-              text: "Use automatic voltage",
-              variant: variants.primary,
-              onClick: () => {
-                setEditing(undefined);
-                void send(undefined);
-              },
-            },
-          ]}
+          onConfirm={() => {
+            setEditing(undefined);
+            void send(undefined);
+          }}
         />
       ) : null}
     </ComponentSection>

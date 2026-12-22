@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import ContainerHealthModal from "./ContainerHealthModal";
 import { useComponentHardware, useComponentTelemetry } from "./hooks";
 import type { ComponentAddress, ProtoOSStatusModalProps } from "./types";
-import { buildComponentStatusProps, transformErrorsForModal } from "./utils";
+import { buildComponentStatusProps, componentStatusTitle, getStatusButtons, transformErrorsForModal } from "./utils";
 import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 import { useErrors as useRefreshErrors } from "@/protoOS/api/hooks/useErrors";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
@@ -13,10 +13,8 @@ import { useDeviceType, useIsSleeping, useMinerStore } from "@/protoOS/store";
 import type { ComponentRef } from "@/protoOS/store/contract";
 import { isPlantAlarmError, useDetailedErrors } from "@/protoOS/store/hooks/useMinerStatus";
 import { componentName, resolveComponentAddress } from "@/protoOS/store/utils/componentSelection";
-import { variants } from "@/shared/components/Button";
 import { StatusModal as SharedStatusModal } from "@/shared/components/StatusModal";
 import type { ComponentStatusData, MinerStatusData } from "@/shared/components/StatusModal/types";
-import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 
 /**
  * Status modal for a rig. It connects the ProtoOS store to the shared
@@ -92,23 +90,10 @@ const RigStatusModal = ({ open, onClose, componentAddress, showBackButton = true
       other: transformErrorsForModal(errors.filter(isPlantAlarmError), name),
     };
 
-    // Build buttons
-    const buttons = [];
-    if (isSleeping) {
-      buttons.push({
-        text: "Wake miner",
-        variant: variants.secondary,
-        onClick: () => {
-          handleClose();
-          wakeMiner();
-        },
-      });
-    }
-    buttons.push({
-      text: "Done",
-      variant: variants.primary,
-      onClick: handleClose,
-    });
+    const onWake = () => {
+      handleClose();
+      wakeMiner();
+    };
 
     return {
       props: {
@@ -118,7 +103,7 @@ const RigStatusModal = ({ open, onClose, componentAddress, showBackButton = true
         isSleeping,
       },
       title: "Miner status",
-      buttons,
+      buttons: getStatusButtons({ onClick: handleClose }, isSleeping ? onWake : undefined),
       onDismiss: handleClose,
     };
   }, [errors, name, title, subtitle, isSleeping, handleClose, wakeMiner]);
@@ -141,14 +126,8 @@ const RigStatusModal = ({ open, onClose, componentAddress, showBackButton = true
 
       return {
         props,
-        title: `${getComponentTitle(props.componentType)} · ${name(ref)}`,
-        buttons: [
-          {
-            text: "Done",
-            variant: variants.primary,
-            onClick: handleClose,
-          },
-        ],
+        title: componentStatusTitle(props.componentType, name(ref)),
+        buttons: getStatusButtons({ onClick: handleClose }),
         onDismiss: handleClose,
         onNavigateBack: () => setComponent(undefined),
       };

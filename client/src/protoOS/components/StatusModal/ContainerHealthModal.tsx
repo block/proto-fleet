@@ -3,7 +3,7 @@ import { useComponentHardware, useComponentTelemetry } from "./hooks";
 import { miningStatusLabels } from "./scopeHealth";
 import type { ProtoOSStatusModalProps } from "./types";
 import { useScopeHealth } from "./useScopeHealth";
-import { buildComponentStatusProps, transformErrorsForModal } from "./utils";
+import { buildComponentStatusProps, componentStatusTitle, getStatusButtons, transformErrorsForModal } from "./utils";
 import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 import { useErrors } from "@/protoOS/api/hooks/useErrors";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
@@ -26,7 +26,6 @@ import StatusModalLayout from "@/shared/components/StatusModal/StatusModalLayout
 import type { ErrorData } from "@/shared/components/StatusModal/types";
 import { formatReportedTimestamp } from "@/shared/components/StatusModal/utils";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
-import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 const ContainerHealthModal = ({
@@ -111,9 +110,7 @@ const ContainerHealthModal = ({
   const dismiss = back ?? onClose;
   const componentType = supplyNotice ? "psu" : detail?.componentType;
   const dialogLabel =
-    componentType && label
-      ? `${getComponentTitle(componentType)} · ${label}`
-      : `${summary?.label ?? "Container"} status`;
+    componentType && label ? componentStatusTitle(componentType, label) : `${summary?.label ?? "Container"} status`;
   const rows = summary
     ? [
         ...transformErrorsForModal(summary.errors, name, setComponent, now).map((row) => ({
@@ -165,12 +162,10 @@ const ContainerHealthModal = ({
       iconAriaLabel={back ? `Back to ${summary?.label ?? "container"}` : "Close dialog"}
       onIconClick={back}
       onDismiss={dismiss}
-      buttons={[
-        ...(!component && scope.kind === "container" && onWake
-          ? [{ text: "Wake miner", variant: "secondary" as const, onClick: onWake }]
-          : []),
-        { text: "Done", variant: "primary", onClick: dismiss, dismissModalOnClick: false },
-      ]}
+      buttons={getStatusButtons(
+        { onClick: dismiss, dismissModalOnClick: false },
+        !component && scope.kind === "container" ? onWake : undefined,
+      )}
     >
       {refresh.error || readings.error ? (
         <p role="alert">Could not refresh component health. Displayed readings and issues may be out of date.</p>

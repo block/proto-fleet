@@ -263,6 +263,7 @@ describe("confirmation", () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/does not fix or clear a hardware fault/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(dialog).not.toBeInTheDocument();
     expect(mocks.adapter.muteContainerAlarm).not.toHaveBeenCalled();
 
     fireEvent.click(button("Reset alarms"));
