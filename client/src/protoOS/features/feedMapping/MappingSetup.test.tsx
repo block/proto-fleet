@@ -134,9 +134,13 @@ test("queues wiring verification only after confirmation and only for the displa
   mapping.verify.mockReturnValueOnce(verification.promise);
   mapping.assess.mockResolvedValue({ ...assessment, mode: "switch_ports" });
   render(<MappingSetup mapping={mapping} deviceId="ct1" />);
-  const dialog = await open();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Verify hashboards" }));
-  const confirm = await screen.findByRole("dialog", { name: "Verify hashboard wiring?" });
+  await open();
+  const verify = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Verify hashboards" }));
+    return screen.getByRole("dialog", { name: "Verify hashboard wiring?" });
+  };
+  fireEvent.click(within(verify()).getByRole("button", { name: "Back" }));
+  const confirm = verify();
   expect(confirm).toHaveTextContent("briefly stop and restart");
   expect(mapping.verify).not.toHaveBeenCalled();
   fireEvent.click(within(confirm).getByRole("button", { name: "Queue verification" }));
@@ -202,6 +206,24 @@ test("a second uncertain start cannot be dismissed as the previous completed run
   expect(await screen.findByText("Mapping outcome is unknown")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Dismiss run result" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Clear saved attempt" })).toBeInTheDocument();
+});
+
+test("keeps an unknown result until the operator confirms the controller check", async () => {
+  const mapping = api();
+  mapping.start.mockRejectedValue(new Error("Connection lost"));
+  render(<MappingSetup mapping={mapping} deviceId="ct1" />);
+  fireEvent.click(within(await open()).getByRole("button", { name: "Refresh mapping" }));
+  await screen.findByText("Mapping outcome is unknown");
+  const clear = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Clear saved attempt" }));
+    return screen.getByRole("dialog", { name: "Clear the unknown mapping result?" });
+  };
+
+  fireEvent.click(within(clear()).getByRole("button", { name: "Back" }));
+  expect(readMappingAttempts("ct1")).toHaveLength(1);
+  fireEvent.click(within(clear()).getByRole("button", { name: "I checked the controller" }));
+  expect(screen.queryByRole("dialog", { name: "Clear the unknown mapping result?" })).not.toBeInTheDocument();
+  expect(readMappingAttempts("ct1")).toEqual([]);
 });
 
 test("a wiring-only controller can verify without a hard mapping manager", async () => {
