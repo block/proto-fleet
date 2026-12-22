@@ -46,6 +46,7 @@ const LegacyMiningPools = () => {
           username: pool?.username || "",
           password: "",
           priority: pool?.priority ?? index,
+          v2_authority_pubkey: pool?.v2AuthorityPubkey || "",
         };
       });
       // eslint-disable-next-line react-hooks/set-state-in-effect -- sync local pools when upstream poolsInfo query resolves
