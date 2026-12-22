@@ -2187,6 +2187,7 @@ func (s *SQLDeviceStore) GetPairedDevicesByMACAddresses(ctx context.Context, mac
 	result := make(map[string]*stores.PairedDeviceInfo, len(rows))
 	for _, row := range rows {
 		result[row.MacAddress] = &stores.PairedDeviceInfo{
+			DeviceID:                   row.DeviceID,
 			DeviceIdentifier:           row.DeviceIdentifier,
 			MacAddress:                 row.MacAddress,
 			SerialNumber:               row.SerialNumber.String,

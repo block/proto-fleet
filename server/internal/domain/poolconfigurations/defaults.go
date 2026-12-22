@@ -47,6 +47,15 @@ func (s *Service) SetDefault(ctx context.Context, accountID, id string, version 
 	return err
 }
 
+// HasDefault reports whether the account has a default configuration. Fleet
+// applies that configuration to equipment that the account receives.
+func (s *Service) HasDefault(ctx context.Context, accountID string) (bool, error) {
+	return withAuthority(ctx, s, accountID, Read, func(q sqlc.Querier, p Principal) (bool, error) {
+		id, err := defaultConfigurationID(ctx, q, p.Scope)
+		return id != "", err
+	})
+}
+
 // The default pool receives work from newly admitted equipment, so account keys
 // cannot select, move, clear or edit it, even with pool-management capability.
 func accountKeyDefaultError() error {
