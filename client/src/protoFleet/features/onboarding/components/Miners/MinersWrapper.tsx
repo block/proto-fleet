@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
+import { foremanImportSummary } from "./foremanImportSummary";
 import Miners from "./Miners";
 import { type MinerDiscoveryMode, type RemoteDiscoveryReadiness } from "./types";
 import { DeviceIdentifierListSchema } from "@/protoFleet/api/generated/common/v1/device_selector_pb";
@@ -453,12 +454,18 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
               importPools: false,
               importGroups: true,
               importRacks: true,
+              importTags: true,
               pairedDeviceIdentifiers: selectedMinerIdentifiers.filter((id) => !failedIds.has(id)),
-              onSuccess: () => {},
+              onSuccess: (response) => {
+                const message = foremanImportSummary(response);
+                if (message) {
+                  pushToast({ message, status: TOAST_STATUSES.success });
+                }
+              },
               onError: (error) => {
                 console.error("Foreman complete import failed:", error);
                 pushToast({
-                  message: "Miners added but failed to import groups, racks, and names from Foreman.",
+                  message: "Miners added but failed to import groups, racks, tags, and names from Foreman.",
                   status: TOAST_STATUSES.error,
                 });
               },

@@ -7,7 +7,8 @@ service ForemanImportService {
   // Does NOT create pools/groups/racks — call CompleteImport after pairing.
   rpc ImportFromForeman(ImportFromForemanRequest) returns (ImportFromForemanResponse);
 
-  // Creates pools/groups/racks and assigns paired devices to their collections.
+  // Creates groups and racks, imports tags as groups, and assigns paired devices
+  // to their collections.
   // Call this after miners from ImportFromForeman have been discovered and paired.
   rpc CompleteImport(CompleteImportRequest) returns (CompleteImportResponse);
 }
@@ -47,6 +48,11 @@ message CompleteImportRequest {
   // Only process Foreman miners whose IPs were paired as these device identifiers.
   // If empty, all Foreman miners are processed (backward compatible).
   repeated string paired_device_identifiers = 5;
+
+  // Import Foreman tags as Fleet groups. Each tag becomes one group that has
+  // the tag name. The group contains the paired miners that have the tag.
+  // A tag with no paired miner does not become a group.
+  bool import_tags = 6;
 }
 
 message CompleteImportResponse {
@@ -56,4 +62,7 @@ message CompleteImportResponse {
   int32 devices_assigned = 4;
   int32 worker_names_set = 5;
   int32 miner_names_set = 6;
+  // Number of groups that the server created from Foreman tags. These groups
+  // are not included in groups_created.
+  int32 tag_groups_created = 7;
 }
