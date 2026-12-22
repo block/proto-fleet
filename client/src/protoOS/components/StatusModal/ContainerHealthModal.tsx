@@ -25,6 +25,7 @@ import ErrorRow from "@/shared/components/StatusModal/ErrorRow";
 import StatusModalLayout from "@/shared/components/StatusModal/StatusModalLayout";
 import type { ErrorData } from "@/shared/components/StatusModal/types";
 import { formatReportedTimestamp } from "@/shared/components/StatusModal/utils";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
@@ -136,19 +137,22 @@ const ContainerHealthModal = ({
   const power = rollup?.power?.latest?.value;
   const temperatureText =
     temperature == null || !Number.isFinite(temperature)
-      ? "—"
+      ? INACTIVE_PLACEHOLDER
       : `${(temperatureUnit === "F" ? convertCtoF(temperature) : temperature).toFixed(1)}°${temperatureUnit}`;
   const metrics = [
     {
       label: "Online hashboards",
       value:
         rollup?.boardCount === undefined || rollup.onlineBoardCount === undefined
-          ? "—"
+          ? INACTIVE_PLACEHOLDER
           : `${rollup.onlineBoardCount}/${rollup.boardCount}`,
     },
-    { label: "Components needing attention", value: summary?.affectedComponents ?? "—" },
+    { label: "Components needing attention", value: summary?.affectedComponents ?? INACTIVE_PLACEHOLDER },
     { label: "Temperature", value: temperatureText },
-    { label: "Power", value: power == null || !Number.isFinite(power) ? "—" : `${(power / 1_000).toFixed(1)} kW` },
+    {
+      label: "Power",
+      value: power == null || !Number.isFinite(power) ? INACTIVE_PLACEHOLDER : `${(power / 1_000).toFixed(1)} kW`,
+    },
   ];
   return (
     <Modal

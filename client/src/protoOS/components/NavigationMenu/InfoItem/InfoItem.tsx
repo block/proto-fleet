@@ -1,6 +1,7 @@
 import CopyableValue from "./CopyableValue";
 import Row from "@/shared/components/Row";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export interface InfoItemProps {
   divider?: boolean;
@@ -21,7 +22,7 @@ const InfoItem = ({ divider, label, loading, testId, value }: InfoItemProps) => 
           ) : value ? (
             <CopyableValue label={label} value={value} />
           ) : (
-            "—"
+            INACTIVE_PLACEHOLDER
           )}
         </div>
       </div>

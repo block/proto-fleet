@@ -30,6 +30,7 @@ import type {
   ComponentType,
   ErrorData,
 } from "@/shared/components/StatusModal/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 /**
  * Get component metrics from telemetry data
@@ -45,7 +46,7 @@ function getComponentMetrics(type: ComponentType, telemetry: ComponentTelemetry,
 
         metrics.push({
           label: pwm == null ? "PWM unavailable" : `${pwm}% PWM`,
-          value: rpm == null ? "—" : `${rpm} RPM`,
+          value: rpm == null ? INACTIVE_PLACEHOLDER : `${rpm} RPM`,
         });
       }
       break;

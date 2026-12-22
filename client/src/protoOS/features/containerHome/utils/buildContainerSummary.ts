@@ -13,6 +13,7 @@ import {
 } from "@/protoOS/features/tanks/tankView";
 import type { HardwareState, HashboardTelemetry, MinerError, TelemetryState } from "@/protoOS/store/contract";
 import { moduleRouteValue, tankRouteValue } from "@/protoOS/topologyRouteParams";
+import { countLabel } from "@/shared/utils/countLabel";
 import { ct1ModulePosition, ct1TankLayout } from "@/shared/utils/ct1ModulePosition";
 import {
   type BoardTileState,
@@ -122,12 +123,12 @@ const issueLabel = (error: MinerError) => {
   return (words.charAt(0).toUpperCase() + words.slice(1)).replace(/\bpsu\b/i, "PSU");
 };
 
-const componentNouns: Partial<Record<string, [string, string]>> = {
-  hashboard: ["board", "boards"],
-  psu: ["PSU", "PSUs"],
-  fan: ["fan", "fans"],
-  module: ["module", "modules"],
-  container: ["container", "containers"],
+const componentNouns: Partial<Record<string, string>> = {
+  hashboard: "board",
+  psu: "PSU",
+  fan: "fan",
+  module: "module",
+  container: "container",
 };
 
 /** Collapse repeated reports into one row per issue; informational entries are not issues. */
@@ -143,13 +144,13 @@ export function buildIssueSummary(errors: MinerError[]): IssueSummary {
     groups.set(key, group);
   }
   const rows = [...groups.entries()].map(([id, group]) => {
-    const [singular, plural] = componentNouns[group.kind] ?? ["location", "locations"];
+    const count = group.ids.size;
     return {
       id,
       label: group.label,
       severity: group.severity,
-      count: group.ids.size,
-      affected: `${group.ids.size} ${group.ids.size === 1 ? singular : plural}`,
+      count,
+      affected: countLabel(count, componentNouns[group.kind] ?? "location"),
     };
   });
   rows.sort(

@@ -10,6 +10,7 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 import SlotNumber from "@/shared/components/SlotNumber";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const Hardware = () => {
   const { hashboardsInfo, controlBoardInfo, fansInfo, psusInfo, pending, error } = useHardware();
@@ -85,7 +86,7 @@ const Hardware = () => {
               ) : (
                 <>
                   <div className="w-46 text-300 text-text-primary-70">No component found</div>
-                  <div className="w-46 text-300 text-text-primary-70">—</div>
+                  <div className="w-46 text-300 text-text-primary-70">{INACTIVE_PLACEHOLDER}</div>
                 </>
               )}
             </Row>
@@ -149,7 +150,7 @@ const Hardware = () => {
               ) : (
                 <>
                   <div className="w-46 text-300 text-text-primary-70">No component found</div>
-                  <div className="w-46 text-300 text-text-primary-70">—</div>
+                  <div className="w-46 text-300 text-text-primary-70">{INACTIVE_PLACEHOLDER}</div>
                 </>
               )}
             </Row>

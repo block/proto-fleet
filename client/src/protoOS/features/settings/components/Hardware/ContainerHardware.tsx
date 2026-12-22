@@ -19,6 +19,8 @@ import {
   Thermometer,
 } from "@/shared/assets/icons";
 import Modal from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 
 const icons: Record<string, typeof Immersion> = {
   Tanks: Immersion,
@@ -53,7 +55,7 @@ export const ContainerHardwareView = ({
       <div className="grid grid-cols-2 gap-1 laptop:grid-cols-4">
         {groups.map((group) => {
           const Icon = icons[group.name];
-          const count = group.items ? `${group.items.length} ${group.items.length === 1 ? "unit" : "units"}` : "—";
+          const count = group.items ? countLabel(group.items.length, "unit") : INACTIVE_PLACEHOLDER;
           return (
             <button
               key={group.name}
@@ -95,7 +97,7 @@ export const ContainerHardwareView = ({
                   <tr key={item.id} className="border-b border-border-5">
                     {[item.label, item.model, item.serialNumber, item.firmware].map((value, index) => (
                       <td key={index} className="px-2 py-3 break-words first:pl-0">
-                        {value || "—"}
+                        {value || INACTIVE_PLACEHOLDER}
                       </td>
                     ))}
                   </tr>

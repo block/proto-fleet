@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import type { IssueSummary } from "../types";
+import { pluralize } from "@/shared/utils/countLabel";
 
 const MAX_ROWS = 6;
 
@@ -47,7 +48,7 @@ export default function ActiveIssues({ issues }: { issues: IssueSummary }) {
       })}
       {hidden > 0 ? (
         <p className="text-200 text-text-primary-50">
-          {hidden} more {hidden === 1 ? "issue" : "issues"}
+          {hidden} more {pluralize(hidden, "issue")}
         </p>
       ) : null}
     </div>

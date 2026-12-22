@@ -21,10 +21,11 @@ import List from "@/shared/components/List";
 import { PageControls } from "@/shared/components/PageControls";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-const number = (value?: number) => (value === undefined ? "—" : compactNumber.format(value));
+const number = (value?: number) => (value === undefined ? INACTIVE_PLACEHOLDER : compactNumber.format(value));
 export default function PoolConfigurationStatisticsPage({
   service,
   legacy,
@@ -197,7 +198,7 @@ export default function PoolConfigurationStatisticsPage({
                     component: (item) => (
                       <span>
                         {item.shares.acceptanceRate === undefined
-                          ? "—"
+                          ? INACTIVE_PLACEHOLDER
                           : `${(item.shares.acceptanceRate * 100).toFixed(1)}%`}
                       </span>
                     ),
