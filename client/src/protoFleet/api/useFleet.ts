@@ -21,6 +21,7 @@ import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster
 type UseFleetOptions = {
   inventory?: boolean;
   ancestors?: EntityRef[];
+  poolConfigurationIds?: string[];
   /**
    * Enables data fetching and streaming.
    * When false, this hook stays idle.
@@ -49,10 +50,12 @@ const createMiningInventoryQuery = (
   sort: SortConfig | undefined,
   ancestors: EntityRef[] | undefined,
   pageSize: number,
+  poolConfigurationIds?: string[],
 ) => {
   return create(ListInventoryRequestSchema, {
     ...miningInventoryRequest(filter, sort, ancestors),
     pageSize,
+    poolConfigurationIds: poolConfigurationIds ?? [],
   });
 };
 
@@ -106,15 +109,17 @@ const useFleet = (options: UseFleetOptions = {}) => {
     enabled = true,
     inventory = false,
     ancestors,
+    poolConfigurationIds,
     filter,
     sort,
     pageSize = 20,
     pairingStatuses = DEFAULT_PAIRING_STATUSES, // Use stable reference to prevent re-renders
   } = options;
   const { handleAuthErrors } = useAuthErrors();
+  const poolConfigurationKey = JSON.stringify(poolConfigurationIds ?? []);
   const inventoryQueryKey = toJsonString(
     ListInventoryRequestSchema,
-    createMiningInventoryQuery(filter, sort, ancestors, pageSize),
+    createMiningInventoryQuery(filter, sort, ancestors, pageSize, poolConfigurationIds),
   );
   const [inventoryResultScope, setInventoryResultScope] = useState<{
     key: string;
@@ -159,7 +164,13 @@ const useFleet = (options: UseFleetOptions = {}) => {
         return;
       }
 
-      const inventoryQuery = createMiningInventoryQuery(filter, sort, ancestors, pageSize);
+      const inventoryQuery = createMiningInventoryQuery(
+        filter,
+        sort,
+        ancestors,
+        pageSize,
+        JSON.parse(poolConfigurationKey),
+      );
       const queryKey = toJsonString(ListInventoryRequestSchema, inventoryQuery);
       const requestId = ++latestRequestIdRef.current;
       setIsLoading(true);
@@ -306,7 +317,7 @@ const useFleet = (options: UseFleetOptions = {}) => {
         }
       }
     },
-    [enabled, pairingStatuses, pageSize, handleAuthErrors, inventory, ancestors],
+    [enabled, pairingStatuses, pageSize, handleAuthErrors, inventory, ancestors, poolConfigurationKey],
   );
 
   // Store fetchMinerList in a ref to avoid dependency issues
@@ -470,7 +481,7 @@ const useFleet = (options: UseFleetOptions = {}) => {
   const hasLoadedRef = useRef(false);
   const wasEnabledRef = useRef(enabled);
   const previousInventoryScopeRef = useRef("");
-  const inventoryScope = `${inventory}:${ancestors?.map((ref) => `${ref.kind}:${ref.id}`).join(",") ?? ""}`;
+  const inventoryScope = `${inventory}:${poolConfigurationKey}:${ancestors?.map((ref) => `${ref.kind}:${ref.id}`).join(",") ?? ""}`;
   const previousFilterRef = useRef<MinerListFilter | undefined>(undefined);
   const previousSortRef = useRef<SortConfig | undefined>(undefined);
 

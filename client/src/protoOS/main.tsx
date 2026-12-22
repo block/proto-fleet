@@ -24,7 +24,7 @@ const DirectMinerApp = () => {
   return (
     <>
       <PlantAlarmCommandTracking />
-      <div className="fixed right-4 bottom-4 z-60 phone:right-2 phone:bottom-2">
+      <div className="app-toaster">
         <Toaster />
       </div>
       <ContainerFeedMappingProvider>

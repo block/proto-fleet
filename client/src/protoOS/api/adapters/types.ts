@@ -1,7 +1,7 @@
 import type { ContainerHistoryRequest, ContainerHistoryResult } from "./containerHistory";
 import type { ControllerDiagnosticsResult } from "./controllerDiagnostics";
+import type { ControllerUpdate } from "./controllerUpdate";
 import type { FeedMapping } from "./feedMapping";
-import type { FrigateServerUpdate } from "./frigateServerUpdate";
 import type { HashboardFirmware } from "./hashboardFirmware";
 import type { ChangePasswordRequest } from "./mdkV1";
 import type { ModuleVoltageSetting, ModuleVoltageWriteResult } from "./moduleVoltage";
@@ -62,7 +62,7 @@ export interface MiningScope {
 }
 
 /** Hashboard commands that do not require prior isolation. */
-export type HashboardAction = "start" | "stop" | "identify" | "isolate" | "clearIsolation";
+export type HashboardAction = "start" | "stop" | "identify" | "stopIdentify" | "isolate" | "clearIsolation";
 export interface HashboardActionResult {
   accepted: number;
   failures: Array<{ identifier: string; message: string }>;
@@ -166,7 +166,7 @@ export type AdapterResolution =
   // A probe errored or the miner was unreachable, so identification is
   // inconclusive rather than a confirmed "unsupported miner". Recoverable: the
   // caller can re-probe. Distinct from "unsupported", which is terminal.
-  | { status: "unreachable"; adapterId: undefined; adapter: undefined };
+  | { status: "unreachable"; adapterId: undefined; adapter: undefined; reason?: "identity-refused" };
 
 /** Access/refresh token pair returned by the miner auth endpoints. */
 export interface AuthTokens {
@@ -199,10 +199,14 @@ export interface AsicTelemetrySample {
  * latest telemetry, with all v1 field-name and unit knowledge already applied.
  */
 export interface HashboardStatus {
+  /** This board failed to refresh; other boards may still have fresh readings. */
+  error?: string;
   serial: string;
   asicIds: string[];
   asics: AsicHardwareData[];
   asicTelemetry: AsicTelemetrySample[];
+  /** The controller explicitly removed all chip positions. */
+  layoutCleared?: boolean;
   /** When the controller took this sample, where it reports one. */
   observedAt?: string;
 }
@@ -250,7 +254,7 @@ export interface MinerAdapter {
   performanceTests?: PerformanceTests;
   hashboardFirmware?: HashboardFirmware;
   /** Controller software update. Only on a direct CT1 connection. */
-  frigateServerUpdate?: FrigateServerUpdate;
+  controllerUpdate?: ControllerUpdate;
   /**
    * Merge this adapter's own request decoration (auth headers, actor
    * attribution, …) into `params`. Each generation owns what its firmware

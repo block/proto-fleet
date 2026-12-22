@@ -158,7 +158,7 @@ it("keeps successful siblings while marking the failed target unavailable", asyn
   expect(result.current.readings["device:39"]?.reported[0].username).toBe("worker-39");
 });
 
-it("batches 150 unassigned boards, deduplicates targets, and skips canonical assignments", async () => {
+it("batches assigned and unassigned boards and deduplicates targets", async () => {
   readDevicePools.mockResolvedValue({ readings: [] });
   const boards = Array.from({ length: 150 }, (_, i) =>
     create(EquipmentAssignmentSchema, { deviceId: 1n, installationId: BigInt(i + 1) }),
@@ -169,11 +169,11 @@ it("batches 150 unassigned boards, deduplicates targets, and skips canonical ass
     create(EquipmentAssignmentSchema, { deviceId: 2n, configurationId: "canonical" }),
   ];
   const { result } = renderHook(() => useDevicePoolReadings(client, "account", assignments, true));
-  await waitFor(() => expect(Object.keys(result.current.readings)).toHaveLength(150));
+  await waitFor(() => expect(Object.keys(result.current.readings)).toHaveLength(151));
   expect(readDevicePools).toHaveBeenCalledTimes(1);
   expect(readDevicePools.mock.calls[0][0].accountId).toBe("account");
-  expect(readDevicePools.mock.calls[0][0].targets).toHaveLength(150);
-  expect(result.current.readings["device:2"]).toBeUndefined();
+  expect(readDevicePools.mock.calls[0][0].targets).toHaveLength(151);
+  expect(result.current.readings["device:2"]?.state).toBe("unavailable");
   expect(result.current.readings["hashboard_installation:1"].state).toBe("unavailable");
 });
 
@@ -274,4 +274,45 @@ it("lets every batch finish when background refreshes arrive during a slow read"
   expect(readDevicePools).toHaveBeenCalledTimes(2);
   act(() => result.current.poll());
   await waitFor(() => expect(readDevicePools).toHaveBeenCalledTimes(4));
+});
+
+it("automatically compares assigned equipment after its update ends", async () => {
+  const assignment = create(EquipmentAssignmentSchema, {
+    deviceId: 1n,
+    configurationId: "config",
+    operationId: "update",
+    state: "applying",
+  });
+  const { result, rerender } = renderHook(
+    ({ state }) => useDevicePoolReadings(client, "", [{ ...assignment, state }], true),
+    { initialProps: { state: "applying" } },
+  );
+  expect(readDevicePools).not.toHaveBeenCalled();
+  readDevicePools.mockImplementation(async ({ targets }: { targets: Target[] }) => ({
+    readings: reply(targets, "different").readings.map((r) => ({
+      ...r,
+      configurationId: "config",
+      operationId: "update",
+    })),
+  }));
+  rerender({ state: "failed" });
+  await waitFor(() => expect(result.current.readings["device:1"]?.state).toBe("different"));
+});
+
+it.each(["configuration", "operation"])("rejects a comparison for a different %s", async (changed) => {
+  const assignment = create(EquipmentAssignmentSchema, {
+    deviceId: 1n,
+    configurationId: "config",
+    operationId: "update",
+    state: "failed",
+  });
+  readDevicePools.mockImplementation(async ({ targets }: { targets: Target[] }) => ({
+    readings: reply(targets, "verified").readings.map((reading) => ({
+      ...reading,
+      configurationId: changed === "configuration" ? "new-config" : "config",
+      operationId: changed === "operation" ? "new-update" : "update",
+    })),
+  }));
+  const { result } = renderHook(() => useDevicePoolReadings(client, "", [assignment], true));
+  await waitFor(() => expect(result.current.readings["device:1"]?.state).toBe("unavailable"));
 });

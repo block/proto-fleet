@@ -20,3 +20,16 @@ services:
         target: /app/logs
         bind:
           create_host_path: false
+
+  fleet-client:
+    configs:
+      - source: local_admin_bootstrap
+        target: /etc/nginx/fleet-external-ha/local-admin-bootstrap.conf
+
+configs:
+  local_admin_bootstrap:
+    content: |
+      location = /api-proxy/onboarding.v1.OnboardingService/CreateAdminLogin {
+          default_type application/json;
+          return 403 '{"code":"permission_denied","message":"Create the first administrator on the active Fleet host."}';
+      }

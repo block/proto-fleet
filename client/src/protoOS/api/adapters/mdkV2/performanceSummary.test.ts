@@ -19,7 +19,7 @@ async function readSummary(summary: Record<string, string | number>) {
   }
 }
 
-describe("retained Frigate measurements", () => {
+describe("retained controller measurements", () => {
   it("requires a stored measurement table", async () => {
     const SQL = await initSqlJs();
     const db = new SQL.Database();

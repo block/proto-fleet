@@ -19,7 +19,7 @@ import { useNoPoolsCalloutState } from "@/protoOS/components/NoPoolsCallout/useN
 import { WarnWakeDialog } from "@/protoOS/components/Power";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import LoginModal from "@/protoOS/features/auth/components/LoginModal";
-import ContainerFrigateUpdateDowntime from "@/protoOS/features/firmwareUpdate/components/ContainerFrigateUpdateDowntime";
+import ControllerUpdateDowntime from "@/protoOS/features/firmwareUpdate/components/ControllerUpdateDowntime";
 import { isAuthRequiredPath } from "@/protoOS/routeAuth";
 import { containerRoutePrefetch, globalRoutePrefetch } from "@/protoOS/routePrefetch";
 import {
@@ -363,7 +363,7 @@ const App = ({
     return (
       <>
         <BootingUp />
-        <ContainerFrigateUpdateDowntime />
+        <ControllerUpdateDowntime />
       </>
     );
   }
@@ -408,7 +408,7 @@ const App = ({
   // ============================================================================
   return (
     <ErrorBoundary>
-      {!isFleetHosted && !isWebServerRunning ? <ContainerFrigateUpdateDowntime /> : null}
+      {!isFleetHosted && !isWebServerRunning ? <ControllerUpdateDowntime /> : null}
       {canAccessProtectedApi ? <AuthenticatedShell reloadSystemInfo={reloadSystemInfo} /> : null}
 
       {/* Login Modal - Layout agnostic */}

@@ -40,8 +40,8 @@ type UserManagementStore interface { //nolint:interfacebloat // user mgmt store 
 	UpdateLastLogin(ctx context.Context, userID int64) error
 	ListUsersForOrganization(ctx context.Context, organizationID int64) ([]User, error)
 	GetUserRoleName(ctx context.Context, userID int64, organizationID int64) (string, error)
-	// Must run in the mutation transaction; locks organization, affiliation and role.
-	GetActiveUserRoleNameForUpdate(ctx context.Context, userID int64, organizationID int64) (string, error)
+	// Locks the organization, caller, target, and target affiliation and role.
+	GetActiveUserRoleNameForUpdate(ctx context.Context, callerID, targetID, organizationID int64) (string, error)
 	ListPermissionKeysByRoleID(ctx context.Context, roleID int64) ([]string, error)
 }
 

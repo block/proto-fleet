@@ -276,7 +276,7 @@ func (h *Handler) ReadDevicePools(ctx context.Context, req *connect.Request[pb.R
 	}
 	response := &pb.ReadDevicePoolsResponse{}
 	for i, result := range results {
-		response.Readings = append(response.Readings, &pb.DevicePoolReading{Target: req.Msg.Targets[i], Reading: checkResponse(result)})
+		response.Readings = append(response.Readings, &pb.DevicePoolReading{Target: req.Msg.Targets[i], Reading: checkResponse(result), ConfigurationId: result.ConfigurationID, OperationId: result.OperationID})
 	}
 	return connect.NewResponse(response), nil
 }
@@ -302,4 +302,12 @@ func (h *Handler) SetDefaultConfiguration(ctx context.Context, req *connect.Requ
 		return nil, err
 	}
 	return connect.NewResponse(&pb.SetDefaultConfigurationResponse{}), nil
+}
+
+func (h *Handler) GetHashboardPoolStatus(ctx context.Context, req *connect.Request[pb.GetHashboardPoolStatusRequest]) (*connect.Response[pb.GetHashboardPoolStatusResponse], error) {
+	rows, err := h.service.GetHashboardPoolStatus(ctx, req.Msg.AccountId, req.Msg.HashboardIds)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.GetHashboardPoolStatusResponse{Boards: rows}), nil
 }

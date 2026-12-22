@@ -71,6 +71,23 @@ test.each([
   expect(efficiencyText()).toHaveTextContent("—");
 });
 
+test("keeps the full CU1 preview when the outer rows have no readings", () => {
+  const fixture = moduleFixture();
+  const board = fixture.hardware.topology!.hashboards.get(getHashboardId("T1-M1-HB1"))!;
+  board.asicIds = board.asicIds.slice(52, 286);
+  seedHardware(fixture.hardware);
+  useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
+  render(
+    <MemoryRouter>
+      <HashboardStatusCard identifier="T1-M1-HB1" />
+    </MemoryRouter>,
+  );
+  expect(screen.getAllByTestId(/^asic-/)).toHaveLength(312);
+  expect(screen.getByTestId("asic-0-0")).not.toHaveAttribute("data-value");
+  expect(screen.getByTestId("asic-2-0")).toHaveAttribute("data-value", "32");
+  expect(screen.getByTestId("asic-11-25")).not.toHaveAttribute("data-value");
+});
+
 test("CT1 attention previews keep their temperature fault colors", () => {
   const fixture = moduleFixture("attention");
   const store = useMinerStore.getState();

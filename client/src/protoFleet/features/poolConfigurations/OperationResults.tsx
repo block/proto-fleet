@@ -6,7 +6,13 @@ import { Code } from "@connectrpc/connect";
 import { usePoolConfigurationClient, usePoolConfigurationPermissions } from "./api";
 import { ConfigurationReview, type ConfigurationReviewData } from "./ConfigurationReview";
 import { PoolSettingsComparison } from "./PoolSettingsComparison";
-import { poolRemovalOutcome, poolStatusExplanation, poolUpdateStatus } from "./status";
+import {
+  poolConfigurationStatus,
+  poolRecoveryExplanation,
+  poolRemovalOutcome,
+  poolStatusExplanation,
+  poolUpdateStatus,
+} from "./status";
 import { poolTargetKey, useDevicePoolReadings, usesDevicePoolReadback } from "./useDevicePoolReadings";
 import {
   type CheckConfigurationResponse,
@@ -32,11 +38,26 @@ const assignmentTarget = (a: EquipmentAssignment) => ({
   targetId: a.installationId || a.hashboardId || a.deviceId,
 });
 
-const isNewerThan = (evidence: Timestamp | undefined, checkedAt: Timestamp | undefined) =>
+const isAtLeastAsNewAs = (evidence: Timestamp | undefined, checkedAt: Timestamp | undefined) =>
   !!evidence &&
   (!checkedAt ||
     evidence.seconds > checkedAt.seconds ||
-    (evidence.seconds === checkedAt.seconds && evidence.nanos > checkedAt.nanos));
+    (evidence.seconds === checkedAt.seconds && evidence.nanos >= checkedAt.nanos));
+
+// Keep the comparison payload for the same persisted result. On a tie, changed
+// server state (including expiry) takes priority over the cached manual check.
+const supersedesCheck = (
+  evidence: { updatedAt?: Timestamp; state: string; resultCode: string } | undefined,
+  check: CheckConfigurationResponse,
+) => {
+  if (!evidence || !isAtLeastAsNewAs(evidence.updatedAt, check.checkedAt)) return false;
+  return (
+    evidence.updatedAt?.seconds !== check.checkedAt?.seconds ||
+    evidence.updatedAt?.nanos !== check.checkedAt?.nanos ||
+    evidence.state !== check.state ||
+    evidence.resultCode !== check.resultCode
+  );
+};
 
 export const OperationResults = ({
   operationId,
@@ -85,7 +106,12 @@ export const OperationResults = ({
   const mutation = useAccountMutation();
   const [review, setReview] = useState<ConfigurationReviewData>();
   const [checks, setChecks] = useState<Record<string, CheckConfigurationResponse>>({});
-  const deviceReadings = useDevicePoolReadings(client, accountId, assignments, change && !readOnly && !accessDenied);
+  const deviceReadings = useDevicePoolReadings(
+    client,
+    accountId,
+    assignments.filter((a) => !a.configurationId),
+    change && !readOnly && !accessDenied,
+  );
   const refresh = () => {
     query.refresh();
     deviceReadings.refresh();
@@ -200,9 +226,7 @@ export const OperationResults = ({
         const serverResult = removal || row.target.state === "superseded" ? row.target : (assignment ?? row.target);
         const check =
           !removal && !assignmentChanged && serverResult.state !== "superseded"
-            ? ((cached &&
-              !isNewerThan(row.target.updatedAt, cached.checkedAt) &&
-              !isNewerThan(assignment?.updatedAt, cached.checkedAt)
+            ? ((cached && !supersedesCheck(row.target, cached) && !supersedesCheck(assignment, cached)
                 ? cached
                 : undefined) ??
               (assignment && usesDevicePoolReadback(assignment)
@@ -213,7 +237,11 @@ export const OperationResults = ({
         const outcome = removal
           ? poolRemovalOutcome(result.state, row.operationKind === "unassign", result.resultCode)
           : undefined;
-        const status = outcome?.status ?? poolUpdateStatus(result);
+        const status =
+          outcome?.status ??
+          (explicitOperation
+            ? poolUpdateStatus(result)
+            : poolConfigurationStatus({ ...result, configurationId: row.configurationId }));
         const canActOnAssignment = !removal && change && !readOnly && !assignmentChanged;
         const canCheck =
           canActOnAssignment && !["pending", "applying", "superseded", "placement_pending"].includes(result.state);
@@ -221,7 +249,7 @@ export const OperationResults = ({
           canActOnAssignment &&
           row.operationId &&
           ["failed", "different", "applied_unverified"].includes(result.state) &&
-          result.resultCode !== "write_uncertain";
+          !["write_uncertain", "update_in_progress", "check_expired"].includes(result.resultCode);
         const checkConfiguration = () =>
           void mutation.run(async () => {
             const checked = await client.checkConfiguration(
@@ -239,7 +267,7 @@ export const OperationResults = ({
           poolUpdateStatus(row.target) === "Verified" ? row.target.updatedAt : undefined,
           assignment && poolUpdateStatus(assignment) === "Verified" ? assignment.updatedAt : undefined,
           check && poolUpdateStatus(check) === "Verified" ? check.checkedAt : undefined,
-        ].reduce<Timestamp | undefined>((latest, time) => (isNewerThan(time, latest) ? time : latest), undefined);
+        ].reduce<Timestamp | undefined>((latest, time) => (isAtLeastAsNewAs(time, latest) ? time : latest), undefined);
         const blocked =
           !removal && !assignmentChanged && result.state !== "superseded" && result.resultCode === "write_uncertain";
         const readable = check?.readbackAvailable || (check && check.reported.length > 0);
@@ -249,7 +277,7 @@ export const OperationResults = ({
           `${row.target.kind === "device" ? "Miner" : "Hashboard"} ${row.target.targetId}`;
         const explanation =
           outcome?.message ??
-          (blocked && result.state !== "different" && readable
+          (blocked && !!row.configurationId && result.state === "verified" && readable
             ? "The reported settings match, but Fleet couldn’t confirm that an earlier update finished."
             : poolStatusExplanation(result));
         return (
@@ -284,8 +312,8 @@ export const OperationResults = ({
                     <Callout
                       intent="warning"
                       prefixIcon={<Alert />}
-                      title="Reapply unavailable"
-                      subtitle="Fleet couldn’t confirm that an earlier device update finished. Another pool update is blocked until that is resolved."
+                      title="Pool changes blocked"
+                      subtitle={poolRecoveryExplanation}
                     />
                   ) : null}
                   <div className="flex flex-wrap items-center justify-end gap-3">

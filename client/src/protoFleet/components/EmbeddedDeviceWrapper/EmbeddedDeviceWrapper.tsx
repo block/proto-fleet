@@ -6,7 +6,7 @@ import { type EmbeddedDeviceKind, type EmbeddedViewRouteState, recallEmbeddedVie
 import { singleMinerRoutePrefetch } from "@/protoFleet/routePrefetch";
 import { scopedPath } from "@/protoFleet/routing/siteScope";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
-// eslint-disable-next-line no-restricted-imports -- Fleet shell hosts the protoOS single-miner experience
+// eslint-disable-next-line no-restricted-imports -- ProtoOS embedding exception; see client/AGENTS.md
 import { MinerHostingProvider } from "@/protoOS/contexts/MinerHostingContext";
 import { Dismiss } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";

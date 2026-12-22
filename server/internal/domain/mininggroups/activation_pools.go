@@ -308,7 +308,7 @@ func (s *Service) adoptActivationPoolBoards(ctx context.Context, q sqlc.Querier,
 		}
 		// The controller observation predates the lock gap. Adopt the durable
 		// assignment evidence now, but verify only from the next fresh readback.
-		if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.Binding.InstallationID, AssignmentVersion: 1, State: "applied_unverified", ResultCode: "readback_unavailable"}); err != nil {
+		if _, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.Binding.InstallationID, AssignmentVersion: 1, State: "applied_unverified", ResultCode: "readback_unavailable"}); err != nil {
 			return err
 		}
 	}
@@ -401,7 +401,7 @@ func (s *Service) observeActivationPools(ctx context.Context, q sqlc.Querier, ro
 	} // #nosec G115 -- at most three pools.
 	for _, board := range capture.Boards {
 		state, code, _ := poolapplications.CheckBoardPools(observed, board.Binding.MAC, expected)
-		if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.Binding.InstallationID, AssignmentVersion: 1, State: state, ResultCode: code}); err != nil {
+		if _, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.Binding.InstallationID, AssignmentVersion: 1, State: state, ResultCode: code}); err != nil {
 			return err
 		}
 	}

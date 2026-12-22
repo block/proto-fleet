@@ -102,7 +102,7 @@ func TestDeviceProbeEvidenceRequiresPluginOrigin(t *testing.T) {
 }
 
 func TestWriteEvidenceSurvivesActualRPCAndErrorMapping(t *testing.T) {
-	for _, outcome := range []string{WriteNotDispatched, WriteCompleted, WriteUnknown} {
+	for _, outcome := range []string{WriteNotDispatched, WriteCompleted, WriteRejected, WriteUnknown} {
 		t.Run(outcome, func(t *testing.T) {
 			device := outcomeRPCDevice(t, fakeDevice{startMiningFunc: func(context.Context) error {
 				return fmt.Errorf("driver context: %w", WithWriteOutcome(NewErrorDeviceUnavailable("device"), outcome, WriteStageDispatch, WriteReasonRejected))
@@ -126,6 +126,7 @@ func TestDriverRPCDoesNotTrustDownstreamWriteEvidence(t *testing.T) {
 	}{
 		{name: WriteNotDispatched, code: codes.Unavailable, detail: NewWriteEvidence(WriteNotDispatched, WriteStageDispatch, WriteReasonFinished)},
 		{name: WriteCompleted, code: codes.Unavailable, detail: NewWriteEvidence(WriteCompleted, WriteStageDispatch, WriteReasonFinished)},
+		{name: WriteRejected, code: codes.Unavailable, detail: NewWriteEvidence(WriteRejected, WriteStageDispatch, WriteReasonRejected)},
 		{name: WriteUnknown, code: codes.Unavailable, detail: NewWriteEvidence(WriteUnknown, WriteStageDispatch, WriteReasonFinished)},
 		{name: "backend generation", code: codes.FailedPrecondition, detail: &errdetails.ErrorInfo{Domain: "protofleet.sdk", Reason: backendGenerationMismatch}},
 	} {

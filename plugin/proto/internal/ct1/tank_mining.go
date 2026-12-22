@@ -11,6 +11,7 @@ import (
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
@@ -45,6 +46,21 @@ func (d *Device) setScopedMining(ctx context.Context, positions []int32, targets
 	if err != nil {
 		return err
 	}
+	if len(targets) > 0 {
+		capability, err := mdk.NewMiningGroupServiceClient(c.conn).GetMiningGroupCapability(ctx, &mdk.GetMiningGroupCapabilityRequest{})
+		// An older controller can explicitly report that groups are unsupported.
+		if err != nil && status.Code(err) != codes.Unimplemented {
+			return sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
+		}
+		if err == nil {
+			if capability.GetCapability() == nil {
+				return sdk.WriteRefused(fmt.Errorf("mining group mode unavailable"), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
+			}
+			if capability.Capability.Enabled {
+				return sdk.WriteRefused(fmt.Errorf("mining groups are enabled; refresh and review the affected group"), sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
+			}
+		}
+	}
 	mapWire, err := c.boards.GetContainerMap(ctx, &mdk.GetContainerMapRequest{})
 	if err != nil {
 		return sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
@@ -54,14 +70,17 @@ func (d *Device) setScopedMining(ctx context.Context, positions []int32, targets
 		return sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
 	}
 	var results []*mdk.BoardResult
+	var appliedCount int32
 	if *mining {
 		response, rpcErr := c.mining.StartMiningScoped(ctx, &mdk.StartMiningScopedRequest{Scope: scope})
 		err = rpcErr
 		results = response.GetResults()
+		appliedCount = response.GetBoardsStarted()
 	} else {
 		response, rpcErr := c.mining.StopMiningScoped(ctx, &mdk.StopMiningScopedRequest{Scope: scope})
 		err = rpcErr
 		results = response.GetResults()
+		appliedCount = response.GetBoardsStopped()
 	}
 	if err != nil {
 		return fmt.Errorf("%s mining outcome unconfirmed: %w", scopeName, err)
@@ -82,7 +101,20 @@ func (d *Device) setScopedMining(ctx context.Context, positions []int32, targets
 		return fmt.Errorf("controller returned incomplete board results; outcome unconfirmed")
 	}
 	if len(failures) > 0 {
-		return fmt.Errorf("%s mining partially applied (%d/%d boards failed): %s", scopeName, len(failures), len(expected), strings.Join(failures, "; "))
+		outcome := "partially applied"
+		if len(failures) == len(expected) {
+			outcome = "failed"
+		}
+		err := fmt.Errorf("%s mining %s (%d/%d boards failed): %s", scopeName, outcome, len(failures), len(expected), strings.Join(failures, "; "))
+		if len(failures) == len(expected) {
+			if appliedCount != 0 {
+				return fmt.Errorf("controller returned inconsistent board count; outcome unconfirmed: %w", err)
+			}
+			// Accept a complete all-target rejection for admission. This is a
+			// policy decision, not proof that downstream work has ended.
+			return sdk.WithWriteOutcome(err, sdk.WriteRejected, sdk.WriteStageDispatch, sdk.WriteReasonRejected)
+		}
+		return err
 	}
 	return nil
 }

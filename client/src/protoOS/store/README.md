@@ -42,7 +42,8 @@ client/src/protoOS/store/
 `lastAcceptedRequestByResource`.
 
 `resetDeviceData` clears the device data. It keeps the `ui` slice, the `auth` slice, and the onboarding and password
-flags. It also increases `connectionGeneration`.
+flags. It also increases `connectionGeneration`. Fleet supplies `minerKey` to identify the device.
+A confirmed module command can finish when Fleet reopens the same device. The new view reads its own telemetry.
 
 ### Persistence
 

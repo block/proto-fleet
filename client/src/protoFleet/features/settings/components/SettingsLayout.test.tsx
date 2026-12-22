@@ -10,6 +10,7 @@ const activeSiteMock = vi.hoisted(() => ({ current: { kind: "all" } as { kind: s
 
 vi.mock("@/protoFleet/store", () => ({
   usePermissions: () => permissionsMock.current,
+  useRole: () => "Super Admin",
 }));
 
 vi.mock("@/protoFleet/routing/useActiveSite", () => ({
@@ -33,6 +34,14 @@ const renderSettingsRoute = (initialPath: string) =>
   render(
     <MemoryRouter initialEntries={[initialPath]}>
       <Routes>
+        <Route
+          path="/settings/blocking-operations"
+          element={
+            <SettingsLayout>
+              <div data-testid="blocking-operations-page">Blocking operations</div>
+            </SettingsLayout>
+          }
+        />
         <Route
           path="/settings/team"
           element={
@@ -82,6 +91,19 @@ describe("SettingsLayout permission guard", () => {
   beforeEach(() => {
     permissionsMock.current = [];
     activeSiteMock.current = { kind: "all" };
+  });
+
+  test("renders Blocking operations for a custom role with recovery permission", () => {
+    permissionsMock.current = ["devicewrite:recover"];
+    renderSettingsRoute("/settings/blocking-operations");
+    expect(screen.getByTestId("blocking-operations-page")).toBeInTheDocument();
+    expect(screen.getByTestId("location-probe")).toHaveTextContent("/settings/blocking-operations");
+  });
+
+  test("redirects Blocking operations without recovery permission", async () => {
+    renderSettingsRoute("/settings/blocking-operations");
+    await screen.findByTestId("preferences-page");
+    expect(screen.queryByTestId("blocking-operations-page")).not.toBeInTheDocument();
   });
 
   test("redirects protected settings routes before rendering their children", async () => {

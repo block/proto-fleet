@@ -14,8 +14,9 @@ beforeEach(() => usePoolAssignmentProgress.setState({ jobs: [] }));
 it.each([
   ["verified", "Mixed configurations"],
   ["cleared", "—"],
-  ["failed", "Needs attention"],
-  ["uncertain", "Needs attention"],
+  ["applying", "Updating…"],
+  ["failed", "Not verified"],
+  ["uncertain", "Not verified"],
 ])("aggregates a cleared board with a %s board as %s", (state, expected) => {
   const boards = [
     create(EquipmentAssignmentSchema, { moduleId: 1n, installationId: 1n, state: "cleared" }),

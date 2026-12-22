@@ -17,6 +17,9 @@ type Confirmation struct {
 
 func (s *Service) ConfirmReview(ctx context.Context, accountID, reviewID string, options Confirmation) (ReviewedSave, error) {
 	password := options.Password
+	if isAccountKey(ctx) && password != "" {
+		return ReviewedSave{}, fleeterror.NewInvalidArgumentError("omit the password for account-key confirmation")
+	}
 	admission, err := s.admitConfirmation(ctx, accountID, reviewID)
 	if err != nil {
 		return ReviewedSave{}, err
@@ -52,7 +55,7 @@ func (s *Service) ConfirmReview(ctx context.Context, accountID, reviewID string,
 		// been classified as unaccepted and live. A concurrent acceptance must
 		// replay, and expiry must not masquerade as missing password approval.
 		authorize := func(ctx context.Context, q sqlc.Querier) error {
-			if admission.changesEquipment && password == "" {
+			if admission.changesEquipment && password == "" && !isAccountKey(ctx) {
 				return checkReviewAuthorization(ctx, q, p, reviewID)
 			}
 			if proof != nil {
@@ -128,7 +131,19 @@ func (s *Service) admitConfirmation(ctx context.Context, accountID, reviewID str
 		if err != nil {
 			return confirmationAdmission{}, storageError(err)
 		}
+		var reviewed []reviewedTarget
+		if json.Unmarshal(review.Targets, &reviewed) != nil {
+			return confirmationAdmission{}, fleeterror.NewInternalError("decode pool review failed")
+		}
 		admission := confirmationAdmission{access: Read, kind: review.Kind}
+		if isAccountKey(ctx) && (review.Kind != "edit" || review.OperationID.Valid || len(reviewed) > 0) {
+			if review.Kind == "remove" {
+				return confirmationAdmission{}, fleeterror.NewForbiddenError("account keys cannot remove pool assignments")
+			}
+			if _, err := s.authority.AuthorizePoolConfiguration(ctx, q, accountID, Apply); err != nil {
+				return confirmationAdmission{}, err
+			}
+		}
 		if review.Kind == "edit" {
 			admission.access = Manage
 			if _, err := s.authority.AuthorizePoolConfiguration(ctx, q, accountID, Manage); err != nil {
@@ -158,10 +173,6 @@ func (s *Service) admitConfirmation(ctx context.Context, accountID, reviewID str
 			}
 			admission.changesEquipment = true
 			return admission, nil
-		}
-		var reviewed []reviewedTarget
-		if json.Unmarshal(review.Targets, &reviewed) != nil {
-			return confirmationAdmission{}, fleeterror.NewInternalError("decode pool review failed")
 		}
 		if len(reviewed) == 0 {
 			return admission, nil

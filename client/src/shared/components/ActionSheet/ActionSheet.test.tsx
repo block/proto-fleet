@@ -13,6 +13,30 @@ const ParentDismissLayer = ({ children, onDismiss }: { children?: ReactNode; onD
 };
 
 describe("ActionSheet", () => {
+  it("keeps keyboard focus on enabled actions and wraps in both directions", () => {
+    const rects = vi
+      .spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue(Object.assign([new DOMRect()], { item: () => null }));
+    try {
+      render(
+        <ActionSheet
+          focusOnOpen
+          items={[{ label: "Edit", disabled: true }, { label: "View" }, { label: "Delete" }]}
+          onClose={vi.fn()}
+        />,
+      );
+      const first = screen.getByRole("button", { name: "View" });
+      const last = screen.getByRole("button", { name: "Delete" });
+      expect(first).toHaveFocus();
+      fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+      expect(last).toHaveFocus();
+      fireEvent.keyDown(last, { key: "Tab" });
+      expect(first).toHaveFocus();
+    } finally {
+      rects.mockRestore();
+    }
+  });
+
   it("dismisses as the top outside-click layer without dismissing its parent layer", () => {
     const parentDismiss = vi.fn();
     const sheetDismiss = vi.fn();

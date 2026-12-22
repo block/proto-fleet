@@ -285,3 +285,48 @@ func TestPoolSchedulerGivesReleasedSlotToNewAcceptedWork(t *testing.T) {
 		}
 	}
 }
+
+func TestPoolSchedulerRecordsInventoryPreparationReason(t *testing.T) {
+	worker, transitions, _ := poolSchedulerFixture(t, 0, 1)
+	var deviceID int64
+	for transition, device := range transitions {
+		deviceID = device
+		_, err := worker.queries.FinishPoolLifecycleTransition(t.Context(), sqlc.FinishPoolLifecycleTransitionParams{TransitionID: transition, State: "completed"})
+		require.NoError(t, err)
+	}
+	_, err := worker.conn.ExecContext(t.Context(), `UPDATE discovered_device dd SET device_class=2 FROM device d WHERE dd.id=d.discovered_device_id AND d.id=$1`, deviceID)
+	require.NoError(t, err)
+	_, err = worker.queries.UpsertDevicePairing(t.Context(), sqlc.UpsertDevicePairingParams{DeviceID: deviceID, PairingStatus: sqlc.PairingStatusEnumPAIRED})
+	require.NoError(t, err)
+	var id uuid.UUID
+	require.NoError(t, worker.conn.QueryRowContext(t.Context(), `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND asset_kind=0 AND state='pending'`, deviceID).Scan(&id))
+	// A paired container without inventory produces the real preparation error.
+	before, err := worker.queries.GetPoolLifecycleTransition(t.Context(), id)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	ticks := make(chan time.Time)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		worker.run(ctx, ticks, func(context.Context, int64, string, poolconfigurations.AssignmentTarget) error {
+			return errors.New("unexpected accepted work")
+		}, worker.ProcessLifecycle)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Error("pool scheduler did not stop")
+		}
+	})
+	select {
+	case ticks <- time.Now():
+	case <-time.After(3 * time.Second):
+		t.Fatal("pool scheduler stopped polling")
+	}
+	require.Eventually(t, func() bool {
+		row, err := worker.queries.GetPoolLifecycleTransition(t.Context(), id)
+		return err == nil && row.State == "pending" && row.ResultCode == "inventory_unavailable" && row.NextAttemptAt.After(before.NextAttemptAt.Add(25*time.Second))
+	}, 3*time.Second, 10*time.Millisecond)
+}

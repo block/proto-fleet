@@ -49,7 +49,7 @@ function readBoardInventory(map: V2GetContainerMapResponse) {
   for (const tank of map.containerMap?.tanks ?? []) {
     for (const module of tank.modules ?? []) {
       for (const slot of module.slots ?? []) {
-        if (!slot.occupied) continue;
+        if (!slot.occupied && !slot.hashboard) continue;
         const mac = readPoolBoardMac(slot);
         if (!mac) {
           assignmentInventoryError = POOL_BOARD_IDENTITY_ERROR;

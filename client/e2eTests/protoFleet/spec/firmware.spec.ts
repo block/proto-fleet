@@ -26,21 +26,6 @@ async function cleanupUpdatedRigMiner(minersPage: MinersPage, rigMinerIp: string
   }
 }
 
-async function waitForFirmwareActivation(minersPage: MinersPage, rigMinerIp: string, timeoutMs: number) {
-  await test.expect
-    .poll(
-      async () => {
-        try {
-          return (await minersPage.getMinerStatus(rigMinerIp)).trim();
-        } catch {
-          return "";
-        }
-      },
-      { timeout: timeoutMs },
-    )
-    .toMatch(/^(Rebooting|Hashing)$/);
-}
-
 test.describe("Firmware", () => {
   let updatedRigMinerIp = "";
 
@@ -139,9 +124,8 @@ test.describe("Firmware", () => {
 
     await test.step("Validate the miner transitions through firmware update states", async () => {
       await minersPage.validateMinerStatusSettled(rigMinerIp, "Updating firmware", firmwareStatusTimeout);
-      await waitForFirmwareActivation(minersPage, rigMinerIp, firmwareStatusTimeout);
-      await minersPage.validateMinerStatusSettled(rigMinerIp, "Hashing", firmwareStatusTimeout);
       await minersPage.waitForMinerValue(rigMinerIp, "firmware", firmwareVersion, firmwareStatusTimeout * 2);
+      await minersPage.validateFirmwareCompletionStatus(rigMinerIp, firmwareStatusTimeout);
     });
   });
 });

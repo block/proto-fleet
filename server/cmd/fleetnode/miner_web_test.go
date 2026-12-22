@@ -201,3 +201,31 @@ func (s *minerWebTestSecrets) SecretBundle(target *pb.MinerConnectionDescriptor)
 	s.opened <- proto.CloneOf(target)
 	return s.secretProvider.SecretBundle(target)
 }
+
+func TestMinerWebConnectionPreflightCarriesUnsentEvidence(t *testing.T) {
+	for _, failure := range []string{"dial failure", "unavailable"} {
+		t.Run(failure, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/v2/system/info", r.URL.Path)
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			defer server.Close()
+			client := minerproxy.NewNodeClient(func(ctx context.Context, network, _ string) (net.Conn, error) {
+				if failure == "dial failure" {
+					return nil, errors.New("connection refused")
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+			})
+			request := &pb.MinerWebRequest{Target: &pb.MinerConnectionDescriptor{DeviceIdentifier: "ct1", DriverName: "proto", DeviceClass: 2, IpAddress: "10.0.0.20", Port: "80", UrlScheme: "http", SerialNumber: "controller-b"}, Method: http.MethodPost, Path: "/api/v2/mining/stop", Timeout: durationpb.New(time.Second)}
+			capture := &captureAcker{}
+			(&RunCmd{webClient: client}).handleMinerWeb(t.Context(), capture, "preflight", request, slog.Default())
+			ack := capture.only(t)
+			require.Equal(t, pb.AckCode_ACK_CODE_INTERNAL, ack.Code)
+			require.Equal(t, sdk.WriteNotDispatched, ack.GetWriteOutcome().GetOutcome())
+			require.LessOrEqual(t, calls.Load(), int32(1))
+		})
+	}
+}

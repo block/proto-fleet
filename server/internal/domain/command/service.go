@@ -1058,6 +1058,9 @@ func (s *Service) resolveDeviceCommandRoutes(ctx context.Context, orgID int64, d
 		rows, err = db.WithTransaction(ctx, s.conn, resolve)
 	}
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
 		return nil, fleeterror.NewInternalErrorf("resolve device command routes: %v", err)
 	}
 	routeByID := make(map[int64]sqlc.GetDeviceCommandRoutesRow, len(rows))
