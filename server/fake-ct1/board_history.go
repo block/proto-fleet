@@ -5,8 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -273,9 +276,9 @@ func (s *ContainerState) getHashboardEvents(req *mdk.GetHashboardEventsRequest) 
 	}, nil
 }
 
-// boardEvidence returns the board's retained snapshots, newest first. Every
-// third episode has one. The controller software keeps at most ten snapshots
-// per board for up to 30 days.
+// boardEvidence returns a present board's retained snapshots, newest first:
+// those captured in its current slot, then those kept from earlier slots. Every
+// third episode has one. Caller must hold s.mu.
 func (s *ContainerState) boardEvidence(board *Hashboard) []*mdk.GetRecoveryEvidenceResponse {
 	now := s.now()
 	var out []*mdk.GetRecoveryEvidenceResponse
@@ -283,16 +286,58 @@ func (s *ContainerState) boardEvidence(board *Hashboard) []*mdk.GetRecoveryEvide
 	for i := len(episodes) - 1; i >= 0 && len(out) < evidencePerBoard; i-- {
 		episode := episodes[i]
 		captured := episode.start.Add(boardEpisodeFault).Add(30 * time.Second)
-		if episode.index%3 != 0 || captured.After(now) || captured.Before(now.Add(-evidenceRetention)) {
+		if episode.index%3 != 0 || captured.After(now) || !captured.After(board.SeatedAt) {
 			continue
 		}
 		out = append(out, s.evidenceSnapshot(board, episode, captured))
 	}
-	return out
+	return s.retainedEvidence(append(out, s.keptEvidence[board.MAC]...))
+}
+
+// retainedEvidence applies the controller software's retention to one board's
+// snapshots: at most ten, for up to 30 days.
+func (s *ContainerState) retainedEvidence(snapshots []*mdk.GetRecoveryEvidenceResponse) []*mdk.GetRecoveryEvidenceResponse {
+	oldest := s.now().Add(-evidenceRetention)
+	snapshots = slices.DeleteFunc(slices.Clone(snapshots), func(snapshot *mdk.GetRecoveryEvidenceResponse) bool {
+		return snapshot.GetSummary().GetCapturedAt().AsTime().Before(oldest)
+	})
+	return snapshots[:min(len(snapshots), evidencePerBoard)]
+}
+
+// evidenceOf returns the snapshots for one identifier. The controller software
+// selects them by MAC address and does not check that the board is present. A
+// removed board keeps its snapshots, and an address without snapshots gives an
+// empty list. Only a serial number must belong to a present board.
+func (s *ContainerState) evidenceOf(identifier string) ([]*mdk.GetRecoveryEvidenceResponse, error) {
+	if board := s.findBoard(identifier); board != nil {
+		return s.boardEvidence(board), nil
+	}
+	mac, err := net.ParseMAC(identifier)
+	if err != nil {
+		return nil, notFoundf("unknown hashboard %q", identifier)
+	}
+	return s.retainedEvidence(s.keptEvidence[strings.ToUpper(mac.String())]), nil
+}
+
+// allEvidence returns the snapshots of every board, present or removed.
+func (s *ContainerState) allEvidence() []*mdk.GetRecoveryEvidenceResponse {
+	var all []*mdk.GetRecoveryEvidenceResponse
+	for _, board := range s.boardsByMAC {
+		all = append(all, s.boardEvidence(board)...)
+	}
+	for mac, kept := range s.keptEvidence {
+		if s.boardsByMAC[mac] == nil {
+			all = append(all, s.retainedEvidence(kept)...)
+		}
+	}
+	return all
 }
 
 func (s *ContainerState) evidenceSnapshot(board *Hashboard, episode boardEpisode, captured time.Time) *mdk.GetRecoveryEvidenceResponse {
-	digest := sha256.Sum256([]byte(fmt.Sprintf("%s/evidence/%d", board.MAC, episode.index)))
+	// Episodes are numbered per slot. A moved board can have the same number in
+	// two slots, so its identifiers name the slot too.
+	episodeID := fmt.Sprintf("episode-%d-%d-%d-%d", board.TankID, board.ModuleNum, board.SlotIndex+1, episode.index)
+	digest := sha256.Sum256([]byte(board.MAC + "/evidence/" + episodeID))
 	id := fmt.Sprintf("%x-%x-%x-%x-%x", digest[0:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])
 	// Only every third episode captures evidence, so rotate by capture.
 	trigger := evidenceTriggers[(episode.index/3)%len(evidenceTriggers)]
@@ -329,7 +374,7 @@ func (s *ContainerState) evidenceSnapshot(board *Hashboard, episode boardEpisode
 	payload, _ := json.Marshal(document)
 	return &mdk.GetRecoveryEvidenceResponse{
 		Summary: &mdk.RecoveryEvidenceSummary{
-			EvidenceId: id, EpisodeId: fmt.Sprintf("episode-%d", episode.index), MacAddress: board.MAC,
+			EvidenceId: id, EpisodeId: episodeID, MacAddress: board.MAC,
 			Trigger: trigger, Causes: []mdk.HashboardErrorCause{episode.cause}, CapturedAt: timestamppb.New(captured),
 			CapturedBy: s.ServerID, Truncated: truncated, PayloadBytes: uint32(len(payload)),
 		},
@@ -347,24 +392,19 @@ func (s *ContainerState) listRecoveryEvidence(req *mdk.ListRecoveryEvidenceReque
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	boards := make([]*Hashboard, 0, len(s.boardsByMAC))
-	if req.GetIdentifier() != "" {
-		board := s.findBoard(req.GetIdentifier())
-		if board == nil {
-			return nil, notFoundf("unknown hashboard %q", req.GetIdentifier())
-		}
-		boards = append(boards, board)
+	var snapshots []*mdk.GetRecoveryEvidenceResponse
+	if identifier := strings.TrimSpace(req.GetIdentifier()); identifier == "" {
+		snapshots = s.allEvidence()
 	} else {
-		for _, board := range s.boardsByMAC {
-			boards = append(boards, board)
+		var err error
+		if snapshots, err = s.evidenceOf(identifier); err != nil {
+			return nil, err
 		}
 	}
 	var all []*mdk.RecoveryEvidenceSummary
-	for _, board := range boards {
-		for _, snapshot := range s.boardEvidence(board) {
-			if req.GetEpisodeId() == "" || snapshot.GetSummary().GetEpisodeId() == req.GetEpisodeId() {
-				all = append(all, snapshot.GetSummary())
-			}
+	for _, snapshot := range snapshots {
+		if req.GetEpisodeId() == "" || snapshot.GetSummary().GetEpisodeId() == req.GetEpisodeId() {
+			all = append(all, snapshot.GetSummary())
 		}
 	}
 	sort.Slice(all, func(i, j int) bool {
@@ -386,11 +426,9 @@ func (s *ContainerState) getRecoveryEvidence(req *mdk.GetRecoveryEvidenceRequest
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, board := range s.boardsByMAC {
-		for _, snapshot := range s.boardEvidence(board) {
-			if snapshot.GetSummary().GetEvidenceId() == req.GetEvidenceId() {
-				return snapshot, nil
-			}
+	for _, snapshot := range s.allEvidence() {
+		if snapshot.GetSummary().GetEvidenceId() == req.GetEvidenceId() {
+			return snapshot, nil
 		}
 	}
 	return nil, notFoundf("recovery evidence %q not found", req.GetEvidenceId())

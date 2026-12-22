@@ -429,8 +429,10 @@ class DriverServicer(object):
 
     def ControllerRecords(self, request, context):
         """Optional controller-only bounded read of the controller's own logs or
-        audit events (capability "controller_records"). The payloads are the
-        JSON-encoded sdk.ControllerRecordsRequest and sdk.ControllerRecordsResult.
+        audit events (capability "controller_records"), or of the recovery
+        snapshots it retained for one hashboard (capability "recovery_evidence").
+        The payloads are the JSON-encoded sdk.ControllerRecordsRequest and
+        sdk.ControllerRecordsResult.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

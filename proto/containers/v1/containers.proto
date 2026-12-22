@@ -39,6 +39,25 @@ service ContainerService {
   // Requires miner:download_logs at the container's site.
   rpc GetControllerLogs(GetControllerLogsRequest) returns (GetControllerLogsResponse);
   rpc ListControllerAuditEvents(ListControllerAuditEventsRequest) returns (ListControllerAuditEventsResponse);
+  // On-demand reads of the recovery snapshots that one container's controller
+  // retained for one hashboard, on the same path as the controller logs. Fleet
+  // does not store or log either result.
+  //
+  // The server matches each snapshot to the board's installation in this
+  // container at capture time, including installations that have ended. A
+  // board's first installation also covers earlier snapshots. Requires
+  // miner:download_logs at the site recorded for that installation, not at the
+  // container's current site.
+  //
+  // UNAVAILABLE: the controller did not answer, or cannot read its snapshots.
+  // UNIMPLEMENTED: the Fleet Node, the Proto plugin or the controller software
+  // is too old. The message names the part to update.
+  // A list without snapshots is a successful read.
+  rpc ListBoardRecoveryEvidence(ListBoardRecoveryEvidenceRequest) returns (ListBoardRecoveryEvidenceResponse);
+  // NOT_FOUND: the controller has no snapshot of this board with this ID.
+  // FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or no
+  // installation matches it. Fleet never returns part of a snapshot.
+  rpc GetBoardRecoveryEvidence(GetBoardRecoveryEvidenceRequest) returns (GetBoardRecoveryEvidenceResponse);
   // Sets the Fleet display name of one container. The name is stored in Fleet
   // only; the controller does not receive it. Requires miner:rename at the
   // container's current site.
@@ -658,6 +677,65 @@ message ListControllerAuditEventsResponse {
   string controller_id = 4;
   repeated string controller_ids = 5;
   google.protobuf.Timestamp read_at = 6;
+}
+
+message ListBoardRecoveryEvidenceRequest {
+  // The container whose controller is read. A board that moved between
+  // containers has separate snapshots on each controller.
+  string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
+  // Stable Fleet hashboard ID. The board can have left the container.
+  int64 hashboard_id = 2 [(buf.validate.field).int64.gt = 0];
+}
+
+// One snapshot that the controller captured before, or instead of, an automatic
+// recovery of a hashboard. It describes that time, not the board's current state.
+message BoardRecoveryEvidence {
+  string evidence_id = 1;
+  // Links the snapshot to its recovery episode or power cycle.
+  string episode_id = 2;
+  // The board's installation in this container when the snapshot was captured.
+  int64 installation_id = 3;
+  google.protobuf.Timestamp captured_at = 4;
+  // Server ID of the controller that captured the snapshot.
+  string captured_by = 5;
+  // "power_recovery", "power_recovery_capture_only" or "ready_recovery". The
+  // server relays other values from newer controller software unchanged.
+  string trigger = 6;
+  // MDK cause names that made the board eligible for recovery, for example
+  // "HASHBOARD_ERROR_CAUSE_BOARD_UNDER_VOLTAGE". A cause that the plugin does
+  // not know is its enum number.
+  repeated string causes = 7;
+  // The controller left data out to keep the snapshot within its size limit.
+  bool truncated = 8;
+  // Size of the JSON document that the controller stored.
+  uint32 payload_bytes = 9;
+}
+
+message ListBoardRecoveryEvidenceResponse {
+  // Newest first. Snapshots from a site where the caller cannot read controller
+  // logs are left out.
+  repeated BoardRecoveryEvidence snapshots = 1;
+  // The controller returned a full page, so older snapshots can exist.
+  bool limit_reached = 2;
+  // Snapshots left out because no installation of the board in this container
+  // covers their capture time, so the server could not check access to them.
+  int32 unmatched_count = 3;
+  // When the read finished.
+  google.protobuf.Timestamp read_at = 4;
+}
+
+message GetBoardRecoveryEvidenceRequest {
+  string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
+  int64 hashboard_id = 2 [(buf.validate.field).int64.gt = 0];
+  // evidence_id from ListBoardRecoveryEvidence. Printable ASCII without spaces.
+  string evidence_id = 3 [(buf.validate.field).string = {min_len: 1, max_len: 128, pattern: "^[!-~]+$"}];
+}
+
+message GetBoardRecoveryEvidenceResponse {
+  BoardRecoveryEvidence snapshot = 1;
+  // The controller's JSON document, byte for byte. The server does not parse
+  // it. Its sources report their own ok, unavailable or error status.
+  string evidence_json = 2;
 }
 
 // A board observation is not a module or an installation. The server suppresses

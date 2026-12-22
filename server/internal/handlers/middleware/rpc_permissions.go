@@ -204,6 +204,10 @@ var ProcedurePermissions = map[string]string{
 	// Handler enforces miner:download_logs and the container read permissions at its current site.
 	containersv1connect.ContainerServiceGetControllerLogsProcedure:         authz.PermSiteRead,
 	containersv1connect.ContainerServiceListControllerAuditEventsProcedure: authz.PermSiteRead,
+	// Handler enforces the same permissions at the site recorded for the board's
+	// installation when each snapshot was captured.
+	containersv1connect.ContainerServiceListBoardRecoveryEvidenceProcedure: authz.PermSiteRead,
+	containersv1connect.ContainerServiceGetBoardRecoveryEvidenceProcedure:  authz.PermSiteRead,
 	// Handler enforces miner:rename and the container read permissions at its current site.
 	containersv1connect.ContainerServiceRenameContainerProcedure: authz.PermMinerRename,
 	// Handler resolves every tank/module and enforces the requested mining permission at its current site.

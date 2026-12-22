@@ -342,6 +342,8 @@ enum CommandProtocolVersion {
     COMMAND_PROTOCOL_VERSION_V21 = 21;
     // V22 sends a single dry-cooler fan reversal and waits for the controller.
     COMMAND_PROTOCOL_VERSION_V22 = 22;
+    // V23 adds on-demand reads of a CT1 hashboard's recovery snapshots.
+    COMMAND_PROTOCOL_VERSION_V23 = 23;
 }
 
 message ControlHello {
@@ -952,10 +954,11 @@ message MiningGroupsAction {
  NodeEncryptedPayload encrypted_pools = 2;
 }
 
-// One bounded controller log or audit read, encoded as sdk.ControllerRecordsRequest.
-// The ack payload is the encoded sdk.ControllerRecordsResult. Nodes reject
-// unknown request fields, so a new request field needs a new protocol version;
-// servers ignore unknown result fields.
+// One bounded read of a controller's logs, audit events or recovery snapshots,
+// encoded as sdk.ControllerRecordsRequest. The ack payload is the encoded
+// sdk.ControllerRecordsResult. Nodes reject unknown request fields, so a new
+// request field needs a new protocol version; servers ignore unknown result
+// fields. Log and audit reads require V11, recovery snapshot reads V23.
 message ControllerRecordsAction {
   bytes request = 1 [(buf.validate.field).bytes = {min_len: 1, max_len: 4096}];
 }

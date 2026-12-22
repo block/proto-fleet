@@ -97,6 +97,66 @@ func (q *Queries) GetModuleHashboards(ctx context.Context, arg GetModuleHashboar
 	return modules, err
 }
 
+const listContainerHashboardInstallations = `-- name: ListContainerHashboardInstallations :many
+
+SELECT i.id, i.site_id, i.installed_at, i.removed_at,
+ (NOT EXISTS (SELECT 1 FROM hashboard_installation prior WHERE prior.hashboard_id=i.hashboard_id
+  AND (prior.installed_at,prior.id)<(i.installed_at,i.id)))::boolean AS first_installation,
+ COALESCE((SELECT array_agg(hi.value ORDER BY hi.value) FROM hashboard_identity hi
+  WHERE hi.org_id=h.org_id AND hi.hashboard_id=h.id AND hi.kind='mac'),'{}')::text[] AS mac_addresses
+FROM hashboard_installation i JOIN hashboard h ON h.id=i.hashboard_id
+WHERE h.org_id=$1 AND i.hashboard_id=$2 AND i.device_id=$3
+ORDER BY i.installed_at, i.id
+`
+
+type ListContainerHashboardInstallationsParams struct {
+	OrgID       int64
+	HashboardID int64
+	DeviceID    int64
+}
+
+type ListContainerHashboardInstallationsRow struct {
+	ID                int64
+	SiteID            sql.NullInt64
+	InstalledAt       time.Time
+	RemovedAt         sql.NullTime
+	FirstInstallation bool
+	MacAddresses      []string
+}
+
+// Every installation of one board in one container, including ended ones, with
+// the site recorded for each. first_installation follows the history rule above:
+// evidence from before a board's first installation belongs to that installation.
+func (q *Queries) ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error) {
+	rows, err := q.query(ctx, q.listContainerHashboardInstallationsStmt, listContainerHashboardInstallations, arg.OrgID, arg.HashboardID, arg.DeviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContainerHashboardInstallationsRow
+	for rows.Next() {
+		var i ListContainerHashboardInstallationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SiteID,
+			&i.InstalledAt,
+			&i.RemovedAt,
+			&i.FirstInstallation,
+			pq.Array(&i.MacAddresses),
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHashboardHistory = `-- name: ListHashboardHistory :many
 
 WITH settings AS (

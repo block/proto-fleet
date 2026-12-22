@@ -1599,6 +1599,10 @@ type Querier interface {
 	ListClearedBoardPoolIntents(ctx context.Context, arg ListClearedBoardPoolIntentsParams) ([]ListClearedBoardPoolIntentsRow, error)
 	ListCompletedTicketAssignees(ctx context.Context, arg ListCompletedTicketAssigneesParams) ([]ListCompletedTicketAssigneesRow, error)
 	ListCompletedTickets(ctx context.Context, arg ListCompletedTicketsParams) ([]ListCompletedTicketsRow, error)
+	// Every installation of one board in one container, including ended ones, with
+	// the site recorded for each. first_installation follows the history rule above:
+	// evidence from before a board's first installation belongs to that installation.
+	ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error)
 	// Each closed hour that the hold captured at or before the evidence cutoff.
 	// Rows are append-only, so one cutoff gives one result.
 	ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error)

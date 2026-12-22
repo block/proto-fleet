@@ -96,3 +96,17 @@ SELECT EXISTS (
   WHERE NOT (CASE WHEN a.org_wide THEN i.site_id IS NULL OR NOT (i.site_id=ANY(a.sites)) ELSE COALESCE(i.site_id=ANY(a.sites),FALSE) END)
  )
 )::boolean AS allowed;
+
+-- Every installation of one board in one container, including ended ones, with
+-- the site recorded for each. first_installation follows the history rule above:
+-- evidence from before a board's first installation belongs to that installation.
+
+-- name: ListContainerHashboardInstallations :many
+SELECT i.id, i.site_id, i.installed_at, i.removed_at,
+ (NOT EXISTS (SELECT 1 FROM hashboard_installation prior WHERE prior.hashboard_id=i.hashboard_id
+  AND (prior.installed_at,prior.id)<(i.installed_at,i.id)))::boolean AS first_installation,
+ COALESCE((SELECT array_agg(hi.value ORDER BY hi.value) FROM hashboard_identity hi
+  WHERE hi.org_id=h.org_id AND hi.hashboard_id=h.id AND hi.kind='mac'),'{}')::text[] AS mac_addresses
+FROM hashboard_installation i JOIN hashboard h ON h.id=i.hashboard_id
+WHERE h.org_id=sqlc.arg('org_id') AND i.hashboard_id=sqlc.arg('hashboard_id') AND i.device_id=sqlc.arg('device_id')
+ORDER BY i.installed_at, i.id;

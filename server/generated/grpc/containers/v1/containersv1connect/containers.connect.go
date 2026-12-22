@@ -97,6 +97,12 @@ const (
 	// ContainerServiceListControllerAuditEventsProcedure is the fully-qualified name of the
 	// ContainerService's ListControllerAuditEvents RPC.
 	ContainerServiceListControllerAuditEventsProcedure = "/containers.v1.ContainerService/ListControllerAuditEvents"
+	// ContainerServiceListBoardRecoveryEvidenceProcedure is the fully-qualified name of the
+	// ContainerService's ListBoardRecoveryEvidence RPC.
+	ContainerServiceListBoardRecoveryEvidenceProcedure = "/containers.v1.ContainerService/ListBoardRecoveryEvidence"
+	// ContainerServiceGetBoardRecoveryEvidenceProcedure is the fully-qualified name of the
+	// ContainerService's GetBoardRecoveryEvidence RPC.
+	ContainerServiceGetBoardRecoveryEvidenceProcedure = "/containers.v1.ContainerService/GetBoardRecoveryEvidence"
 	// ContainerServiceRenameContainerProcedure is the fully-qualified name of the ContainerService's
 	// RenameContainer RPC.
 	ContainerServiceRenameContainerProcedure = "/containers.v1.ContainerService/RenameContainer"
@@ -136,6 +142,25 @@ type ContainerServiceClient interface {
 	// Requires miner:download_logs at the container's site.
 	GetControllerLogs(context.Context, *connect.Request[v1.GetControllerLogsRequest]) (*connect.Response[v1.GetControllerLogsResponse], error)
 	ListControllerAuditEvents(context.Context, *connect.Request[v1.ListControllerAuditEventsRequest]) (*connect.Response[v1.ListControllerAuditEventsResponse], error)
+	// On-demand reads of the recovery snapshots that one container's controller
+	// retained for one hashboard, on the same path as the controller logs. Fleet
+	// does not store or log either result.
+	//
+	// The server matches each snapshot to the board's installation in this
+	// container at capture time, including installations that have ended. A
+	// board's first installation also covers earlier snapshots. Requires
+	// miner:download_logs at the site recorded for that installation, not at the
+	// container's current site.
+	//
+	// UNAVAILABLE: the controller did not answer, or cannot read its snapshots.
+	// UNIMPLEMENTED: the Fleet Node, the Proto plugin or the controller software
+	// is too old. The message names the part to update.
+	// A list without snapshots is a successful read.
+	ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error)
+	// NOT_FOUND: the controller has no snapshot of this board with this ID.
+	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or no
+	// installation matches it. Fleet never returns part of a snapshot.
+	GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error)
 	// Sets the Fleet display name of one container. The name is stored in Fleet
 	// only; the controller does not receive it. Requires miner:rename at the
 	// container's current site.
@@ -259,6 +284,16 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			baseURL+ContainerServiceListControllerAuditEventsProcedure,
 			opts...,
 		),
+		listBoardRecoveryEvidence: connect.NewClient[v1.ListBoardRecoveryEvidenceRequest, v1.ListBoardRecoveryEvidenceResponse](
+			httpClient,
+			baseURL+ContainerServiceListBoardRecoveryEvidenceProcedure,
+			opts...,
+		),
+		getBoardRecoveryEvidence: connect.NewClient[v1.GetBoardRecoveryEvidenceRequest, v1.GetBoardRecoveryEvidenceResponse](
+			httpClient,
+			baseURL+ContainerServiceGetBoardRecoveryEvidenceProcedure,
+			opts...,
+		),
 		renameContainer: connect.NewClient[v1.RenameContainerRequest, v1.RenameContainerResponse](
 			httpClient,
 			baseURL+ContainerServiceRenameContainerProcedure,
@@ -295,6 +330,8 @@ type containerServiceClient struct {
 	listContainerPlacements   *connect.Client[v1.ListContainerPlacementsRequest, v1.ListContainerPlacementsResponse]
 	getControllerLogs         *connect.Client[v1.GetControllerLogsRequest, v1.GetControllerLogsResponse]
 	listControllerAuditEvents *connect.Client[v1.ListControllerAuditEventsRequest, v1.ListControllerAuditEventsResponse]
+	listBoardRecoveryEvidence *connect.Client[v1.ListBoardRecoveryEvidenceRequest, v1.ListBoardRecoveryEvidenceResponse]
+	getBoardRecoveryEvidence  *connect.Client[v1.GetBoardRecoveryEvidenceRequest, v1.GetBoardRecoveryEvidenceResponse]
 	renameContainer           *connect.Client[v1.RenameContainerRequest, v1.RenameContainerResponse]
 	runDryCoolerFanReversal   *connect.Client[v1.RunDryCoolerFanReversalRequest, v1.RunDryCoolerFanReversalResponse]
 }
@@ -404,6 +441,16 @@ func (c *containerServiceClient) ListControllerAuditEvents(ctx context.Context, 
 	return c.listControllerAuditEvents.CallUnary(ctx, req)
 }
 
+// ListBoardRecoveryEvidence calls containers.v1.ContainerService.ListBoardRecoveryEvidence.
+func (c *containerServiceClient) ListBoardRecoveryEvidence(ctx context.Context, req *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error) {
+	return c.listBoardRecoveryEvidence.CallUnary(ctx, req)
+}
+
+// GetBoardRecoveryEvidence calls containers.v1.ContainerService.GetBoardRecoveryEvidence.
+func (c *containerServiceClient) GetBoardRecoveryEvidence(ctx context.Context, req *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error) {
+	return c.getBoardRecoveryEvidence.CallUnary(ctx, req)
+}
+
 // RenameContainer calls containers.v1.ContainerService.RenameContainer.
 func (c *containerServiceClient) RenameContainer(ctx context.Context, req *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error) {
 	return c.renameContainer.CallUnary(ctx, req)
@@ -445,6 +492,25 @@ type ContainerServiceHandler interface {
 	// Requires miner:download_logs at the container's site.
 	GetControllerLogs(context.Context, *connect.Request[v1.GetControllerLogsRequest]) (*connect.Response[v1.GetControllerLogsResponse], error)
 	ListControllerAuditEvents(context.Context, *connect.Request[v1.ListControllerAuditEventsRequest]) (*connect.Response[v1.ListControllerAuditEventsResponse], error)
+	// On-demand reads of the recovery snapshots that one container's controller
+	// retained for one hashboard, on the same path as the controller logs. Fleet
+	// does not store or log either result.
+	//
+	// The server matches each snapshot to the board's installation in this
+	// container at capture time, including installations that have ended. A
+	// board's first installation also covers earlier snapshots. Requires
+	// miner:download_logs at the site recorded for that installation, not at the
+	// container's current site.
+	//
+	// UNAVAILABLE: the controller did not answer, or cannot read its snapshots.
+	// UNIMPLEMENTED: the Fleet Node, the Proto plugin or the controller software
+	// is too old. The message names the part to update.
+	// A list without snapshots is a successful read.
+	ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error)
+	// NOT_FOUND: the controller has no snapshot of this board with this ID.
+	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or no
+	// installation matches it. Fleet never returns part of a snapshot.
+	GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error)
 	// Sets the Fleet display name of one container. The name is stored in Fleet
 	// only; the controller does not receive it. Requires miner:rename at the
 	// container's current site.
@@ -564,6 +630,16 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 		svc.ListControllerAuditEvents,
 		opts...,
 	)
+	containerServiceListBoardRecoveryEvidenceHandler := connect.NewUnaryHandler(
+		ContainerServiceListBoardRecoveryEvidenceProcedure,
+		svc.ListBoardRecoveryEvidence,
+		opts...,
+	)
+	containerServiceGetBoardRecoveryEvidenceHandler := connect.NewUnaryHandler(
+		ContainerServiceGetBoardRecoveryEvidenceProcedure,
+		svc.GetBoardRecoveryEvidence,
+		opts...,
+	)
 	containerServiceRenameContainerHandler := connect.NewUnaryHandler(
 		ContainerServiceRenameContainerProcedure,
 		svc.RenameContainer,
@@ -618,6 +694,10 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceGetControllerLogsHandler.ServeHTTP(w, r)
 		case ContainerServiceListControllerAuditEventsProcedure:
 			containerServiceListControllerAuditEventsHandler.ServeHTTP(w, r)
+		case ContainerServiceListBoardRecoveryEvidenceProcedure:
+			containerServiceListBoardRecoveryEvidenceHandler.ServeHTTP(w, r)
+		case ContainerServiceGetBoardRecoveryEvidenceProcedure:
+			containerServiceGetBoardRecoveryEvidenceHandler.ServeHTTP(w, r)
 		case ContainerServiceRenameContainerProcedure:
 			containerServiceRenameContainerHandler.ServeHTTP(w, r)
 		case ContainerServiceRunDryCoolerFanReversalProcedure:
@@ -713,6 +793,14 @@ func (UnimplementedContainerServiceHandler) GetControllerLogs(context.Context, *
 
 func (UnimplementedContainerServiceHandler) ListControllerAuditEvents(context.Context, *connect.Request[v1.ListControllerAuditEventsRequest]) (*connect.Response[v1.ListControllerAuditEventsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.ListControllerAuditEvents is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.ListBoardRecoveryEvidence is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.GetBoardRecoveryEvidence is not implemented"))
 }
 
 func (UnimplementedContainerServiceHandler) RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error) {
