@@ -1,1 +1,1 @@
-nightly-20261221-9fa54ff9d669
+nightly-20261222-bab587bf1c9d
