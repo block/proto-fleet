@@ -101,6 +101,12 @@ drive the install steps.
   `UPDATE_REMOTE_TRIGGER_DISABLED`. Fleet's verdict is advisory; Frigate checks
   again when the update starts. For a ProtoOS package, the commit of each copy
   starts the update.
+- **Use a controller software package of v0.2.36 or later.** On a controller
+  that has `/etc/frigate/observability.env`, an update to v0.2.35 or earlier
+  fails and leaves both controllers stopped. The install script in those
+  packages cannot read the network addresses of the controller from the sandbox
+  of the update helper. Later packages can, even when the controller runs an
+  older version.
 - **Controllers re-verify the signature.** Fleet checks the release statement
   only to reject a bad upload early. Each controller verifies the statement
   against the keys it trusts and refuses the package if they differ. Fleet's
@@ -508,6 +514,8 @@ same calls as a controller software package. `FrigatePackage.kind` is
 `FRIGATE_PACKAGE_KIND_PROTO_OS`.
 
 Direct ProtoOS installs require controller software v0.2.33 or later.
+To upgrade the controllers, install v0.2.36 or later. See
+[Requirements and limits](#requirements-and-limits).
 Upgrade both controllers before you set `update.remote_trigger_token_file`.
 Use the same token and file path on both controllers. Enable `update.allow_remote_trigger`.
 Pair the container without a token, then save the update token in Fleet.
