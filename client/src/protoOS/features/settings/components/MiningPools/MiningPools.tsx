@@ -78,10 +78,10 @@ const LegacyMiningPools = () => {
     return changesCount === 1 ? changedIndex : -1;
   }, []);
 
-  const showSaveToast = useCallback((status: ToastStatusType, message = STATUS_MESSAGES[status]) => {
+  const showSaveToast = useCallback((status: ToastStatusType) => {
     setToastStatus(status);
     removeToast(toastId.current);
-    toastId.current = pushToast({ message, status });
+    toastId.current = pushToast({ message: STATUS_MESSAGES[status], status });
   }, []);
 
   const submitPoolsRef = useRef<(newPools: PoolInfo[]) => void>(() => {});
@@ -98,18 +98,15 @@ const LegacyMiningPools = () => {
     const onError = (error: ErrorProps) => {
       setCreatePoolsError(error);
       showSaveToast(TOAST_STATUSES.error);
+      skipSuccessToastRef.current = false;
     };
 
-    // If only one pool changed and it exists in the server data, use edit
-    if (changedPoolIndex >= 0 && poolsInfo?.[changedPoolIndex]) {
-      const changedPool = newPools[changedPoolIndex];
-      if (isValidPool(changedPool)) {
-        editPool({ poolId: changedPoolIndex, poolInfo: changedPool, onSuccess, onError, retryOnMinerDown: true });
-      } else {
-        showSaveToast(TOAST_STATUSES.error, "Invalid pool configuration");
-      }
+    // If only one pool changed, and both the server data and the new list have it, use edit
+    const changedPool = newPools[changedPoolIndex];
+    if (changedPoolIndex >= 0 && poolsInfo?.[changedPoolIndex] && isValidPool(changedPool)) {
+      editPool({ poolId: changedPoolIndex, poolInfo: changedPool, onSuccess, onError, retryOnMinerDown: true });
     } else {
-      // Multiple changes or new pools, use create (replace all)
+      // Multiple changes, new pools, or a deleted pool, use create (replace all)
       createPools({ poolInfo: validPools, onSuccess, onError, retryOnMinerDown: true });
     }
   };
