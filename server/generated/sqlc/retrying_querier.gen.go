@@ -3782,6 +3782,18 @@ func (q *retryingQuerier) GetContainerModuleScope(ctx context.Context, arg GetCo
 	return result, err
 }
 
+func (q *retryingQuerier) GetContainerModuleSite(ctx context.Context, arg GetContainerModuleSiteParams) (sql.NullInt64, error) {
+	var result sql.NullInt64
+	err := q.retrier.RetryQuery(ctx, "GetContainerModuleSite", func() error {
+		callResult, callErr := q.next.GetContainerModuleSite(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetContainerPollHistory(ctx context.Context, arg GetContainerPollHistoryParams) ([]GetContainerPollHistoryRow, error) {
 	var result []GetContainerPollHistoryRow
 	err := q.retrier.RetryQuery(ctx, "GetContainerPollHistory", func() error {
@@ -12672,6 +12684,18 @@ func (q *retryingQuerier) RenameContainer(ctx context.Context, arg RenameContain
 	var result string
 	err := q.retrier.RetryQuery(ctx, "RenameContainer", func() error {
 		callResult, callErr := q.next.RenameContainer(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "RenameContainerModule", func() error {
+		callResult, callErr := q.next.RenameContainerModule(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

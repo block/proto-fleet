@@ -21,3 +21,9 @@ func (s *SQLContainerStore) ListContainers(ctx context.Context, params sqlc.List
 func (s *SQLContainerStore) RenameContainer(ctx context.Context, params sqlc.RenameContainerParams) (string, error) {
 	return s.GetQueries(ctx).RenameContainer(ctx, params)
 }
+func (s *SQLContainerStore) GetContainerModuleSite(ctx context.Context, params sqlc.GetContainerModuleSiteParams) (sql.NullInt64, error) {
+	return s.GetQueries(ctx).GetContainerModuleSite(ctx, params)
+}
+func (s *SQLContainerStore) RenameContainerModule(ctx context.Context, params sqlc.RenameContainerModuleParams) (int64, error) {
+	return s.GetQueries(ctx).RenameContainerModule(ctx, params)
+}
