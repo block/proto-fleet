@@ -152,14 +152,15 @@ type ContainerServiceClient interface {
 	// miner:download_logs at the site recorded for that installation, not at the
 	// container's current site.
 	//
-	// UNAVAILABLE: the controller did not answer, or cannot read its snapshots.
+	// UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
+	// another operation kept the container busy.
 	// UNIMPLEMENTED: the Fleet Node, the Proto plugin or the controller software
 	// is too old. The message names the part to update.
 	// A list without snapshots is a successful read.
 	ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error)
 	// NOT_FOUND: the controller has no snapshot of this board with this ID.
-	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or no
-	// installation matches it. Fleet never returns part of a snapshot.
+	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or the server
+	// does not know its site. Fleet never returns part of a snapshot.
 	GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error)
 	// Sets the Fleet display name of one container. The name is stored in Fleet
 	// only; the controller does not receive it. Requires miner:rename at the
@@ -502,14 +503,15 @@ type ContainerServiceHandler interface {
 	// miner:download_logs at the site recorded for that installation, not at the
 	// container's current site.
 	//
-	// UNAVAILABLE: the controller did not answer, or cannot read its snapshots.
+	// UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
+	// another operation kept the container busy.
 	// UNIMPLEMENTED: the Fleet Node, the Proto plugin or the controller software
 	// is too old. The message names the part to update.
 	// A list without snapshots is a successful read.
 	ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error)
 	// NOT_FOUND: the controller has no snapshot of this board with this ID.
-	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or no
-	// installation matches it. Fleet never returns part of a snapshot.
+	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or the server
+	// does not know its site. Fleet never returns part of a snapshot.
 	GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error)
 	// Sets the Fleet display name of one container. The name is stored in Fleet
 	// only; the controller does not receive it. Requires miner:rename at the

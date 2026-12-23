@@ -76,7 +76,14 @@ func TestRecoveryEvidenceRequiresLogPermissionsAtTheRecordedSite(t *testing.T) {
 	insert(`INSERT INTO hashboard_identity(org_id,kind,value,hashboard_id) VALUES($1,'mac',$2,$3) RETURNING hashboard_id`, orgID, mac, board)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	install := func(site int64, installed time.Time, removed *time.Time) int64 {
-		return insert(`INSERT INTO hashboard_installation(hashboard_id,module_id,position,site_id,installed_at,last_seen_at,removed_at) VALUES($1,$2,1,$3,$4,$4,$5) RETURNING id`, board, module, site, installed, removed)
+		// Fleet saw the board until its removal.
+		return insert(`INSERT INTO hashboard_installation(hashboard_id,module_id,position,site_id,installed_at,last_seen_at,removed_at) VALUES($1,$2,1,$3,$4,COALESCE($5,now()),$5) RETURNING id`, board, module, site, installed, removed)
+	}
+	// A denial must not contain the site's ID, because the caller did not send it.
+	requireDenied := func(t *testing.T, err error, read string) {
+		t.Helper()
+		require.True(t, fleeterror.IsForbiddenError(err), "%s: got %v", read, err)
+		require.NotContains(t, err.Error(), "site_id", read)
 	}
 	moved := now.Add(-48 * time.Hour)
 	atNorth := install(north.ID, now.Add(-96*time.Hour), &moved)
@@ -112,9 +119,9 @@ func TestRecoveryEvidenceRequiresLogPermissionsAtTheRecordedSite(t *testing.T) {
 	for i, missing := range logs {
 		ctx := handlerstest.CtxWithAssignments(t, orgID, handlerstest.SiteAssignment(north.ID, append(append([]string{}, logs[:i]...), logs[i+1:]...)...))
 		_, err := list(ctx)
-		require.True(t, fleeterror.IsForbiddenError(err), "list without %s: got %v", missing, err)
+		requireDenied(t, err, "list without "+missing)
 		_, err = get(ctx, "north")
-		require.True(t, fleeterror.IsForbiddenError(err), "get without %s: got %v", missing, err)
+		requireDenied(t, err, "get without "+missing)
 	}
 	require.Zero(t, miner.reads, "a denied caller never reaches the controller")
 
@@ -140,7 +147,7 @@ func TestRecoveryEvidenceRequiresLogPermissionsAtTheRecordedSite(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, proto.Equal(&pb.GetBoardRecoveryEvidenceResponse{Snapshot: tc.readable, EvidenceJson: miner.document}, snapshot), "got %v", snapshot)
 			_, err = get(ctx, tc.other)
-			require.True(t, fleeterror.IsForbiddenError(err), "got %v", err)
+			requireDenied(t, err, "get from the other site")
 			_, err = get(ctx, "between")
 			require.True(t, fleeterror.IsFailedPreconditionError(err), "got %v", err)
 			_, err = get(ctx, tc.unknown)

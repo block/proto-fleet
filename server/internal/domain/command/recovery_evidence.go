@@ -18,11 +18,13 @@ const (
 	evidencePluginUpgradeReason     = "Update the Proto plugin that reaches this container to read recovery snapshots."
 	evidenceControllerUpgradeReason = "This container's controller software does not support recovery snapshots. Update the controller software."
 	evidenceUnavailableReason       = "The controller did not return its recovery snapshots. Make sure that the container is online, then try again."
+	evidenceBusyReason              = "Fleet could not read the container in time. Another operation, such as a firmware update, can keep it busy. Try again later."
 	evidenceCredentialReason        = "The controller rejected the credential that Fleet saved. Authenticate the container again, then try again."
+	evidenceDeniedReason            = "You need controller log access at the site where this hashboard was installed to read its recovery snapshots."
 	evidenceNotFoundReason          = "The controller has no recovery snapshot of this hashboard with this ID."
 	evidenceTooLargeReason          = "This recovery snapshot is larger than Fleet can return. Read it on the controller."
 	evidenceInvalidReason           = "The controller returned a recovery snapshot that does not match the request."
-	evidenceUnmatchedReason         = "Fleet has no installation of this hashboard in this container at the time of the snapshot, so it cannot check access to it."
+	evidenceUnmatchedReason         = "Fleet does not know at which site the controller captured this snapshot, so it cannot check access to it."
 	evidenceAddressReason           = "Fleet does not have one MAC address for this hashboard, so it cannot select its recovery snapshots."
 )
 
@@ -37,7 +39,8 @@ type BoardRecoveryEvidenceList struct {
 	// Newest first. Snapshots from a site the caller cannot read are left out.
 	Snapshots    []BoardRecoveryEvidence
 	LimitReached bool
-	// Snapshots left out because no installation covers their capture time.
+	// Snapshots left out because Fleet cannot tell at which site they were
+	// captured: no installation covers them, or the container changed sites then.
 	Unmatched int
 }
 
@@ -58,7 +61,7 @@ func (s *Service) ListBoardRecoveryEvidence(ctx context.Context, identifier stri
 			out.Unmatched++
 			continue
 		}
-		if installation.denied == nil {
+		if installation.readable {
 			out.Snapshots = append(out.Snapshots, BoardRecoveryEvidence{InstallationID: installation.ID, Summary: summary})
 		}
 	}
@@ -77,8 +80,8 @@ func (s *Service) GetBoardRecoveryEvidence(ctx context.Context, identifier strin
 	if !ok {
 		return BoardRecoveryEvidence{}, nil, fleeterror.NewFailedPreconditionError(evidenceUnmatchedReason)
 	}
-	if installation.denied != nil {
-		return BoardRecoveryEvidence{}, nil, installation.denied
+	if !installation.readable {
+		return BoardRecoveryEvidence{}, nil, fleeterror.NewForbiddenError(evidenceDeniedReason)
 	}
 	return BoardRecoveryEvidence{InstallationID: installation.ID, Summary: summary}, evidence.Snapshot.Document, nil
 }
@@ -125,6 +128,12 @@ func (s *Service) readRecoveryEvidence(ctx context.Context, identifier string, h
 			return recoveryEvidenceReadError(ctx, identifier, err)
 		},
 	})
+	if errors.Is(err, context.DeadlineExceeded) {
+		// failed maps a read that ran out of time. This time ran out earlier,
+		// while another operation held the container's binding.
+		slog.WarnContext(ctx, "recovery evidence read did not start", "device_identifier", identifier, "error", err)
+		return nil, nil, fleeterror.NewUnavailableErrorf(evidenceBusyReason)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -138,25 +147,25 @@ func (s *Service) readRecoveryEvidence(ctx context.Context, identifier string, h
 // at the site recorded for it.
 type evidenceInstallation struct {
 	sqlc.ListContainerHashboardInstallationsRow
-	// Why the caller cannot read snapshots from this installation; nil when it can.
-	denied error
+	readable bool
 }
 
-// authorizeInstallations checks each recorded site before any controller I/O. A
-// caller with access to none of them is refused at the latest one.
+// authorizeInstallations checks each recorded site before any controller I/O,
+// and refuses a caller with access to none of them. A denial does not name the
+// site: Fleet found it in the board's history, and the caller cannot see it.
 func authorizeInstallations(ctx context.Context, rows []sqlc.ListContainerHashboardInstallationsRow, authorize ControllerRecordsAuthorization) ([]evidenceInstallation, error) {
 	installations := make([]evidenceInstallation, 0, len(rows))
 	readable := false
 	for _, row := range rows {
-		denied := authorize(ctx, recordedSite(row.SiteID))
-		if denied != nil && !fleeterror.IsForbiddenError(denied) {
-			return nil, denied
+		err := authorize(ctx, recordedSite(row.SiteID))
+		if err != nil && !fleeterror.IsForbiddenError(err) {
+			return nil, err
 		}
-		readable = readable || denied == nil
-		installations = append(installations, evidenceInstallation{ListContainerHashboardInstallationsRow: row, denied: denied})
+		readable = readable || err == nil
+		installations = append(installations, evidenceInstallation{ListContainerHashboardInstallationsRow: row, readable: err == nil})
 	}
 	if !readable {
-		return nil, installations[len(installations)-1].denied
+		return nil, fleeterror.NewForbiddenError(evidenceDeniedReason)
 	}
 	return installations, nil
 }
@@ -164,11 +173,16 @@ func authorizeInstallations(ctx context.Context, rows []sqlc.ListContainerHashbo
 // installationAt returns the board's installation in this container at a time.
 // One board's installations do not overlap. Its first installation also covers
 // earlier times, as in the board's metric history.
+//
+// It returns none for a time when the container's site is uncertain. A site
+// change ends an installation only at the next poll, so until then the recorded
+// site can be the old one.
 func installationAt(installations []evidenceInstallation, at time.Time) (evidenceInstallation, bool) {
 	for _, i := range installations {
 		started := i.FirstInstallation || !at.Before(i.InstalledAt)
 		ended := i.RemovedAt.Valid && !at.Before(i.RemovedAt.Time)
-		if started && !ended {
+		siteKnown := i.AtCurrentSite || !at.After(i.SiteSeenAt)
+		if started && !ended && siteKnown {
 			return i, true
 		}
 	}

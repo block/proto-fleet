@@ -1061,10 +1061,16 @@ to the board's installation in that container at capture time:
   installation. The container's current site has no effect.
 - The list leaves out snapshots from sites that the caller cannot read. A caller
   that can read none of the recorded sites is refused before the controller is
-  read.
-- `unmatched_count` is the number of snapshots that no installation covers, for
-  example from a time when Fleet did not see the board in this container. Fleet
-  cannot check access to them, so it does not return them.
+  read. A refusal does not contain the site.
+- A container can change sites between two polls. For a snapshot from after the
+  last poll at the old site and before the first poll at the new one, Fleet does
+  not know the site. Nobody can read that snapshot through Fleet.
+- `unmatched_count` is the number of snapshots whose site Fleet does not know.
+  They are from such a site change, or from a time when Fleet did not see the
+  board in this container. Fleet cannot check access to them, so it does not
+  return them.
+- Fleet uses the capture time that the controller reports. A wrong controller
+  clock can match a snapshot to the wrong installation.
 
 A board that moved between containers has separate snapshots on each controller.
 Send one request for each container. Fleet needs exactly one MAC address for the
@@ -1075,12 +1081,13 @@ board, as for board identification.
 | Result | Code |
 | --- | --- |
 | The controller has no snapshots of the board | OK, with an empty list |
-| The controller has no snapshot of this board with this ID | `NOT_FOUND` |
+| The controller has no snapshot of this board with this ID, or the ID is another board's | `NOT_FOUND` |
 | The controller, its Fleet Node or its snapshot store did not answer | `UNAVAILABLE` |
+| Another operation, such as a firmware update, kept the container busy | `UNAVAILABLE` |
 | The Fleet Node, the Proto plugin or the controller software is too old | `UNIMPLEMENTED`; the message names the part to update |
 | The snapshot is from a site that the caller cannot read | `PERMISSION_DENIED` |
-| No installation covers the snapshot, or its document is larger than 1 MiB | `FAILED_PRECONDITION` |
-| The controller answered for another board or evidence ID | `INTERNAL` |
+| Fleet does not know the snapshot's site, or its document is larger than 1 MiB | `FAILED_PRECONDITION` |
+| A list held another board's snapshot, a detail read returned another evidence ID, or the answer was not valid | `INTERNAL` |
 
 The plugin classifies the controller's answer and returns it as an outcome in the
 result. Plugin and Fleet Node error codes cannot do this. For example, a plugin

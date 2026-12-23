@@ -5415,8 +5415,9 @@ type ListBoardRecoveryEvidenceResponse struct {
 	Snapshots []*BoardRecoveryEvidence `protobuf:"bytes,1,rep,name=snapshots,proto3" json:"snapshots,omitempty"`
 	// The controller returned a full page, so older snapshots can exist.
 	LimitReached bool `protobuf:"varint,2,opt,name=limit_reached,json=limitReached,proto3" json:"limit_reached,omitempty"`
-	// Snapshots left out because no installation of the board in this container
-	// covers their capture time, so the server could not check access to them.
+	// Snapshots left out because the server does not know their site, so it could
+	// not check access to them. No installation of the board in this container
+	// covers their capture time, or the container changed sites at that time.
 	UnmatchedCount int32 `protobuf:"varint,3,opt,name=unmatched_count,json=unmatchedCount,proto3" json:"unmatched_count,omitempty"`
 	// When the read finished.
 	ReadAt        *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=read_at,json=readAt,proto3" json:"read_at,omitempty"`

@@ -28,6 +28,10 @@ func (s *Service) ReadControllerRecords(ctx context.Context, identifier string, 
 	if err := req.Validate(); err != nil {
 		return sdk.ControllerRecordsResult{}, fleeterror.NewInvalidArgumentError(err.Error())
 	}
+	if req.Evidence != nil {
+		// These need a check at each recorded site, not at the current one.
+		return sdk.ControllerRecordsResult{}, fleeterror.NewInvalidArgumentError("recovery snapshots are not controller logs or audit events")
+	}
 	if authorize == nil {
 		return sdk.ControllerRecordsResult{}, fleeterror.NewForbiddenError("container authorization required")
 	}

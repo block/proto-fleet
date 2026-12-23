@@ -189,6 +189,7 @@ func TestRecoveryEvidenceFollowsHardwareThroughTheSimulator(t *testing.T) {
 	f.move(t, f.siteA)
 	before := poll()
 	f.move(t, f.siteB)
+	moved := time.Now().UTC() // The next poll is the first one at site B.
 	installedMAC := simulator.replaceBoard(t)
 	after := poll()
 	require.Equal(t, installedMAC, after[0])
@@ -256,4 +257,16 @@ func TestRecoveryEvidenceFollowsHardwareThroughTheSimulator(t *testing.T) {
 		})
 	}
 	require.NotEmpty(t, documents)
+
+	// The simulator's snapshots are older than the move. One from between the
+	// move and the first poll at site B has no certain site, for the board that
+	// stayed in the container and for the one that left it.
+	controller := &recoveryEvidenceTest{containerMiningSiteTest: f, reader: &controllerRecordsMiner{containerMiningSiteMiner: f.miner}}
+	f.execution.minerService = containerMiningSiteGetter{miner: controller.reader}
+	for mac, board := range map[string]int64{before[0]: removed, before[1]: kept} {
+		controller.captured(mac, moved)
+		got, err := f.svc.ListBoardRecoveryEvidence(ctx, f.identifier, board, canReadAt(f.siteA, f.siteB))
+		require.NoError(t, err)
+		require.Equal(t, BoardRecoveryEvidenceList{Unmatched: 1}, got)
+	}
 }

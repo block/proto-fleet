@@ -138,18 +138,23 @@ func TestRecoveryEvidenceListReportsAnEmptyAndAFullPage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sdk.RecoveryEvidenceResult{Outcome: sdk.RecoveryEvidenceRead}, *result.Evidence)
 
-	rows = sdk.RecoveryEvidenceListLimit + 5
+	rows = sdk.RecoveryEvidenceListLimit - 1
 	result, err = listEvidence(t, d)
 	require.NoError(t, err)
-	require.True(t, result.Evidence.LimitReached)
-	require.Len(t, result.Evidence.Snapshots, sdk.RecoveryEvidenceListLimit)
-	require.Equal(t, "snapshot-0", result.Evidence.Snapshots[0].EvidenceID, "the newest snapshots are kept")
+	require.False(t, result.Evidence.LimitReached)
+	require.Len(t, result.Evidence.Snapshots, rows)
+
+	// A controller stops at the limit. Fleet also bounds one that does not.
+	for _, rows = range []int{sdk.RecoveryEvidenceListLimit, sdk.RecoveryEvidenceListLimit + 5} {
+		result, err = listEvidence(t, d)
+		require.NoError(t, err)
+		require.True(t, result.Evidence.LimitReached, "%d rows", rows)
+		require.Len(t, result.Evidence.Snapshots, sdk.RecoveryEvidenceListLimit)
+		require.Equal(t, "snapshot-0", result.Evidence.Snapshots[0].EvidenceID, "the newest snapshots are kept")
+	}
 }
 
 func TestRecoveryEvidenceOutcomes(t *testing.T) {
-	timeout := evidenceReadTimeout
-	evidenceReadTimeout = 300 * time.Millisecond
-	t.Cleanup(func() { evidenceReadTimeout = timeout })
 	otherBoard := wireEvidence("a")
 	otherBoard.MacAddress = "02:C1:00:00:00:02"
 	undated := wireEvidence("a")
@@ -194,10 +199,12 @@ func TestRecoveryEvidenceOutcomes(t *testing.T) {
 			list: outcome{sdk.RecoveryEvidenceRead, ""}, get: outcome{sdk.RecoveryEvidenceRead, ""}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			wait := func(ctx context.Context) {
-				if tc.hang {
-					<-ctx.Done()
-				}
+			wait := func(context.Context) {}
+			if tc.hang {
+				timeout := evidenceReadTimeout
+				evidenceReadTimeout = 300 * time.Millisecond
+				t.Cleanup(func() { evidenceReadTimeout = timeout })
+				wait = func(ctx context.Context) { <-ctx.Done() }
 			}
 			d := newEvidenceDevice(t, &evidenceController{
 				serverID: "ct1-a",

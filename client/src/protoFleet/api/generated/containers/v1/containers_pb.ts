@@ -2553,8 +2553,9 @@ export type ListBoardRecoveryEvidenceResponse = Message<"containers.v1.ListBoard
   limitReached: boolean;
 
   /**
-   * Snapshots left out because no installation of the board in this container
-   * covers their capture time, so the server could not check access to them.
+   * Snapshots left out because the server does not know their site, so it could
+   * not check access to them. No installation of the board in this container
+   * covers their capture time, or the container changed sites at that time.
    *
    * @generated from field: int32 unmatched_count = 3;
    */
@@ -3373,7 +3374,8 @@ export const ContainerService: GenService<{
    * miner:download_logs at the site recorded for that installation, not at the
    * container's current site.
    *
-   * UNAVAILABLE: the controller did not answer, or cannot read its snapshots.
+   * UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
+   * another operation kept the container busy.
    * UNIMPLEMENTED: the Fleet Node, the Proto plugin or the controller software
    * is too old. The message names the part to update.
    * A list without snapshots is a successful read.
@@ -3387,8 +3389,8 @@ export const ContainerService: GenService<{
   };
   /**
    * NOT_FOUND: the controller has no snapshot of this board with this ID.
-   * FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or no
-   * installation matches it. Fleet never returns part of a snapshot.
+   * FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or the server
+   * does not know its site. Fleet never returns part of a snapshot.
    *
    * @generated from rpc containers.v1.ContainerService.GetBoardRecoveryEvidence
    */

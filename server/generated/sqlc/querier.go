@@ -1602,6 +1602,11 @@ type Querier interface {
 	// Every installation of one board in one container, including ended ones, with
 	// the site recorded for each. first_installation follows the history rule above:
 	// evidence from before a board's first installation belongs to that installation.
+	//
+	// When a container changes sites, its installations end only at the next poll.
+	// site_seen_at is the last poll that read any board of the container at the
+	// installation's site. After it, the site is certain only while at_current_site.
+	// No index covers device_id, so the query finds the boards through the modules.
 	ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error)
 	// Each closed hour that the hold captured at or before the evidence cutoff.
 	// Rows are append-only, so one cutoff gives one result.
