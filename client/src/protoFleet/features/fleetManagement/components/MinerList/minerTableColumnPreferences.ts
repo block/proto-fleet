@@ -3,6 +3,7 @@ import { minerCols, type MinerColumn } from "./constants";
 export const configurableMinerColumns = [
   minerCols.model,
   minerCols.macAddress,
+  minerCols.serialNumber,
   minerCols.ipAddress,
   minerCols.status,
   minerCols.issues,
@@ -63,10 +64,13 @@ export const normalizeMinerTableColumnPreferences = (
       continue;
     }
 
-    columns.push({
-      id,
-      visible: true,
-    });
+    // Keep the new column next to MAC in saved layouts until the user moves it.
+    if (id === minerCols.serialNumber) {
+      const macIndex = columns.findIndex((column) => column.id === minerCols.macAddress);
+      columns.splice(macIndex + 1, 0, { id, visible: true });
+    } else {
+      columns.push({ id, visible: true });
+    }
   }
 
   return { columns };

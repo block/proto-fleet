@@ -617,9 +617,8 @@ describe("MinerList", () => {
     button.focus();
     await user.keyboard("{Enter}");
     const occupiedRow = () => within(screen.getByRole("row", { name: "Hashboard 1 in Module 7" }));
-    const identity = within(occupiedRow().getByTestId("macAddress"));
-    expect(await identity.findByText("board-A")).toBeInTheDocument();
-    expect(identity.getByText("aa:bb:cc:00:00:01")).toBeInTheDocument();
+    await within(occupiedRow().getByTestId("serialNumber")).findByText("board-A");
+    expect(occupiedRow().getByTestId("macAddress")).toHaveTextContent(/^aa:bb:cc:00:00:01$/);
     expect(occupiedRow().getByTestId("name")).toHaveTextContent(/^Hashboard 1$/);
     expect(screen.getAllByTestId("list-child-row")).toHaveLength(3);
     expect(screen.getByText("Empty slot")).toBeInTheDocument();
@@ -641,10 +640,11 @@ describe("MinerList", () => {
     await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 7" }));
     await screen.findByText("board-A");
     await user.click(screen.getByRole("button", { name: "Manage columns" }));
-    await user.click(screen.getByRole("checkbox", { name: "Toggle MAC address column" }));
+    await user.click(screen.getByRole("checkbox", { name: "Toggle Serial number column" }));
     await user.click(screen.getByTestId("manage-columns-save-button"));
-    expect(occupiedRow().queryByTestId("macAddress")).not.toBeInTheDocument();
-    expect(occupiedRow().getByTestId("name")).toHaveTextContent("Hashboard 1 - board-A");
+    expect(occupiedRow().queryByTestId("serialNumber")).not.toBeInTheDocument();
+    expect(occupiedRow().getByTestId("macAddress")).toHaveTextContent(/^aa:bb:cc:00:00:01$/);
+    expect(occupiedRow().getByTestId("name")).toHaveTextContent(/^Hashboard 1$/);
     await user.click(screen.getByRole("button", { name: "Next test page" }));
     expect(screen.queryAllByTestId("list-child-row")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Back test page" }));
@@ -1076,6 +1076,25 @@ describe("MinerList", () => {
   });
 
   describe("manage columns", () => {
+    it("shows miner serial numbers independently of MAC addresses", async () => {
+      const user = userEvent.setup();
+      const miner = createMinerSnapshot("m1");
+      miner.serialNumber = "MINER-01";
+      miner.macAddress = "aa:bb:cc:00:00:01";
+      renderMinerList({ minerIds: ["m1"], miners: { m1: miner }, totalMiners: 1, onAddMiners: vi.fn() });
+
+      expect(screen.getByText("Serial number")).toBeInTheDocument();
+      expect(screen.getByTestId("serialNumber")).toHaveTextContent("MINER-01");
+      await user.click(screen.getByRole("button", { name: "Manage columns" }));
+      expect(screen.getByRole("checkbox", { name: "Toggle Serial number column" })).toBeChecked();
+      expect(screen.getByTestId("manage-columns-reorder-serialNumber")).toBeInTheDocument();
+      await user.click(screen.getByRole("checkbox", { name: "Toggle MAC address column" }));
+      await user.click(screen.getByTestId("manage-columns-save-button"));
+
+      expect(screen.queryByTestId("macAddress")).not.toBeInTheDocument();
+      expect(screen.getByTestId("serialNumber")).toHaveTextContent("MINER-01");
+    });
+
     it("opens the manage columns modal", async () => {
       const user = userEvent.setup();
 

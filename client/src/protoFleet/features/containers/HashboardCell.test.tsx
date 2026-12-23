@@ -6,22 +6,15 @@ import { HashboardCell } from "./HashboardCell";
 import { MinerError } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import { HashboardSlotSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 
-it("keeps the board identity in the name when the MAC column is hidden", () => {
-  const slot = create(HashboardSlotSchema, { position: 1, occupancy: "occupied", board: { serial: "HB-1" } });
-  render(<HashboardCell slot={slot} column="name" showIdentityInName />);
-  expect(screen.getByText("Hashboard 1 - HB-1")).toBeInTheDocument();
-});
-
-it.each(["empty", "unknown"])("hides both identifiers for an %s slot", (occupancy) => {
-  const slot = create(HashboardSlotSchema, { occupancy, board: { serial: "HB-1", macAddress: "aa:bb" } });
-  const { container } = render(<HashboardCell slot={slot} column="macAddress" />);
-  expect(container).toHaveTextContent(/^—$/);
-});
-
-it("shows just the MAC address when the board reports no serial", () => {
-  const slot = create(HashboardSlotSchema, { occupancy: "occupied", board: { macAddress: "aa:bb" } });
-  const { container } = render(<HashboardCell slot={slot} column="macAddress" />);
-  expect(container).toHaveTextContent(/^aa:bb$/);
+it.each([
+  ["occupied", "HB-1", "HB-1"],
+  ["occupied", "", "—"],
+  ["empty", "old-serial", "—"],
+  ["unknown", "old-serial", "—"],
+])("shows the reported serial for %s slots (%s)", (occupancy, serial, expected) => {
+  const slot = create(HashboardSlotSchema, { occupancy, board: { serial, macAddress: "aa:bb" } });
+  const { container } = render(<HashboardCell slot={slot} column="serialNumber" />);
+  expect(container.textContent).toBe(expected);
 });
 
 it.each(["empty", "unknown", "occupied"])("leaves issues blank for %s slots without causes", (occupancy) => {
