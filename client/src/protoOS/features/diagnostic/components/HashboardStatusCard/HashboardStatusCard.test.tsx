@@ -92,7 +92,7 @@ test.each([
   expect(efficiencyText()).toHaveTextContent("—");
 });
 
-test("keeps the full CU1 preview when the outer rows have no readings", () => {
+test("shows a serial-only CU1 board and keeps its full preview when the outer rows have no readings", () => {
   const fixture = moduleFixture();
   const board = fixture.hardware.topology!.hashboards.get(getHashboardId("T1-M1-HB1"))!;
   board.asicIds = board.asicIds.slice(52, 286);
@@ -104,6 +104,8 @@ test("keeps the full CU1 preview when the outer rows have no readings", () => {
     </MemoryRouter>,
   );
   expect(screen.getAllByTestId(/^asic-/)).toHaveLength(312);
+  expect(screen.getByText("Serial Number").parentElement).toHaveTextContent("T1-M1-HB1");
+  expect(screen.queryByText("MAC address")).not.toBeInTheDocument();
   expect(screen.getByTestId("asic-0-0")).not.toHaveAttribute("data-value");
   expect(screen.getByTestId("asic-2-0")).toHaveAttribute("data-value", "32");
   expect(screen.getByTestId("asic-11-25")).not.toHaveAttribute("data-value");

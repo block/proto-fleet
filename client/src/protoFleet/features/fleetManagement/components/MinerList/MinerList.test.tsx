@@ -616,10 +616,11 @@ describe("MinerList", () => {
     const button = screen.getByRole("button", { name: "Expand hashboards for Module 7" });
     button.focus();
     await user.keyboard("{Enter}");
-    const row = within(screen.getByRole("row", { name: "Hashboard 1 in Module 7" }));
-    const identity = within(row.getByTestId("macAddress"));
+    const occupiedRow = () => within(screen.getByRole("row", { name: "Hashboard 1 in Module 7" }));
+    const identity = within(occupiedRow().getByTestId("macAddress"));
     expect(await identity.findByText("board-A")).toBeInTheDocument();
     expect(identity.getByText("aa:bb:cc:00:00:01")).toBeInTheDocument();
+    expect(occupiedRow().getByTestId("name")).toHaveTextContent(/^Hashboard 1$/);
     expect(screen.getAllByTestId("list-child-row")).toHaveLength(3);
     expect(screen.getByText("Empty slot")).toBeInTheDocument();
     expect(
@@ -639,6 +640,11 @@ describe("MinerList", () => {
     expect(screen.queryAllByTestId("list-child-row")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 7" }));
     await screen.findByText("board-A");
+    await user.click(screen.getByRole("button", { name: "Manage columns" }));
+    await user.click(screen.getByRole("checkbox", { name: "Toggle MAC address column" }));
+    await user.click(screen.getByTestId("manage-columns-save-button"));
+    expect(occupiedRow().queryByTestId("macAddress")).not.toBeInTheDocument();
+    expect(occupiedRow().getByTestId("name")).toHaveTextContent("Hashboard 1 - board-A");
     await user.click(screen.getByRole("button", { name: "Next test page" }));
     expect(screen.queryAllByTestId("list-child-row")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Back test page" }));
