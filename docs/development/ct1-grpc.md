@@ -1056,10 +1056,10 @@ controller log permissions at the site where the container was when the controll
 captured the snapshot. The container's current site does not give access to
 earlier snapshots.
 
-Fleet knows that site while its polls saw the container there. Each board of the
-container can show this. Fleet thus also knows the site at a time when it could
-not read the requested board, or had no record of it. After the last poll, the
-site is known until it changes.
+Fleet knows that site while its polls saw the container there. A poll shows this
+when it reads at least one board of the container. Fleet thus also knows the site
+at a time when it could not read the requested board, or had no record of it. After
+the last poll, the site is known until it changes.
 
 Fleet does not know the site in these cases:
 

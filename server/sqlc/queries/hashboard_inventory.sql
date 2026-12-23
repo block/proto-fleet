@@ -109,16 +109,17 @@ WHERE h.org_id=sqlc.arg('org_id') AND i.hashboard_id=sqlc.arg('hashboard_id') AN
 ORDER BY i.installed_at, i.id;
 
 -- When polls saw one container at each site, from the installations of all its
--- boards. A poll at another site ends an installation, so the container was at
--- site_id from seen_from until seen_until. at_current_site extends that to now.
--- No index covers device_id, so the query finds the boards through the modules.
+-- boards, also of those in modules that later moved or retired. A poll at another
+-- site ends an installation, so the container was at site_id from seen_from until
+-- seen_until. at_current_site extends that to now. A retired module can keep an
+-- open installation from an earlier site, so it does not extend the time.
+-- No index covers device_id. The scan is acceptable for an operator's request,
+-- but not in a poll.
 
 -- name: ListContainerSitePeriods :many
 SELECT seen.site_id, seen.installed_at AS seen_from, max(seen.last_seen_at)::timestamptz AS seen_until,
- bool_or(seen.removed_at IS NULL AND seen.site_id IS NOT DISTINCT FROM d.site_id)::boolean AS at_current_site
-FROM device d JOIN container_tank t ON t.device_id=d.id
-JOIN container_module m ON m.tank_id=t.id AND m.retired_at IS NULL
-JOIN hashboard_installation seen ON seen.module_id=m.id AND seen.device_id=d.id
-WHERE d.id=sqlc.arg('device_id')
+ bool_or(seen.removed_at IS NULL AND m.retired_at IS NULL AND seen.site_id IS NOT DISTINCT FROM d.site_id)::boolean AS at_current_site
+FROM hashboard_installation seen JOIN container_module m ON m.id=seen.module_id JOIN device d ON d.id=seen.device_id
+WHERE seen.device_id=sqlc.arg('device_id')
 GROUP BY seen.site_id, seen.installed_at
 ORDER BY seen.installed_at;

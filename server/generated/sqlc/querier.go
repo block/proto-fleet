@@ -1612,9 +1612,12 @@ type Querier interface {
 	// Membership lists need identity and topology counts, never telemetry.
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]ListContainerPlacementsRow, error)
 	// When polls saw one container at each site, from the installations of all its
-	// boards. A poll at another site ends an installation, so the container was at
-	// site_id from seen_from until seen_until. at_current_site extends that to now.
-	// No index covers device_id, so the query finds the boards through the modules.
+	// boards, also of those in modules that later moved or retired. A poll at another
+	// site ends an installation, so the container was at site_id from seen_from until
+	// seen_until. at_current_site extends that to now. A retired module can keep an
+	// open installation from an earlier site, so it does not extend the time.
+	// No index covers device_id. The scan is acceptable for an operator's request,
+	// but not in a poll.
 	ListContainerSitePeriods(ctx context.Context, deviceID int64) ([]ListContainerSitePeriodsRow, error)
 	// Match the unified Miners list: count observed modules, not controllers as miners.
 	// Keep the state buckets in step with CountContainerModulesByState.

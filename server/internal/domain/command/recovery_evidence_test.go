@@ -256,6 +256,11 @@ func TestRecoveryEvidenceAfterAReturnToAnEarlierSite(t *testing.T) {
 	first := f.record(t, board, f.module, 1, f.siteA, at(20), at(10), at(8))
 	f.record(t, board, f.module, 1, f.siteB, at(8), at(4), at(2))
 	last := f.install(t, board, f.module, f.siteA, at(2), time.Time{})
+	// Fleet can reject the evidence of a replacement module. The old module then
+	// retires, but its installation stays open.
+	var retired int64
+	require.NoError(t, f.conn.QueryRowContext(t.Context(), `INSERT INTO container_module(tank_id,position,first_seen_at,last_seen_at,retired_at) SELECT tank_id,2,now(),now(),now() FROM container_module WHERE id=$1 RETURNING id`, f.module).Scan(&retired))
+	f.record(t, f.board(t, "02:c1:00:00:00:05"), retired, 1, f.siteA, at(20), at(10), time.Time{})
 	f.captured(evidenceTestMAC, f.now, at(3), at(6), at(9), at(15))
 	snapshots := f.reader.result.Evidence.Snapshots
 
@@ -291,6 +296,10 @@ func TestRecoveryEvidenceDoesNotUseAnotherContainersInstallation(t *testing.T) {
 	require.True(t, fleeterror.IsForbiddenError(err), "got %v", err)
 
 	_, err = f.conn.ExecContext(t.Context(), `UPDATE container_module SET position=2,tank_id=(SELECT tank_id FROM container_module WHERE id=$2) WHERE id=$1`, module, f.module)
+	require.NoError(t, err)
+	requireOne(f.identifier, 0, here)
+	requireOne(other, 1, there) // It keeps the history of a module that left.
+	_, err = f.conn.ExecContext(t.Context(), `UPDATE container_module SET retired_at=now() WHERE id=$1`, f.module)
 	require.NoError(t, err)
 	requireOne(f.identifier, 0, here)
 }
