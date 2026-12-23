@@ -34,8 +34,7 @@ func (s *Service) Rename(ctx context.Context, orgID int64, identifier, name stri
 	if site != nil {
 		params.SiteID = sql.NullInt64{Int64: *site, Valid: true}
 	}
-	var shown string
-	shown, err = s.store.RenameContainer(ctx, params)
+	shown, err := s.store.RenameContainer(ctx, params)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fleeterror.NewNotFoundError("container not found")
 	}

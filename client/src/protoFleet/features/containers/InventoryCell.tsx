@@ -48,17 +48,19 @@ export function InventoryCell({
         <span>{INACTIVE_PLACEHOLDER}</span>
       );
     case "name": {
-      // Tank and module names end with their position. Only the container
-      // part truncates, so a long container name cannot hide the position.
-      const [, containerName, position] =
-        (item.ref?.kind === EntityKind.TANK || item.ref?.kind === EntityKind.MODULE
-          ? /^(.*\S) (T\d+(?: M\d+)?)$/.exec(item.name)
-          : null) ?? [];
-      // A module with a custom name does not have its position in the name.
-      const customNamePosition =
-        !position && item.ref?.kind === EntityKind.MODULE && item.tankPosition > 0 && item.position > 0
+      const modulePosition =
+        item.ref?.kind === EntityKind.MODULE && item.tankPosition > 0 && item.position > 0
           ? `T${item.tankPosition} M${item.position}`
           : undefined;
+      // A custom module name stays with the module when it moves, so text such
+      // as "T1 M2" at its end can be different from the current position.
+      const customNamePosition = item.name.endsWith(` ${modulePosition}`) ? undefined : modulePosition;
+      // Generated tank and module names end with their position. Only the
+      // container part truncates, so a long container name cannot hide it.
+      const [, containerName, position] =
+        !customNamePosition && (item.ref?.kind === EntityKind.TANK || item.ref?.kind === EntityKind.MODULE)
+          ? (/^(.*\S) (T\d+(?: M\d+)?)$/.exec(item.name) ?? [])
+          : [];
       return position ? (
         // A flex container does not render the space, so the gap replaces it.
         // The space keeps the text and the accessible name the same as before.

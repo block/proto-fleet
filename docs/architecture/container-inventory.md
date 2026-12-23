@@ -134,8 +134,10 @@ A module name is Fleet display metadata in `container_module.custom_name`.
 module's current site. The name is on the durable module record, so it stays
 with the physical module when the module moves to a different position. An
 empty name restores the generated `<container> T<tank> M<position>` name. A
-module without a reported identity keeps its name only while it stays in its
-position. A module with a custom name does not show its position in the name.
+module without a reported identity has a different record. That record keeps
+its name only until the module moves or reports an identity. If an identified
+module stops reporting its identity, Fleet shows the generated name until the
+identity returns. A module with a custom name does not show its position in the name.
 
 Parent totals require complete reporting coverage for the respective metric.
 Reporting counts expose partial coverage rather than presenting an incomplete

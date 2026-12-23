@@ -15,7 +15,11 @@ vi.mock(import("@/protoFleet/store"), async (importOriginal) => ({
   usePermissions: () => mocks.permissions,
 }));
 vi.mock("@/protoFleet/api/clients", () => ({
-  containersClient: { getModuleMiningOptions: mocks.options, renameModule: mocks.rename },
+  containersClient: {
+    getModuleMiningOptions: mocks.options,
+    getTankMiningOptions: mocks.options,
+    renameModule: mocks.rename,
+  },
 }));
 vi.mock("@/shared/features/toaster", () => ({
   pushToast: mocks.toast,
@@ -73,6 +77,15 @@ it("clears the name with an empty value", async () => {
   expect(mocks.toast).toHaveBeenCalledWith({ message: "Module name reset", status: "success" });
 });
 
+it("does not save an unedited name after a refresh changes the module name", async () => {
+  const { rerender } = render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
+  await openRename();
+  rerender(<MiningActionsMenu kind="module" items={[{ ...modules[0], name: "Renamed elsewhere" }]} />);
+  save();
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Rename module" })).not.toBeInTheDocument());
+  expect(mocks.rename).not.toHaveBeenCalled();
+});
+
 it("shows a rejected rename in the dialog without a refresh", async () => {
   mocks.rename.mockRejectedValue(new Error("permission denied"));
   const refresh = vi.fn();
@@ -97,5 +110,14 @@ it("offers Rename only for one module and with the rename permission", async () 
   render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
   fireEvent.click(screen.getByRole("button", { name: "Actions for North T1 M2" }));
   expect(await screen.findByRole("button", { name: "Blink LEDs" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+});
+
+it("does not offer Rename for a tank", async () => {
+  mocks.options.mockResolvedValue({ canStart: false, canStop: true, unavailableReason: "" });
+  const tank = create(InventoryItemSchema, { ref: { kind: EntityKind.TANK, id: 11n }, name: "North T1" });
+  render(<MiningActionsMenu kind="tank" items={[tank]} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for North T1" }));
+  await waitFor(() => expect(mocks.options).toHaveBeenCalled());
   expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
 });

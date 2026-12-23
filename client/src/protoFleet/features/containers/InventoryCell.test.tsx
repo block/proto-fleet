@@ -72,16 +72,31 @@ it.each([
   expect(screen.getByText(end)).toHaveClass("shrink-0");
 });
 
-it("shows the position of a module with a custom name", () => {
+it.each(["Spare PSU bay", "North T1 M2", "North T12 M1", "Row T2"])(
+  "shows the current position of a module with the custom name %s",
+  (name) => {
+    const item = create(InventoryItemSchema, {
+      ref: { kind: EntityKind.MODULE, id: 1n },
+      name,
+      tankPosition: 2,
+      position: 1,
+    });
+    render(<InventoryCell item={item} column="name" />);
+    expect(screen.getByText(name)).toHaveClass("truncate");
+    expect(screen.getByText("T2 M1")).toHaveClass("shrink-0");
+    expect(screen.getByTitle(`${name} (T2 M1)`)).toBeInTheDocument();
+  },
+);
+
+it("shows the position one time in a generated module name", () => {
   const item = create(InventoryItemSchema, {
     ref: { kind: EntityKind.MODULE, id: 1n },
-    name: "Spare PSU bay",
+    name: "North yard T2 M1",
     tankPosition: 2,
     position: 1,
   });
   render(<InventoryCell item={item} column="name" />);
-  expect(screen.getByText("Spare PSU bay")).toHaveClass("truncate");
-  expect(screen.getByText("T2 M1")).toHaveClass("shrink-0");
+  expect(screen.getByTitle("North yard T2 M1").textContent).toBe("North yard T2 M1");
 });
 
 it("does not split a name that is not a tank or module position", () => {

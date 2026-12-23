@@ -27,7 +27,9 @@ export default function RenameDialog({
   onClose: () => void;
   onRenamed?: () => void;
 }) {
-  const [name, setName] = useState(currentName);
+  // A refresh can change currentName while the dialog is open. An unedited draft must not overwrite the newer name.
+  const [initialName] = useState(currentName);
+  const [name, setName] = useState(initialName);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
@@ -41,7 +43,7 @@ export default function RenameDialog({
     if (busy.current) return;
     const next = name.trim();
     // The generated name of a container with no serial ends with a space.
-    if (next === currentName.trim()) {
+    if (next === initialName.trim()) {
       onClose();
       return;
     }

@@ -106,9 +106,11 @@ func (q *Queries) GetContainerMiningTarget(ctx context.Context, arg GetContainer
 
 const getContainerModuleSite = `-- name: GetContainerModuleSite :one
 SELECT d.site_id
-FROM container_module m JOIN container_tank t ON t.id = m.tank_id JOIN device d ON d.id = t.device_id
+FROM container_module m JOIN container_tank t ON t.id = m.tank_id AND t.present
+JOIN device d ON d.id = t.device_id
+JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
 WHERE m.id = $1 AND m.retired_at IS NULL
-  AND d.org_id = $2 AND d.deleted_at IS NULL
+  AND d.org_id = $2 AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
 `
 
 type GetContainerModuleSiteParams struct {
@@ -716,8 +718,9 @@ func (q *Queries) RenameContainer(ctx context.Context, arg RenameContainerParams
 const renameContainerModule = `-- name: RenameContainerModule :execrows
 UPDATE container_module m SET custom_name = $1
 FROM container_tank t JOIN device d ON d.id = t.device_id
-WHERE m.id = $2 AND t.id = m.tank_id AND m.retired_at IS NULL
-  AND d.org_id = $3 AND d.deleted_at IS NULL
+JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+WHERE m.id = $2 AND t.id = m.tank_id AND t.present AND m.retired_at IS NULL
+  AND d.org_id = $3 AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
   AND d.site_id IS NOT DISTINCT FROM $4::bigint
 `
 

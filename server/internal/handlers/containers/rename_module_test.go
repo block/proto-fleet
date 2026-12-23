@@ -56,18 +56,23 @@ func TestRenameModule(t *testing.T) {
 	module := func(position int32, reportedID string, at time.Time) sdk.ContainerModule {
 		return sdk.ContainerModule{Position: position, ReportedID: reportedID, IdentityConfirmed: true, State: sdk.MinerStatusActive, ObservedAt: at}
 	}
-	// poll reports module "one" in the given tank; module "two" stays in tank 1.
-	poll := func(at time.Time, tankOfOne int) {
+	// pollAs reports one module at position 1 of the given tank with the given
+	// identity; module "two" stays in tank 1.
+	pollAs := func(at time.Time, tank int, identity string) {
 		t.Helper()
 		first := []sdk.ContainerModule{module(2, "two", at)}
 		var second []sdk.ContainerModule
-		if tankOfOne == 1 {
-			first = append([]sdk.ContainerModule{module(1, "one", at)}, first...)
+		if tank == 1 {
+			first = append([]sdk.ContainerModule{module(1, identity, at)}, first...)
 		} else {
-			second = []sdk.ContainerModule{module(1, "one", at)}
+			second = []sdk.ContainerModule{module(1, identity, at)}
 		}
 		snapshot := &sdk.ContainerSnapshot{ObservedAt: at, TopologyComplete: true, Tanks: []sdk.ContainerTank{{Position: 1, Modules: first}, {Position: 2, Modules: second}}}
 		require.NoError(t, store.StoreDeviceMetrics(ctx, telemetry.DeviceMetrics{DeviceIdentifier: device.DeviceIdentifier, Timestamp: at, Container: snapshot}))
+	}
+	poll := func(at time.Time, tankOfOne int) {
+		t.Helper()
+		pollAs(at, tankOfOne, "one")
 	}
 	poll(base, 1)
 	var moduleID int64
@@ -79,7 +84,8 @@ func TestRenameModule(t *testing.T) {
 		events = append(events, event)
 		return nil
 	}).AnyTimes()
-	handler := containers.NewHandler(domain.NewService(sqlstores.NewSQLContainerStore(db)).WithActivity(activity.NewService(activityStore)))
+	service := domain.NewService(sqlstores.NewSQLContainerStore(db)).WithActivity(activity.NewService(activityStore))
+	handler := containers.NewHandler(service)
 	reader := inventorydomain.NewService(sqlc.New(db))
 	scopes := []inventorydomain.Scope{{OrgWide: true}}
 	names := func(search string) []string {
@@ -156,15 +162,83 @@ func TestRenameModule(t *testing.T) {
 		require.Equal(t, []string{"Container rename-serial T1 M2", "Spare PSU bay"}, names(""))
 	})
 
+	t.Run("shows the name again when a missing identity returns", func(t *testing.T) {
+		pollAs(base.Add(25*time.Second), 2, "")
+		require.Equal(t, []string{"Container rename-serial T1 M2", "Container rename-serial T2 M1"}, names(""))
+		poll(base.Add(30*time.Second), 2)
+		require.Equal(t, []string{"Container rename-serial T1 M2", "Spare PSU bay"}, names(""))
+	})
+
+	t.Run("the write applies only to the authorized site and organization", func(t *testing.T) {
+		recorded := len(events)
+		require.True(t, fleeterror.IsNotFoundError(service.RenameModule(ctx, orgID, moduleID, "Moved", &other.ID)))
+		require.True(t, fleeterror.IsNotFoundError(service.RenameModule(ctx, orgID, moduleID, "Moved", nil)))
+		require.True(t, fleeterror.IsNotFoundError(service.RenameModule(ctx, orgID+1000, moduleID, "Moved", &site.ID)))
+		require.Equal(t, []string{"Container rename-serial T1 M2", "Spare PSU bay"}, names(""))
+		require.Len(t, events, recorded)
+	})
+
+	t.Run("does not rename a module that the inventory does not list", func(t *testing.T) {
+		recorded := len(events)
+		for _, state := range []struct{ hide, show string }{
+			{`UPDATE container_tank SET present=FALSE WHERE position=2`, `UPDATE container_tank SET present=TRUE WHERE position=2`},
+			{`UPDATE discovered_device SET deleted_at=now()`, `UPDATE discovered_device SET deleted_at=NULL`},
+		} {
+			_, err := db.ExecContext(ctx, state.hide)
+			require.NoError(t, err)
+			require.True(t, fleeterror.IsNotFoundError(rename(operator, moduleID, "Hidden")))
+			require.True(t, fleeterror.IsNotFoundError(service.RenameModule(ctx, orgID, moduleID, "Hidden", &site.ID)))
+			_, err = db.ExecContext(ctx, state.show)
+			require.NoError(t, err)
+		}
+		require.Equal(t, []string{"Container rename-serial T1 M2", "Spare PSU bay"}, names(""))
+		require.Len(t, events, recorded)
+	})
+
 	t.Run("restores the computed name when the name is cleared", func(t *testing.T) {
 		require.NoError(t, rename(operator, moduleID, "   "))
+		last := events[len(events)-1]
+		require.Empty(t, last.Metadata["name"])
+		require.Equal(t, true, last.Metadata["custom_name_cleared"])
 		require.Equal(t, []string{"Container rename-serial T1 M2", "Container rename-serial T2 M1"}, names(""))
 		require.Empty(t, names("spare psu"))
 	})
 
+	t.Run("a different module in the same position does not get the name", func(t *testing.T) {
+		pollAs(base.Add(35*time.Second), 2, "")
+		var unidentifiedID int64
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM container_module WHERE reported_id='' AND retired_at IS NULL`).Scan(&unidentifiedID))
+		require.NoError(t, rename(operator, unidentifiedID, "No identity"))
+		pollAs(base.Add(40*time.Second), 2, "")
+		require.Equal(t, []string{"Container rename-serial T1 M2", "No identity"}, names(""))
+		// Fleet cannot confirm that the identified module is the one that had the name.
+		pollAs(base.Add(45*time.Second), 2, "three")
+		require.Equal(t, []string{"Container rename-serial T1 M2", "Container rename-serial T2 M1"}, names(""))
+	})
+
 	t.Run("does not rename a retired module", func(t *testing.T) {
-		_, err := db.ExecContext(ctx, `UPDATE container_module SET retired_at=now() WHERE id=$1`, moduleID)
-		require.NoError(t, err)
+		// Module "one" is retired, because a different module is in its position.
+		var retired bool
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL FROM container_module WHERE id=$1`, moduleID).Scan(&retired))
+		require.True(t, retired)
 		require.True(t, fleeterror.IsNotFoundError(rename(operator, moduleID, "Retired")))
+		require.True(t, fleeterror.IsNotFoundError(service.RenameModule(ctx, orgID, moduleID, "Retired", &site.ID)))
+	})
+
+	t.Run("an unassigned module needs organization-wide permission", func(t *testing.T) {
+		poll(base.Add(50*time.Second), 2)
+		// Ingestion refuses snapshots older than a site change, so this is the last case.
+		_, err := db.ExecContext(ctx, `UPDATE device SET site_id=NULL WHERE org_id=$1 AND device_identifier=$2`, orgID, device.DeviceIdentifier)
+		require.NoError(t, err)
+		recorded := len(events)
+		require.True(t, fleeterror.IsNotFoundError(rename(operator, moduleID, "Yard spare")))
+		reader := handlerstest.CtxWithAssignments(t, orgID, handlerstest.OrgAssignment(required[:3]...))
+		require.True(t, fleeterror.IsForbiddenError(rename(reader, moduleID, "Yard spare")))
+		require.Len(t, events, recorded)
+
+		require.NoError(t, rename(handlerstest.CtxWithAssignments(t, orgID, handlerstest.OrgAssignment(required...)), moduleID, "Yard spare"))
+		require.Equal(t, []string{"Yard spare"}, names("yard spare"))
+		require.Len(t, events, recorded+1)
+		require.Nil(t, events[recorded].SiteID)
 	})
 }
