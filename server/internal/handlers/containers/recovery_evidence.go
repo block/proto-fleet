@@ -7,17 +7,30 @@ import (
 	pb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/handlers/middleware"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Recovery snapshots carry the controller's own log lines, so they need the
-// same permissions as its logs, at the site where each one was captured.
+// same permissions as its logs, at the site where each one was captured. A
+// smaller role at any site removes access to those from an unknown site.
+var authorizeRecoveryEvidence = command.RecoveryEvidenceAuthorization{
+	AtSite: authorizeControllerLogs,
+	AtEverySite: func(ctx context.Context) error {
+		for _, permission := range controllerLogsPermissions {
+			if _, err := middleware.RequireOrgWidePermission(ctx, permission); err != nil {
+				return err
+			}
+		}
+		return nil
+	},
+}
 
 func (h *Handler) ListBoardRecoveryEvidence(ctx context.Context, req *connect.Request[pb.ListBoardRecoveryEvidenceRequest]) (*connect.Response[pb.ListBoardRecoveryEvidenceResponse], error) {
 	if h.commands == nil {
 		return nil, fleeterror.NewUnimplementedError("container commands unavailable")
 	}
-	list, err := h.commands.ListBoardRecoveryEvidence(ctx, req.Msg.DeviceIdentifier, req.Msg.HashboardId, authorizeControllerLogs)
+	list, err := h.commands.ListBoardRecoveryEvidence(ctx, req.Msg.DeviceIdentifier, req.Msg.HashboardId, authorizeRecoveryEvidence)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +50,7 @@ func (h *Handler) GetBoardRecoveryEvidence(ctx context.Context, req *connect.Req
 	if h.commands == nil {
 		return nil, fleeterror.NewUnimplementedError("container commands unavailable")
 	}
-	snapshot, document, err := h.commands.GetBoardRecoveryEvidence(ctx, req.Msg.DeviceIdentifier, req.Msg.HashboardId, req.Msg.EvidenceId, authorizeControllerLogs)
+	snapshot, document, err := h.commands.GetBoardRecoveryEvidence(ctx, req.Msg.DeviceIdentifier, req.Msg.HashboardId, req.Msg.EvidenceId, authorizeRecoveryEvidence)
 	if err != nil {
 		return nil, err
 	}

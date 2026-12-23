@@ -62,6 +62,8 @@ func TestRecoveryEvidenceRequiresLogPermissionsAtTheRecordedSite(t *testing.T) {
 	require.NoError(t, err)
 	south, err := q.CreateSite(t.Context(), sqlc.CreateSiteParams{OrgID: orgID, Name: "South", Slug: "south"})
 	require.NoError(t, err)
+	west, err := q.CreateSite(t.Context(), sqlc.CreateSiteParams{OrgID: orgID, Name: "West", Slug: "west"})
+	require.NoError(t, err)
 	identifier := seedAlarmController(t, dbs.DB, dbs, orgID, &south.ID)
 	insert := func(query string, args ...any) int64 {
 		t.Helper()
@@ -137,7 +139,10 @@ func TestRecoveryEvidenceRequiresLogPermissionsAtTheRecordedSite(t *testing.T) {
 		"current site": {[]authz.Assignment{handlerstest.SiteAssignment(south.ID, logs...)}, []*pb.BoardRecoveryEvidence{fromSouth}, 1},
 		"organization": {[]authz.Assignment{handlerstest.OrgAssignment(logs...)}, all, 0},
 		// A smaller role at one site replaces the organization's role there.
-		"organization, except the current site": {[]authz.Assignment{handlerstest.OrgAssignment(logs...), handlerstest.SiteAssignment(south.ID, authz.PermSiteRead)}, []*pb.BoardRecoveryEvidence{fromNorth}, 1},
+		"organization, except the current site":           {[]authz.Assignment{handlerstest.OrgAssignment(logs...), handlerstest.SiteAssignment(south.ID, authz.PermSiteRead)}, []*pb.BoardRecoveryEvidence{fromNorth}, 1},
+		"organization, but logs only at the earlier site": {[]authz.Assignment{handlerstest.OrgAssignment(authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead), handlerstest.SiteAssignment(north.ID, logs...)}, []*pb.BoardRecoveryEvidence{fromNorth}, 1},
+		// Fleet never saw the container at this site, but it can have been there.
+		"organization, except a site without a record": {[]authz.Assignment{handlerstest.OrgAssignment(logs...), handlerstest.SiteAssignment(west.ID, authz.PermSiteRead)}, []*pb.BoardRecoveryEvidence{fromSouth, fromNorth}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := handlerstest.CtxWithAssignments(t, orgID, tc.assignments...)

@@ -5297,7 +5297,7 @@ type BoardRecoveryEvidence struct {
 	EpisodeId string `protobuf:"bytes,2,opt,name=episode_id,json=episodeId,proto3" json:"episode_id,omitempty"`
 	// The board's installation in this container when the snapshot was captured.
 	// It can have ended. Unset when the server has no record of the board there at
-	// that time, or does not know the container's site.
+	// that time.
 	InstallationId int64                  `protobuf:"varint,3,opt,name=installation_id,json=installationId,proto3" json:"installation_id,omitempty"`
 	CapturedAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=captured_at,json=capturedAt,proto3" json:"captured_at,omitempty"`
 	// Server ID of the controller that captured the snapshot.

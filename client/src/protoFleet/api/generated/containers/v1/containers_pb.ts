@@ -2477,7 +2477,7 @@ export type BoardRecoveryEvidence = Message<"containers.v1.BoardRecoveryEvidence
   /**
    * The board's installation in this container when the snapshot was captured.
    * It can have ended. Unset when the server has no record of the board there at
-   * that time, or does not know the container's site.
+   * that time.
    *
    * @generated from field: int64 installation_id = 3;
    */
@@ -3372,9 +3372,9 @@ export const ContainerService: GenService<{
    * Requires miner:download_logs at the site where the container was when the
    * controller captured the snapshot, not at its current site. The server knows
    * that site only while its polls saw the container there. It does not know it
-   * before the first poll, or between the last poll at one site and the first
-   * poll at the next. Such a snapshot requires miner:download_logs in the
-   * organization and at every site where the server saw the container.
+   * before the first poll, between the last poll at one site and the first poll
+   * at the next, or while the container has no site. Such a snapshot requires
+   * miner:download_logs in the organization, and no smaller role at any site.
    *
    * UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
    * another operation kept the container busy.

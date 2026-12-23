@@ -118,17 +118,26 @@ func (f *recoveryEvidenceTest) snapshot(at time.Time, document string) {
 	}}}
 }
 
-// canReadAt grants access at the given sites; 0 is no site.
-func canReadAt(sites ...int64) ControllerRecordsAuthorization {
-	return func(_ context.Context, site *int64) error {
-		id := int64(0)
-		if site != nil {
-			id = *site
-		}
-		if slices.Contains(sites, id) {
-			return nil
-		}
-		return fleeterror.NewForbiddenErrorf("denied at site %d", id)
+// canReadAt grants access at the given sites only.
+func canReadAt(sites ...int64) RecoveryEvidenceAuthorization {
+	return RecoveryEvidenceAuthorization{
+		AtSite: func(_ context.Context, site *int64) error {
+			if site == nil {
+				return errors.New("no site is every site, not one of them")
+			}
+			if slices.Contains(sites, *site) {
+				return nil
+			}
+			return fleeterror.NewForbiddenErrorf("denied at site %d", *site)
+		},
+		AtEverySite: func(context.Context) error { return fleeterror.NewForbiddenError("denied at site 0") },
+	}
+}
+
+func canReadEverywhere() RecoveryEvidenceAuthorization {
+	return RecoveryEvidenceAuthorization{
+		AtSite:      func(context.Context, *int64) error { return nil },
+		AtEverySite: func(context.Context) error { return nil },
 	}
 }
 
@@ -143,6 +152,7 @@ func TestRecoveryEvidenceFollowsTheSiteAtCaptureTime(t *testing.T) {
 	f.record(t, neighbor, f.module, 1, f.siteA, at(20), at(10), at(8))
 	f.record(t, neighbor, f.module, 1, f.siteB, at(8), at(4), at(2))
 	f.record(t, neighbor, f.module, 1, 0, at(2), at(1), time.Time{})
+	f.record(t, f.board(t, "02:c1:00:00:00:05"), f.module, 3, f.siteA, at(20), at(16), at(14)) // Came with it, and left earlier.
 	// They read the requested board only for a part of that time, and never at
 	// site B. It failed on day 15 and was out for repair from day 14 to day 12.
 	board := f.board(t, evidenceTestMAC)
@@ -154,8 +164,8 @@ func TestRecoveryEvidenceFollowsTheSiteAtCaptureTime(t *testing.T) {
 		days               float64
 		site, installation int64
 	}{
-		{0, 0, third}, // The site has not changed since the last poll.
-		{2, 0, third},
+		{0, unknown, third}, // The container has no site.
+		{2, unknown, third},
 		{3, unknown, 0},
 		{4, f.siteB, 0},
 		{6, f.siteB, 0},
@@ -178,12 +188,15 @@ func TestRecoveryEvidenceFollowsTheSiteAtCaptureTime(t *testing.T) {
 		sites      []int64
 		everywhere bool
 	}{
-		"site A":                      {sites: []int64{f.siteA}},
-		"both sites":                  {sites: []int64{f.siteA, f.siteB}},
-		"organization, not at site B": {sites: []int64{0, f.siteA}},
-		"everywhere":                  {sites: []int64{0, f.siteA, f.siteB}, everywhere: true},
+		"site A":     {sites: []int64{f.siteA}},
+		"both sites": {sites: []int64{f.siteA, f.siteB}},
+		"everywhere": {sites: []int64{f.siteA, f.siteB}, everywhere: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			authorize := canReadAt(tc.sites...)
+			if tc.everywhere {
+				authorize = canReadEverywhere()
+			}
 			want := BoardRecoveryEvidenceList{}
 			f.captured(evidenceTestMAC, times...)
 			for i, s := range snapshots {
@@ -193,14 +206,14 @@ func TestRecoveryEvidenceFollowsTheSiteAtCaptureTime(t *testing.T) {
 					want.UnknownSite++
 				}
 			}
-			list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(tc.sites...))
+			list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, authorize)
 			require.NoError(t, err)
 			require.Equal(t, want, list)
 			require.Equal(t, sdk.ControllerRecordsRequest{Kind: sdk.ControllerRecordsKindEvidenceList, Evidence: &sdk.RecoveryEvidenceQuery{MACAddress: evidenceTestMAC}}, f.reader.request)
 
 			for i, s := range snapshots {
 				f.snapshot(times[i], "{}")
-				snapshot, document, err := f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", canReadAt(tc.sites...))
+				snapshot, document, err := f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", authorize)
 				if slices.Contains(tc.sites, s.site) || (s.site == unknown && tc.everywhere) {
 					require.NoError(t, err, "day %v", s.days)
 					require.Equal(t, s.installation, snapshot.InstallationID, "day %v", s.days)
@@ -231,7 +244,7 @@ func TestRecoveryEvidenceFollowsTheSiteAtCaptureTime(t *testing.T) {
 
 // The container is at site B now, but no poll has seen it there. A snapshot from
 // after the last poll can be from either site.
-func TestRecoveryEvidenceNeedsAccessAtASiteThatNoPollHasSeen(t *testing.T) {
+func TestRecoveryEvidenceAfterAMoveThatNoPollHasSeen(t *testing.T) {
 	f := setupRecoveryEvidenceTest(t)
 	board := f.board(t, evidenceTestMAC)
 	installation := f.install(t, board, f.module, f.siteA, f.now.Add(-20*day), time.Time{})
@@ -239,10 +252,10 @@ func TestRecoveryEvidenceNeedsAccessAtASiteThatNoPollHasSeen(t *testing.T) {
 	f.captured(evidenceTestMAC, f.now.Add(time.Microsecond), f.now)
 	atLastPoll := BoardRecoveryEvidence{InstallationID: installation, Summary: f.reader.result.Evidence.Snapshots[1]}
 
-	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(0, f.siteA))
+	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA, f.siteB))
 	require.NoError(t, err)
-	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{atLastPoll}, UnknownSite: 1}, list, "organization access that ends at site B")
-	list, err = f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(0, f.siteA, f.siteB))
+	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{atLastPoll}, UnknownSite: 1}, list)
+	list, err = f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadEverywhere())
 	require.NoError(t, err)
 	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{{Summary: f.reader.result.Evidence.Snapshots[0]}, atLastPoll}}, list)
 }
@@ -256,12 +269,14 @@ func TestRecoveryEvidenceAfterAReturnToAnEarlierSite(t *testing.T) {
 	first := f.record(t, board, f.module, 1, f.siteA, at(20), at(10), at(8))
 	f.record(t, board, f.module, 1, f.siteB, at(8), at(4), at(2))
 	last := f.install(t, board, f.module, f.siteA, at(2), time.Time{})
+	f.record(t, f.board(t, "02:c1:00:00:00:06"), f.module, 2, f.siteA, at(2), at(1), at(1)) // Came with it, and left.
 	// Fleet can reject the evidence of a replacement module. The old module then
 	// retires, but its installation stays open.
 	var retired int64
 	require.NoError(t, f.conn.QueryRowContext(t.Context(), `INSERT INTO container_module(tank_id,position,first_seen_at,last_seen_at,retired_at) SELECT tank_id,2,now(),now(),now() FROM container_module WHERE id=$1 RETURNING id`, f.module).Scan(&retired))
 	f.record(t, f.board(t, "02:c1:00:00:00:05"), retired, 1, f.siteA, at(20), at(10), time.Time{})
-	f.captured(evidenceTestMAC, f.now, at(3), at(6), at(9), at(15))
+	afterTheLastPoll := f.now.Add(time.Microsecond)
+	f.captured(evidenceTestMAC, afterTheLastPoll, at(3), at(6), at(9), at(15))
 	snapshots := f.reader.result.Evidence.Snapshots
 
 	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA))
@@ -270,6 +285,23 @@ func TestRecoveryEvidenceAfterAReturnToAnEarlierSite(t *testing.T) {
 		Snapshots:   []BoardRecoveryEvidence{{InstallationID: last, Summary: snapshots[0]}, {InstallationID: first, Summary: snapshots[4]}},
 		UnknownSite: 2, // Days 3 and 9. Day 6 was at site B.
 	}, list)
+}
+
+// Fleet can keep an installation open after its module retires, and the clocks of
+// two pollers can differ. Polls at two sites can then cover the same time.
+func TestRecoveryEvidenceNeedsAccessAtEachSiteThatCoversATime(t *testing.T) {
+	north, south := sql.NullInt64{Int64: 1, Valid: true}, sql.NullInt64{Int64: 2, Valid: true}
+	start := time.Now()
+	access := evidenceAccess{
+		periods: []sqlc.ListContainerSitePeriodsRow{
+			{SiteID: south, SeenFrom: start.Add(time.Minute), SeenUntil: start.Add(3 * time.Minute)},
+			{SiteID: north, SeenFrom: start, SeenUntil: start.Add(2 * time.Minute)},
+		},
+		readable: map[sql.NullInt64]bool{north: true},
+	}
+	require.Equal(t, evidencePlace{siteKnown: true, readable: true}, access.placeAt(start))
+	require.Equal(t, evidencePlace{siteKnown: true}, access.placeAt(start.Add(90*time.Second)))
+	require.Equal(t, evidencePlace{siteKnown: true}, access.placeAt(start.Add(150*time.Second)))
 }
 
 // The history of a board or a module in another container does not show where
@@ -312,6 +344,8 @@ func TestRecoveryEvidenceIsRefusedBeforeTheControllerIsRead(t *testing.T) {
 	absent := f.board(t, "02:c1:00:00:00:02")
 	renamed := f.board(t, "02:c1:00:00:00:03", "02:c1:00:00:00:04")
 	f.install(t, renamed, f.module, f.siteA, f.now.Add(-30*day), f.now.Add(-25*day))
+	unassigned := f.board(t, "02:c1:00:00:00:05")
+	f.install(t, unassigned, f.module, 0, f.now.Add(-30*day), f.now.Add(-25*day))
 	unnamed := f.board(t)
 	f.install(t, unnamed, f.module, f.siteA, f.now.Add(-30*day), f.now.Add(-25*day))
 	allow := canReadAt(f.siteA, f.siteB)
@@ -323,13 +357,14 @@ func TestRecoveryEvidenceIsRefusedBeforeTheControllerIsRead(t *testing.T) {
 		container string
 		board     int64
 		id        string
-		authorize ControllerRecordsAuthorization
+		authorize RecoveryEvidenceAuthorization
 		code      connect.Code
 		message   string
 	}{
 		"no access at any recorded site": {f.ctx(t), f.identifier, board, "a", canReadAt(), connect.CodePermissionDenied, "controller log access"},
-		"only without a site":            {f.ctx(t), f.identifier, board, "a", canReadAt(0), connect.CodePermissionDenied, "at the site where"},
-		"no authorization":               {f.ctx(t), f.identifier, board, "a", nil, connect.CodePermissionDenied, "authorization required"},
+		"board only without a site":      {f.ctx(t), f.identifier, unassigned, "a", allow, connect.CodePermissionDenied, "at the site where"},
+		"no authorization":               {f.ctx(t), f.identifier, board, "a", RecoveryEvidenceAuthorization{}, connect.CodePermissionDenied, "authorization required"},
+		"incomplete authorization":       {f.ctx(t), f.identifier, board, "a", RecoveryEvidenceAuthorization{AtSite: allow.AtSite}, connect.CodePermissionDenied, "authorization required"},
 		"another organization":           {foreign, f.identifier, board, "a", allow, connect.CodeNotFound, "container not found"},
 		"unknown container":              {f.ctx(t), "missing", board, "a", allow, connect.CodeNotFound, "container not found"},
 		"board never in the container":   {f.ctx(t), f.identifier, absent, "a", allow, connect.CodeNotFound, "hashboard not found"},
@@ -346,8 +381,13 @@ func TestRecoveryEvidenceIsRefusedBeforeTheControllerIsRead(t *testing.T) {
 			require.NotContains(t, err.Error(), "denied at site", "a denial does not name a recorded site")
 		})
 	}
-	_, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, func(context.Context, *int64) error { return broken })
-	require.ErrorIs(t, err, broken, "a failed permission check is not a denial")
+	failsAtSite, failsEverywhere := canReadEverywhere(), canReadEverywhere()
+	failsAtSite.AtSite = func(context.Context, *int64) error { return broken }
+	failsEverywhere.AtEverySite = func(context.Context) error { return broken }
+	for _, authorize := range []RecoveryEvidenceAuthorization{failsAtSite, failsEverywhere} {
+		_, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, authorize)
+		require.ErrorIs(t, err, broken, "a failed permission check is not a denial")
+	}
 	require.Zero(t, f.reader.calls)
 }
 

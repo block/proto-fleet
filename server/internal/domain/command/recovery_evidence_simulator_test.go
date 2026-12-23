@@ -271,7 +271,7 @@ func TestRecoveryEvidenceFollowsHardwareThroughTheSimulator(t *testing.T) {
 		got, err := f.svc.ListBoardRecoveryEvidence(ctx, f.identifier, board, canReadAt(f.siteA, f.siteB))
 		require.NoError(t, err)
 		require.Equal(t, BoardRecoveryEvidenceList{UnknownSite: 1}, got)
-		got, err = f.svc.ListBoardRecoveryEvidence(ctx, f.identifier, board, canReadAt(0, f.siteA, f.siteB))
+		got, err = f.svc.ListBoardRecoveryEvidence(ctx, f.identifier, board, canReadEverywhere())
 		require.NoError(t, err)
 		require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{{Summary: controller.reader.result.Evidence.Snapshots[0]}}}, got)
 	}
