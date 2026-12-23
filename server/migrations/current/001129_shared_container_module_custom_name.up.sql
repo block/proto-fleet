@@ -1,4 +1,7 @@
--- Restore the module state that the controller reported, without its issues.
+-- An operator name belongs to the module record, which follows the physical
+-- module between positions. An empty name selects the computed position name.
+ALTER TABLE container_module ADD COLUMN custom_name TEXT NOT NULL DEFAULT '';
+
 CREATE OR REPLACE VIEW fleet_mining_asset AS
 SELECT 5::int AS kind, d.id, d.org_id, d.site_id,
        COALESCE(NULLIF(d.custom_name, ''), concat_ws(' ', dd.manufacturer, dd.model))::text AS name,
@@ -35,7 +38,7 @@ WHERE d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.is_active AND dd.dev
  AND dp.pairing_status IN ('PAIRED','AUTHENTICATION_NEEDED','DEFAULT_PASSWORD')
 UNION ALL
 SELECT 6::int, m.id, d.org_id, d.site_id,
-       (COALESCE(NULLIF(d.custom_name, ''), 'Container ' || COALESCE(NULLIF(d.serial_number, ''), d.device_identifier)) || ' T' || t.position || ' M' || m.position)::text,
+       COALESCE(NULLIF(m.custom_name, ''), COALESCE(NULLIF(d.custom_name, ''), 'Container ' || COALESCE(NULLIF(d.serial_number, ''), d.device_identifier)) || ' T' || t.position || ' M' || m.position)::text,
        d.device_identifier::text, m.position, m.reported_id,
        2::int, d.id, 4::int, t.id,
        CASE WHEN m.state_observed_at > now() - INTERVAL '2 minutes' AND m.state_observed_at <= now() + INTERVAL '5 seconds'

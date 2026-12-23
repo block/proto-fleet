@@ -31,11 +31,13 @@ import { useFlowUnit, useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { ChevronDown } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import StatusCircle from "@/shared/components/StatusCircle";
 import type { StatusCircleStatus } from "@/shared/components/StatusCircle/constants";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 import { convertWtoKW, formatPowerKwOrDash } from "@/shared/utils/telemetryFormat";
 
 type DiagnosticTab = "all" | "cooling" | "power" | "alarms" | "controllers";
@@ -71,7 +73,7 @@ const latest = (metric: MetricTelemetry | undefined) => {
 
 const decimal = (value: number | undefined, digits = 1) =>
   value === undefined
-    ? "—"
+    ? INACTIVE_PLACEHOLDER
     : value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
 /** Watts as the shared kW display, so PDUs and outlets read like the rest of the app. */
@@ -79,7 +81,7 @@ const formatKilowatts = (watts: number | undefined) =>
   formatPowerKwOrDash(watts === undefined ? null : convertWtoKW(watts));
 
 const formatUnit = (value: number | undefined, unit: string, digits = 1) =>
-  value === undefined ? "—" : `${decimal(value, digits)} ${unit}`;
+  value === undefined ? INACTIVE_PLACEHOLDER : `${decimal(value, digits)} ${unit}`;
 
 /**
  * One number for a three-phase reading: the mean of the line voltages, or the total of the phase
@@ -87,7 +89,7 @@ const formatUnit = (value: number | undefined, unit: string, digits = 1) =>
  */
 const phaseReading = (values: (number | undefined)[], unit: string, combine: "mean" | "sum", digits = 1) => {
   const known = values.filter((value): value is number => value !== undefined);
-  if (known.length === 0 || (combine === "sum" && known.length < values.length)) return "—";
+  if (known.length === 0 || (combine === "sum" && known.length < values.length)) return INACTIVE_PLACEHOLDER;
   const total = known.reduce((sum, value) => sum + value, 0);
   return formatUnit(combine === "mean" ? total / known.length : total, unit, digits);
 };
@@ -428,7 +430,7 @@ const PowerRow = ({
       <span className="flex flex-col">
         <span>{readings.power}</span>
         {/* Phones fold current and voltage under power; their columns return from tablet up. */}
-        {readings.current !== "—" || readings.voltage !== "—" ? (
+        {readings.current !== INACTIVE_PLACEHOLDER || readings.voltage !== INACTIVE_PLACEHOLDER ? (
           <span className="whitespace-normal text-text-primary-50 tablet:hidden">
             {readings.current} · {readings.voltage}
           </span>
@@ -465,7 +467,7 @@ const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; sett
       ? `module ${confirmation.outlet.module}`
       : "the module on this outlet"
     : undefined;
-  const outlets = (count: number) => `${count} ${count === 1 ? "outlet" : "outlets"}`;
+  const outlets = (count: number) => countLabel(count, "outlet");
   const plant = data.plant;
   const containerStatus: PowerStatus = plant?.powered === undefined ? "Unknown" : plant.powered ? "Online" : "Offline";
   const locked = !power.supported || power.pending || mappingActive;
@@ -638,7 +640,7 @@ const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; sett
         <WholeContainerControls settings={settings} />
       </div>
       {confirmation && confirmation.generation === generation ? (
-        <Dialog
+        <ConfirmDialog
           title={`${confirmation.on ? "Power on" : "Power off"} ${confirmation.label}?`}
           subtitle={
             outletTarget
@@ -651,16 +653,12 @@ const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; sett
           }
           manageFocus
           preventScroll
+          confirmText={confirmation.on ? "Power on" : "Power off"}
+          confirmVariant={confirmation.on ? variants.primary : variants.danger}
+          confirmDisabled={locked}
+          whileBusy="dismissible"
           onDismiss={() => setConfirmation(undefined)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setConfirmation(undefined) },
-            {
-              text: confirmation.on ? "Power on" : "Power off",
-              variant: confirmation.on ? variants.primary : variants.danger,
-              disabled: locked,
-              onClick: confirm,
-            },
-          ]}
+          onConfirm={confirm}
         />
       ) : null}
     </section>

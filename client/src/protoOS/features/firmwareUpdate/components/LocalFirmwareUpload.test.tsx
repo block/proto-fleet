@@ -53,6 +53,20 @@ describe("LocalFirmwareUpload", () => {
     expect(onClearError).toHaveBeenCalledTimes(2);
   });
 
+  it("locks an open confirmation when the rig can no longer accept an upload", () => {
+    const onUpload = vi.fn();
+    const { rerender } = render(<LocalFirmwareUpload pending={false} onUpload={onUpload} />);
+    fireEvent.click(screen.getByRole("button", { name: "Upload firmware" }));
+    selectFile();
+    const install = screen.getByRole("button", { name: "Upload and install" });
+    expect(install).toBeEnabled();
+
+    rerender(<LocalFirmwareUpload disabled pending={false} onUpload={onUpload} />);
+    expect(install).toBeDisabled();
+    fireEvent.click(install);
+    expect(onUpload).not.toHaveBeenCalled();
+  });
+
   it("locks selection and dismissal while uploading and retains the file on failure", async () => {
     const onUpload = vi.fn().mockResolvedValue(false);
     const { rerender } = render(<LocalFirmwareUpload pending={false} onUpload={onUpload} />);

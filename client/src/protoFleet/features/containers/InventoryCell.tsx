@@ -48,17 +48,29 @@ export function InventoryCell({
         <span>{INACTIVE_PLACEHOLDER}</span>
       );
     case "name": {
-      // Tank and module names end with their position. Only the container
-      // part truncates, so a long container name cannot hide the position.
+      const modulePosition =
+        item.ref?.kind === EntityKind.MODULE && item.tankPosition > 0 && item.position > 0
+          ? `T${item.tankPosition} M${item.position}`
+          : undefined;
+      // A custom module name stays with the module when it moves, so text such
+      // as "T1 M2" at its end can be different from the current position.
+      const customNamePosition = item.name.endsWith(` ${modulePosition}`) ? undefined : modulePosition;
+      // Generated tank and module names end with their position. Only the
+      // container part truncates, so a long container name cannot hide it.
       const [, containerName, position] =
-        (item.ref?.kind === EntityKind.TANK || item.ref?.kind === EntityKind.MODULE
-          ? /^(.*\S) (T\d+(?: M\d+)?)$/.exec(item.name)
-          : null) ?? [];
+        !customNamePosition && (item.ref?.kind === EntityKind.TANK || item.ref?.kind === EntityKind.MODULE)
+          ? (/^(.*\S) (T\d+(?: M\d+)?)$/.exec(item.name) ?? [])
+          : [];
       return position ? (
         // A flex container does not render the space, so the gap replaces it.
         // The space keeps the text and the accessible name the same as before.
         <span className="flex min-w-0 gap-1 text-emphasis-300" title={item.name}>
           <span className="truncate">{containerName}</span> <span className="shrink-0">{position}</span>
+        </span>
+      ) : customNamePosition ? (
+        <span className="flex min-w-0 gap-1 text-emphasis-300" title={`${item.name} (${customNamePosition})`}>
+          <span className="truncate">{item.name}</span>{" "}
+          <span className="shrink-0 text-300 text-text-primary-70">{customNamePosition}</span>
         </span>
       ) : (
         <span className="block truncate text-emphasis-300" title={item.name}>

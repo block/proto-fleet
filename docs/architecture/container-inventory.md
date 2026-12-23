@@ -136,6 +136,21 @@ current site. An empty name restores the generated `Container <serial>` name.
 The controller does not receive the name, so a different Fleet instance does
 not show it. A rename does not change hardware identity or pool worker names.
 
+A module name is Fleet display metadata in `container_module.custom_name`.
+`ContainerService.RenameModule` sets it with the same permissions at the
+module's current site. The name is on the durable module record, so it stays
+with the physical module when the module moves to a different position. An
+empty name restores the generated `<container> T<tank> M<position>` name. A
+module without a reported identity has a different record. That record keeps
+its name only until the module moves or reports an identity. If an identified
+module stops reporting its identity, Fleet shows the generated name until the
+identity returns.
+
+The Fleet and hosted account lists show the current position beside the
+custom name unless the name already ends with that position. Search uses the
+custom name in place of the generated name. The embedded tank and module
+views keep their slot labels.
+
 Parent totals require complete reporting coverage for the respective metric.
 Reporting counts expose partial coverage rather than presenting an incomplete
 sum as the whole parent. Module and parent efficiency is total equipment power divided by total

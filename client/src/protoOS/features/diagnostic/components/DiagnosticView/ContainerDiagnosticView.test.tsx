@@ -1144,6 +1144,30 @@ describe("Container diagnostics", () => {
     expect(screen.getByRole("checkbox", { name: "PDU 1-outlet-01 power" })).toBeDisabled();
   });
 
+  test("locks an open outlet confirmation when a mapping run starts", () => {
+    const setPowerFeedState = vi.fn();
+    hosting.adapter = { setPowerFeedState } as unknown as MinerAdapter;
+    addFeeds(["ENABLED", "ENABLED"]);
+    const view = (mapping: FeedMappingState) => (
+      <FeedMappingContext.Provider value={mapping}>
+        <ContainerDiagnosticView />
+      </FeedMappingContext.Provider>
+    );
+    const { rerender } = render(view({} as FeedMappingState));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
+    const dialog = screen.getByRole("dialog", { name: "Power off PDU 1?" });
+    const powerOff = within(dialog).getByRole("button", { name: "Power off" });
+    expect(powerOff).toBeEnabled();
+
+    rerender(view({ run: { status: "running" } } as FeedMappingState));
+    expect(powerOff).toBeDisabled();
+    fireEvent.click(powerOff);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(setPowerFeedState).not.toHaveBeenCalled();
+  });
+
   test("sends nothing while the controller is power-cycling outlets", async () => {
     const setPowerFeedState = vi.fn();
     hosting.adapter = {

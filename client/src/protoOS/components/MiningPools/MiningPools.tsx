@@ -1,5 +1,6 @@
 import { ReactNode, useMemo } from "react";
 
+import { poolPriorityDescription } from "./messages";
 import Pools from "./Pools";
 import ContentHeader from "@/shared/components/ContentHeader";
 import { isValidPool } from "@/shared/components/MiningPools/utility";
@@ -24,11 +25,7 @@ const MiningPools = ({ title, children, loading, onChange, pools }: MiningPoolsP
   return (
     <>
       {hasConfiguredPools ? (
-        <ContentHeader
-          title={title}
-          subtitle="Add up to 3 pools in order of priority. If a pool fails or is removed, your miner switches to the next available pool automatically."
-          testId="mining-pool-title"
-        />
+        <ContentHeader title={title} subtitle={poolPriorityDescription("your miner")} testId="mining-pool-title" />
       ) : null}
       {children}
       {loading ? <ProgressCircular indeterminate /> : <Pools pools={pools} onChangePools={onChange} />}

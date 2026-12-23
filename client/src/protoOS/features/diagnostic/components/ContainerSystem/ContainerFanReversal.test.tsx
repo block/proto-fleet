@@ -256,6 +256,20 @@ test("locks the dry cooler when another operator starts a reversal after standby
   expect(power).toBeEnabled();
 });
 
+test("locks an open reversal confirmation when another operator starts a run", async () => {
+  mocks.isFleetHosted = true;
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  render(<Cooling />);
+  const reverse = within(await openConfirmation()).getByRole("button", { name: "Reverse fans" });
+  expect(reverse).toBeEnabled();
+
+  mocks.adapter.getContainerSettings.mockResolvedValue(settings({ state: "inProgress", durationMinutes: 7 }));
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(reverse).toBeDisabled();
+  fireEvent.click(reverse);
+  expect(mocks.adapter.runDryCoolerFanReversal).not.toHaveBeenCalled();
+});
+
 test("keeps holding another run after the unknown outcome is dismissed", async () => {
   mocks.adapter.runDryCoolerFanReversal.mockRejectedValue(
     Object.assign(new Error(FAN_REVERSAL_OUTCOME_UNKNOWN), { writeOutcome: "unknown" }),

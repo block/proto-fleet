@@ -8,6 +8,7 @@ import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { readingStatus } from "@/protoOS/store/utils/readingFreshness";
 import UnlocatedHashboards from "@/shared/components/UnlocatedHashboards";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import {
   convertCtoF,
   formatEfficiencyOrDash,
@@ -50,7 +51,7 @@ export default function ContainerUnlocatedHashboards({
         hashrate: formatHashrateOrDash(reading?.hashrate?.latest?.value ?? null),
         temperature:
           reading?.temperature?.latest?.value == null
-            ? "—"
+            ? INACTIVE_PLACEHOLDER
             : `${(unit === "F" ? convertCtoF(reading.temperature.latest.value) : reading.temperature.latest.value).toFixed(1)} °${unit}`,
         issues: issues.length ? issues : reading?.reportedIssueCount === 0 ? [] : undefined,
       };

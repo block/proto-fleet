@@ -82,6 +82,8 @@ export function AccountAssetCell({ asset, column }: { asset: AccountAsset; colum
   const item = create(InventoryItemSchema, {
     ref: { kind: asset.kind === MiningAssetKind.MODULE ? EntityKind.MODULE : EntityKind.MINER, id: asset.id },
     name: assetName(asset),
+    tankPosition: asset.tankPosition,
+    position: asset.position,
     state: asset.state,
     siteName: asset.siteName,
     assetCount: 1n,

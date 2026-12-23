@@ -424,9 +424,13 @@ describe("ControllerSoftwareUpdate", () => {
     setup(staged({ step: "started" }), (fake) => fake.status.mockRejectedValue(new Error("Failed to fetch")));
     open("Controller software update status");
     expect(await screen.findByText(/The controller isn't answering \(Failed to fetch\)/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Stop tracking" }));
-    const question = screen.getByRole("dialog", { name: "Stop tracking this update?" });
-    fireEvent.click(within(question).getByRole("button", { name: "Stop tracking" }));
+    const question = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop tracking" }));
+      return within(screen.getByRole("dialog", { name: "Stop tracking this update?" }));
+    };
+    fireEvent.click(question().getByRole("button", { name: "Keep tracking" }));
+    expect(saved()).toHaveLength(1);
+    fireEvent.click(question().getByRole("button", { name: "Stop tracking" }));
     expect(saved()).toEqual([]);
   });
 

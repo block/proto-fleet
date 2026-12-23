@@ -22,6 +22,7 @@ export interface ConfirmActionsOptions {
   confirmDisabled?: boolean;
   /** @default "Cancel" */
   cancelText?: string;
+  buttonTestIds?: { cancel: string; confirm: string };
   /** True while the request that the confirm button started is in progress. */
   busy?: boolean;
   /** The caller selects the rule. It has no default. */
@@ -52,6 +53,7 @@ export const getConfirmActions = ({
   confirmVariant = variants.primary,
   confirmDisabled = false,
   cancelText = "Cancel",
+  buttonTestIds,
   busy = false,
   whileBusy,
   onConfirm,
@@ -64,6 +66,7 @@ export const getConfirmActions = ({
     buttons: [
       {
         text: cancelText,
+        testId: buttonTestIds?.cancel,
         variant: variants.secondary,
         onClick: () => onDismiss(),
         disabled: cancelLocked,
@@ -71,6 +74,7 @@ export const getConfirmActions = ({
       },
       {
         text: confirmText,
+        testId: buttonTestIds?.confirm,
         variant: confirmVariant,
         onClick: () => onConfirm(),
         loading: busy,

@@ -20,6 +20,7 @@ import {
   psuReadingNotice,
   psuThermalNotice,
 } from "@/protoOS/store/utils/psuFreshness";
+import { variants } from "@/shared/components/Button";
 import EfficiencyValue from "@/shared/components/EfficiencyValue";
 import HashRateValue from "@/shared/components/HashRateValue";
 import PowerValue from "@/shared/components/PowerValue";
@@ -30,6 +31,19 @@ import type {
   ComponentType,
   ErrorData,
 } from "@/shared/components/StatusModal/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { getComponentTitle } from "@/shared/constants/componentVocabulary";
+
+export function componentStatusTitle(type: ComponentType, label: string) {
+  return `${getComponentTitle(type)} · ${label}`;
+}
+
+export function getStatusButtons(done: { onClick: () => void; dismissModalOnClick?: boolean }, onWake?: () => void) {
+  return [
+    ...(onWake ? [{ text: "Wake miner", variant: variants.secondary, onClick: onWake }] : []),
+    { text: "Done", variant: variants.primary, ...done },
+  ];
+}
 
 /**
  * Get component metrics from telemetry data
@@ -45,7 +59,7 @@ function getComponentMetrics(type: ComponentType, telemetry: ComponentTelemetry,
 
         metrics.push({
           label: pwm == null ? "PWM unavailable" : `${pwm}% PWM`,
-          value: rpm == null ? "—" : `${rpm} RPM`,
+          value: rpm == null ? INACTIVE_PLACEHOLDER : `${rpm} RPM`,
         });
       }
       break;

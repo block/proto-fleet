@@ -49,7 +49,7 @@ func TestModuleIssuesMigrationRoundTrip(t *testing.T) {
 	// and apply it again last.
 	stateFromIssues := func(direction string) {
 		t.Helper()
-		script, err := migrations.Current.ReadFile("current/001129_shared_module_state_from_issues." + direction + ".sql")
+		script, err := migrations.Current.ReadFile("current/001130_shared_module_state_from_issues." + direction + ".sql")
 		require.NoError(t, err)
 		_, err = db.ExecContext(t.Context(), string(script))
 		require.NoError(t, err)

@@ -38,3 +38,17 @@ test("cancel closes the dialog without sending a command", () => {
   expect(actions.dismiss).toHaveBeenCalled();
   expect(actions.confirm).not.toHaveBeenCalled();
 });
+
+test("module details omit the list and allow dismissal while another command is pending", () => {
+  const actions = controls();
+  actions.request!.fromTable = false;
+  actions.pending = true;
+  render(<ModuleActionDialog controls={actions} />);
+  const dialog = screen.getByRole("dialog", { name: "Stop mining" });
+  expect(dialog).not.toHaveTextContent("T1-P1");
+  expect(within(dialog).getByRole("button", { name: "Stop mining" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeEnabled();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(actions.dismiss).toHaveBeenCalledOnce();
+  expect(actions.confirm).not.toHaveBeenCalled();
+});
