@@ -123,11 +123,13 @@ test("offers performance tests for one physical board and hides them if another 
       </MinerHostingContext.Provider>
     </MemoryRouter>,
   );
+  expect(screen.getByText(`${mac} · S/N HB-1`)).toBeVisible();
   expect(screen.getByText("Performance tests")).toBeVisible();
   act(() => useMinerStore.getState().hardware.batchAddHashboards([{ serial: mac }]));
   expect(screen.getByText("Performance tests")).toBeVisible();
   act(() => seedHardware(inventory(" hb-1 ")));
   expect(screen.queryByText("Performance tests")).toBeNull();
+  expect(screen.getByText(`${mac} · S/N HB-1`)).toBeVisible();
 });
 
 test("switches boards within the module route using replace, and returns to the module", async () => {

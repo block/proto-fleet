@@ -127,6 +127,8 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
 
   const connectionGeneration = useMinerStore((state) => state.connectionGeneration);
   const boards = useMinerStore((state) => state.hardware.hashboards);
+  const reportedSerial =
+    currentBoard?.identity.kind === "mac" ? boards.get(currentBoard.id)?.serialNumber?.trim() : undefined;
   const boardSerial = useMemo(() => {
     if (!adapter?.performanceTests || isFleetHosted || currentBoard?.identity.kind !== "mac") return;
     return uniquePerformanceSerial(
@@ -202,7 +204,12 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
   );
 
   const topRail = (
-    <HashboardRail rail={layout.rails.top} center={serial} readings={railReadings} temperatureUnit={temperatureUnit} />
+    <HashboardRail
+      rail={layout.rails.top}
+      center={reportedSerial ? `${serial} · S/N ${reportedSerial}` : serial}
+      readings={railReadings}
+      temperatureUnit={temperatureUnit}
+    />
   );
   const table = (
     <AsicMetricProvider selectedMetric={selectedMetric}>

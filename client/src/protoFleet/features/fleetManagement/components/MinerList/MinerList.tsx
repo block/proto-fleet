@@ -620,6 +620,7 @@ const ScopedMinerListBody = ({
         getChildRows={(item) => {
           if (item.kind !== "module" || !expanded.has(String(item.row.ref?.id))) return [];
           const result = hashboards.modules[String(item.row.ref?.id)];
+          const showIdentityInName = !activeCols.includes("macAddress");
           return [1, 2, 3].map((position) => {
             const slot =
               result?.data?.slots.find((value) => value.position === position) ??
@@ -629,6 +630,7 @@ const ScopedMinerListBody = ({
               cells[column] = (
                 <HashboardCell
                   groups={item.row.miningGroups}
+                  showIdentityInName={showIdentityInName}
                   slot={slot}
                   column={column}
                   deviceIdentifier={item.row.deviceIdentifier}

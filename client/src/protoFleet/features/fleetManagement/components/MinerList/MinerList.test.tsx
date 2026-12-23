@@ -569,7 +569,13 @@ describe("MinerList", () => {
               {
                 position: 1,
                 occupancy: "occupied",
-                board: { hashboardId: 20n, state: "hashing", serial: "board-A", hashrateHs: 100e12 },
+                board: {
+                  hashboardId: 20n,
+                  state: "hashing",
+                  serial: "board-A",
+                  macAddress: "aa:bb:cc:00:00:01",
+                  hashrateHs: 100e12,
+                },
               },
               { position: 2, occupancy: "empty" },
               { position: 3, occupancy: "unknown" },
@@ -610,7 +616,10 @@ describe("MinerList", () => {
     const button = screen.getByRole("button", { name: "Expand hashboards for Module 7" });
     button.focus();
     await user.keyboard("{Enter}");
-    await screen.findByText("Hashboard 1 - board-A");
+    const row = within(screen.getByRole("row", { name: "Hashboard 1 in Module 7" }));
+    const identity = within(row.getByTestId("macAddress"));
+    expect(await identity.findByText("board-A")).toBeInTheDocument();
+    expect(identity.getByText("aa:bb:cc:00:00:01")).toBeInTheDocument();
     expect(screen.getAllByTestId("list-child-row")).toHaveLength(3);
     expect(screen.getByText("Empty slot")).toBeInTheDocument();
     expect(
@@ -629,7 +638,7 @@ describe("MinerList", () => {
     await user.click(screen.getByRole("button", { name: "Collapse hashboards for Module 7" }));
     expect(screen.queryAllByTestId("list-child-row")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 7" }));
-    await screen.findByText("Hashboard 1 - board-A");
+    await screen.findByText("board-A");
     await user.click(screen.getByRole("button", { name: "Next test page" }));
     expect(screen.queryAllByTestId("list-child-row")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Back test page" }));
@@ -715,7 +724,7 @@ describe("MinerList", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(within(rows[0]).getByRole("button", { name: "Retry hashboards" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry hashboards" }));
-    await screen.findByText("Hashboard 1 - board-A");
+    await screen.findByText("board-A");
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText("Board identity conflict")).toBeInTheDocument();
@@ -724,15 +733,15 @@ describe("MinerList", () => {
     expect(details).toHaveTextContent("Hashboard · Fault");
     await user.click(screen.getByRole("button", { name: "Done" }));
     await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 8" }));
-    expect(screen.getByText("Hashboard 1 - board-A")).toBeInTheDocument();
+    expect(screen.getByText("board-A")).toBeInTheDocument();
     expect(screen.getByText("Hashboard 1 failure")).toBeInTheDocument();
     expect(screen.getAllByTestId("list-child-row")).toHaveLength(6);
     await act(async () => finishBatch(response("board-A")));
     expect(await screen.findByRole("alert")).toHaveTextContent("Hashboards unavailable");
-    expect(screen.getByText("Hashboard 1 - board-A")).toBeInTheDocument();
+    expect(screen.getByText("board-A")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry hashboards" }));
-    await screen.findByText("Hashboard 1 - replacement-board");
-    expect(screen.queryByText("Hashboard 1 - board-A")).not.toBeInTheDocument();
+    await screen.findByText("replacement-board");
+    expect(screen.queryByText("board-A")).not.toBeInTheDocument();
     fetch.mockRestore();
   });
 

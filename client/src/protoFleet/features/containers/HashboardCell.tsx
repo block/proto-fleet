@@ -88,16 +88,19 @@ export function HashboardCell({
   column,
   deviceIdentifier,
   groups,
+  showIdentityInName = false,
 }: {
   slot: HashboardSlot;
   column: string;
   deviceIdentifier?: string;
   groups?: MiningGroupObservation;
+  showIdentityInName?: boolean;
 }) {
   const unit = useTemperatureUnit();
   const board = slot.occupancy === "occupied" ? slot.board : undefined;
   const identity = board?.serial || board?.macAddress;
-  const name = `Hashboard ${slot.position}${identity ? ` - ${identity}` : ""}`;
+  const label = `Hashboard ${slot.position}`;
+  const name = identity ? `${label} - ${identity}` : label;
   switch (column) {
     case "poolConfiguration":
       return slot.board?.hashboardId ? (
@@ -109,7 +112,7 @@ export function HashboardCell({
       return (
         <div className="flex items-center justify-between gap-2 pl-8">
           <span className="truncate" title={name}>
-            {name}
+            {showIdentityInName ? name : label}
           </span>
           {deviceIdentifier ? (
             <HashboardPoolAction groups={groups} deviceIdentifier={deviceIdentifier} slot={slot} />
@@ -163,7 +166,18 @@ export function HashboardCell({
       );
     }
     case "macAddress":
-      return <span>{board?.macAddress || INACTIVE_PLACEHOLDER}</span>;
+      return (
+        <span>
+          <span className="block">{board?.macAddress || INACTIVE_PLACEHOLDER}</span>
+          {board?.serial ? (
+            <span className="block text-200 wrap-anywhere whitespace-normal text-text-primary-70">
+              <span className="sr-only">Serial number </span>
+              <span aria-hidden="true">S/N </span>
+              <span>{board.serial}</span>
+            </span>
+          ) : null}
+        </span>
+      );
     case "workerName":
       return <span>{board?.workerName || INACTIVE_PLACEHOLDER}</span>;
     case "issues":

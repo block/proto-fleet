@@ -313,6 +313,7 @@ export const ExpandedHashboards: Story = {
                       moduleId,
                       position: 1,
                       serial: "CT1-HB-001",
+                      macAddress: "aa:bb:cc:00:00:01",
                       state: "active",
                       hashrateHs: 100e12,
                       temperatureC: 62,
@@ -329,6 +330,7 @@ export const ExpandedHashboards: Story = {
                       moduleId,
                       position: 2,
                       serial: "CT1-HB-002",
+                      macAddress: "aa:bb:cc:00:00:02",
                       observedAt: timestampFromDate(new Date()),
                       state: "error",
                       hashrateHs: 90e12,
@@ -355,7 +357,7 @@ export const ExpandedHashboards: Story = {
                       hashboardId: 13n,
                       moduleId,
                       position: 3,
-                      serial: "CT1-HB-003",
+                      macAddress: "aa:bb:cc:00:00:03",
                       state: "inactive",
                       isolated: true,
                       hashrateHs: 0,
@@ -382,7 +384,8 @@ export const ExpandedHashboards: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Expand hashboards for Container 1 T1 M1" }));
-    await canvas.findByText("Hashboard 1 - CT1-HB-001");
+    await canvas.findByText("CT1-HB-001");
+    await canvas.findByText("aa:bb:cc:00:00:01");
     await userEvent.click(canvas.getByRole("button", { name: "Expand hashboards for Container 1 T1 M2" }));
     await canvas.findByText("Empty slot");
     await expect(canvas.getAllByTestId("list-child-row")).toHaveLength(6);

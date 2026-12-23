@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import HashboardStatusCard from "./HashboardStatusCard";
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
-import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { toCanonicalContainer, toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
 import { seedHardware, seedHashboards } from "@/protoOS/tests/seedMinerStore";
@@ -38,6 +38,27 @@ const setReadings = (power?: number, hashrate?: number, efficiency?: number | nu
   });
 
 const efficiencyText = () => screen.getByText("Efficiency").parentElement;
+
+test("shows the board MAC and clears the serial when the controller stops reporting it", () => {
+  const macAddress = "02:00:00:00:00:01";
+  const inventory = (serial?: string) => {
+    const slots = [{ occupied: true, hashboard: { macAddress, serial, location: { hashboardPosition: 1 } } }];
+    const tanks = [{ id: 1, modules: [{ id: 1, slots }] }];
+    return toCanonicalContainer({ containerMap: { tanks } }, {}, {}, "ct1", Date.now()).hardware;
+  };
+  seedHardware(inventory("HB-123"));
+  render(
+    <MemoryRouter>
+      <HashboardStatusCard identifier={macAddress} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("MAC address").parentElement).toHaveTextContent(macAddress);
+  expect(screen.getByText("Serial number").parentElement).toHaveTextContent("HB-123");
+  act(() => seedHardware(inventory()));
+  expect(screen.getByText(macAddress)).toBeVisible();
+  expect(screen.queryByText("Serial number")).toBeNull();
+  expect(screen.queryByText("HB-123")).toBeNull();
+});
 
 test.each([undefined, null])("calculates card efficiency when the stored value is %s", (efficiency) => {
   setReadings(1500, 100, efficiency);
