@@ -43,9 +43,10 @@ service ContainerService {
   // only; the controller does not receive it. Requires miner:rename at the
   // container's current site.
   rpc RenameContainer(RenameContainerRequest) returns (RenameContainerResponse);
-  // Set or clear the Fleet display name of one module. The name is stored in
-  // Fleet only and stays with the physical module when it moves to a different
-  // position. Requires miner:rename at the module's current site.
+  // Set or clear the module name in Fleet only. The name follows an identified
+  // module when it moves. A module without a reported identity keeps the name
+  // only until it moves or reports an identity. Requires miner:rename at the
+  // module's current site.
   rpc RenameModule(RenameModuleRequest) returns (RenameModuleResponse);
 
   // Start the controller's fan reversal procedure and wait for the result.

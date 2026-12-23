@@ -143,9 +143,10 @@ type ContainerServiceClient interface {
 	// only; the controller does not receive it. Requires miner:rename at the
 	// container's current site.
 	RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error)
-	// Set or clear the Fleet display name of one module. The name is stored in
-	// Fleet only and stays with the physical module when it moves to a different
-	// position. Requires miner:rename at the module's current site.
+	// Set or clear the module name in Fleet only. The name follows an identified
+	// module when it moves. A module without a reported identity keeps the name
+	// only until it moves or reports an identity. Requires miner:rename at the
+	// module's current site.
 	RenameModule(context.Context, *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error)
 	// Start the controller's fan reversal procedure and wait for the result.
 	RunDryCoolerFanReversal(context.Context, *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error)
@@ -467,9 +468,10 @@ type ContainerServiceHandler interface {
 	// only; the controller does not receive it. Requires miner:rename at the
 	// container's current site.
 	RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error)
-	// Set or clear the Fleet display name of one module. The name is stored in
-	// Fleet only and stays with the physical module when it moves to a different
-	// position. Requires miner:rename at the module's current site.
+	// Set or clear the module name in Fleet only. The name follows an identified
+	// module when it moves. A module without a reported identity keeps the name
+	// only until it moves or reports an identity. Requires miner:rename at the
+	// module's current site.
 	RenameModule(context.Context, *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error)
 	// Start the controller's fan reversal procedure and wait for the result.
 	RunDryCoolerFanReversal(context.Context, *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error)

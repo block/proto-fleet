@@ -716,12 +716,20 @@ func (q *Queries) RenameContainer(ctx context.Context, arg RenameContainerParams
 }
 
 const renameContainerModule = `-- name: RenameContainerModule :execrows
+WITH authorized_tank AS (
+    SELECT t.id
+    FROM device d
+    JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+    JOIN container_tank t ON t.device_id = d.id AND t.present
+    JOIN container_module m ON m.tank_id = t.id AND m.retired_at IS NULL
+    WHERE m.id = $2 AND d.org_id = $3
+      AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
+      AND d.site_id IS NOT DISTINCT FROM $4::bigint
+    FOR SHARE OF d
+)
 UPDATE container_module m SET custom_name = $1
-FROM container_tank t JOIN device d ON d.id = t.device_id
-JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
-WHERE m.id = $2 AND t.id = m.tank_id AND t.present AND m.retired_at IS NULL
-  AND d.org_id = $3 AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
-  AND d.site_id IS NOT DISTINCT FROM $4::bigint
+FROM authorized_tank t
+WHERE m.id = $2 AND m.tank_id = t.id AND m.retired_at IS NULL
 `
 
 type RenameContainerModuleParams struct {
@@ -731,9 +739,8 @@ type RenameContainerModuleParams struct {
 	SiteID   sql.NullInt64
 }
 
-// The name is on the module record, which follows the physical module. An empty
-// name restores the generated name. The site condition binds the write to the
-// site that was authorized.
+// Lock the device before updating the module. If a site move is in progress,
+// PostgreSQL waits for it and checks the authorized site against the locked row.
 func (q *Queries) RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error) {
 	result, err := q.exec(ctx, q.renameContainerModuleStmt, renameContainerModule,
 		arg.Name,

@@ -81,7 +81,15 @@ export default function RenameDialog({
         },
       ]}
     >
-      <div className="flex flex-col gap-4">
+      <div
+        className="flex flex-col gap-4"
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          // Closing the dialog restores focus to the menu button. Enter must not activate it.
+          event.preventDefault();
+          void save();
+        }}
+      >
         <Input
           id={`${subject}-name`}
           label="Name (optional)"
@@ -93,9 +101,6 @@ export default function RenameDialog({
           onChange={(value) => {
             setName(value);
             setError(undefined);
-          }}
-          onKeyDown={(key) => {
-            if (key === "Enter") void save();
           }}
         />
         <p className="text-200 text-text-primary-70">{hint}</p>

@@ -37,7 +37,7 @@ export default function MiningActionsMenu({
 }) {
   const permissions = usePermissions();
   const [workersOpen, setWorkersOpen] = useState(false);
-  const canRename =
+  const canUpdateWorkerNames =
     kind === "module" &&
     hasMiningGroupPermissions(permissions, "pools") &&
     permissions.includes("miner:update_worker_names") &&
@@ -78,7 +78,8 @@ export default function MiningActionsMenu({
     ? allGroupsEnabled && (permissions.includes("miner:stop_mining") || (options?.canStop ?? false))
     : (options?.canStop ?? false);
   const poolsApplicable = items.every((item) => item.miningGroups?.supported && item.miningGroups.enabled);
-  const hasIndependentAction = canIdentify || canRenameModule || ((canEditPools || canRename) && poolsApplicable);
+  const hasIndependentAction =
+    canIdentify || canRenameModule || ((canEditPools || canUpdateWorkerNames) && poolsApplicable);
   useMenuRefresh(`${kind}:${key}:${open}:${unavailable}:${hasIndependentAction}`, !!key, async (signal) => {
     // Org-only permissions omit site-scoped grants. The server decides access.
     const ids = key.split(",").map(BigInt);
@@ -161,7 +162,7 @@ export default function MiningActionsMenu({
             label: "Update worker names",
             testId: `${kind}-${key}-update-workers`,
             icon: <MiningPools />,
-            hidden: !canRename || !poolsApplicable,
+            hidden: !canUpdateWorkerNames || !poolsApplicable,
             showGroupDivider: canRenameModule,
             onClick: () => setWorkersOpen(true),
           },
@@ -178,7 +179,11 @@ export default function MiningActionsMenu({
           key={key}
           subject="module"
           currentName={items[0].name}
-          hint="The name stays with the module when it moves. Leave the field empty to use the default name."
+          hint={
+            items[0].reportedId
+              ? "The name stays with the module when it moves. Leave the field empty to use the default name."
+              : "This module has no reported identity. It keeps the name until it moves or reports an identity. Leave the field empty to use the default name."
+          }
           rename={(name) => containersClient.renameModule({ moduleId: items[0].ref!.id, name })}
           onRenamed={onRefresh}
           onClose={() => {

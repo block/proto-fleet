@@ -66,6 +66,7 @@ SELECT l.kind,l.id,l.device_id,COALESCE(a.revision,0)::bigint AS revision, COALE
  COALESCE(d.site_id,0)::bigint AS site_id,COALESCE(s.name,'')::text AS site_name,
  CASE WHEN l.kind IN (6,7) THEN l.device_id ELSE 0 END::bigint AS container_id,
  CASE WHEN l.kind IN (6,7) THEN COALESCE(NULLIF(d.custom_name,''),'Container '||d.device_identifier) ELSE '' END::text AS container_name,
+ COALESCE(tank.position,0)::int AS tank_position, COALESCE(module.position,0)::int AS position,
  (f.id IS NOT NULL)::boolean AS available,
  COALESCE(CASE WHEN g.hash_allowed THEN f.hashrate_hs END,0)::float8 AS hashrate_hs,COALESCE(CASE WHEN g.power_allowed THEN f.power_w END,0)::float8 AS power_w,
  (g.hash_allowed AND f.hashrate_hs IS NOT NULL)::boolean AS has_hashrate,(g.power_allowed AND f.power_w IS NOT NULL)::boolean AS has_power,
@@ -90,6 +91,7 @@ LEFT JOIN hashboard_installation board_install ON l.kind=7 AND board_install.has
 LEFT JOIN hashboard_slot board_slot ON board_slot.module_id=board_install.module_id
  AND board_slot.position=board_install.position AND board_slot.hashboard_id=l.id
 LEFT JOIN container_module module ON l.kind=6 AND module.id=l.id
+LEFT JOIN container_tank tank ON tank.id=module.tank_id
 LEFT JOIN container_module_latest_metrics latest ON l.kind=6 AND latest.module_id=l.id
 LEFT JOIN container_module_metrics module_sample ON l.kind=6 AND module_sample.module_id=l.id AND module_sample.time=latest.time AND module_sample.collected_at=latest.collected_at
 CROSS JOIN LATERAL (
@@ -213,6 +215,7 @@ SELECT l.kind,l.id,l.device_id,COALESCE(a.revision,0)::bigint AS revision, COALE
  COALESCE(d.site_id,0)::bigint AS site_id,COALESCE(s.name,'')::text AS site_name,
  CASE WHEN l.kind IN (6,7) THEN l.device_id ELSE 0 END::bigint AS container_id,
  CASE WHEN l.kind IN (6,7) THEN COALESCE(NULLIF(d.custom_name,''),'Container '||d.device_identifier) ELSE '' END::text AS container_name,
+ COALESCE(tank.position,0)::int AS tank_position, COALESCE(module.position,0)::int AS position,
  (f.id IS NOT NULL)::boolean AS available,
  COALESCE(CASE WHEN g.hash_allowed THEN f.hashrate_hs END,0)::float8 AS hashrate_hs,COALESCE(CASE WHEN g.power_allowed THEN f.power_w END,0)::float8 AS power_w,
  (g.hash_allowed AND f.hashrate_hs IS NOT NULL)::boolean AS has_hashrate,(g.power_allowed AND f.power_w IS NOT NULL)::boolean AS has_power,
@@ -236,6 +239,7 @@ LEFT JOIN hashboard_installation board_install ON l.kind=7 AND board_install.has
 LEFT JOIN hashboard_slot board_slot ON board_slot.module_id=board_install.module_id
  AND board_slot.position=board_install.position AND board_slot.hashboard_id=l.id
 LEFT JOIN container_module module ON l.kind=6 AND module.id=l.id
+LEFT JOIN container_tank tank ON tank.id=module.tank_id
 LEFT JOIN container_module_latest_metrics latest ON l.kind=6 AND latest.module_id=l.id
 LEFT JOIN container_module_metrics module_sample ON l.kind=6 AND module_sample.module_id=l.id AND module_sample.time=latest.time AND module_sample.collected_at=latest.collected_at
 CROSS JOIN LATERAL (
@@ -312,7 +316,7 @@ AND (NOT EXISTS (
  ELSE '' END::text AS sort_text
  FROM filtered p
 )
-SELECT p.kind,p.id,p.device_id,p.revision,p.boards,p.client_id,p.subclient_id,p.owner_account_id,p.owner_account_name,p.name,p.state,p.model,p.temperature_c,p.has_temperature,p.efficiency_j_th,p.has_efficiency,p.site_id,p.site_name,p.container_id,p.container_name,p.available,p.hashrate_hs,p.power_w,p.has_hashrate,p.has_power,p.observed_at,p.coverage,
+SELECT p.kind,p.id,p.device_id,p.revision,p.boards,p.client_id,p.subclient_id,p.owner_account_id,p.owner_account_name,p.name,p.state,p.model,p.temperature_c,p.has_temperature,p.efficiency_j_th,p.has_efficiency,p.site_id,p.site_name,p.container_id,p.container_name,p.tank_position,p.position,p.available,p.hashrate_hs,p.power_w,p.has_hashrate,p.has_power,p.observed_at,p.coverage,
  COALESCE(p.sort_number,0)::float8 AS sort_number,p.sort_text,(p.sort_number IS NULL)::boolean AS sort_null
 FROM sorted p
 WHERE NOT sqlc.arg(has_cursor)::boolean OR

@@ -2760,9 +2760,8 @@ type Querier interface {
 	// Fleet owns the container display name. An empty name restores the generated
 	// name. The site condition binds the write to the site that was authorized.
 	RenameContainer(ctx context.Context, arg RenameContainerParams) (string, error)
-	// The name is on the module record, which follows the physical module. An empty
-	// name restores the generated name. The site condition binds the write to the
-	// site that was authorized.
+	// Lock the device before updating the module. If a site move is in progress,
+	// PostgreSQL waits for it and checks the authorized site against the locked row.
 	RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error)
 	RenameHostedAccount(ctx context.Context, arg RenameHostedAccountParams) error
 	RenewCurtailmentAutomationScheduleRevision(ctx context.Context, ruleID int64) error

@@ -465,6 +465,9 @@ message AccountAsset {
   // Live user permission and direct ownership hint, independent of owner-label
   // visibility. Review rechecks authority, capability and physical readiness.
   bool can_change_pools = 24;
+  // Current module location. Both values are zero for other assets or hidden locations.
+  int32 tank_position = 25;
+  int32 position = 26;
 }
 message MiningAssetReference {
   MiningAssetKind kind = 1 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];

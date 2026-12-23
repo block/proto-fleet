@@ -137,7 +137,12 @@ empty name restores the generated `<container> T<tank> M<position>` name. A
 module without a reported identity has a different record. That record keeps
 its name only until the module moves or reports an identity. If an identified
 module stops reporting its identity, Fleet shows the generated name until the
-identity returns. A module with a custom name does not show its position in the name.
+identity returns.
+
+The Fleet and hosted account lists show the current position beside the
+custom name unless the name already ends with that position. Search uses the
+custom name in place of the generated name. The embedded tank and module
+views keep their slot labels.
 
 Parent totals require complete reporting coverage for the respective metric.
 Reporting counts expose partial coverage rather than presenting an incomplete

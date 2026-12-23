@@ -225,9 +225,37 @@ func TestRenameModule(t *testing.T) {
 		require.True(t, fleeterror.IsNotFoundError(service.RenameModule(ctx, orgID, moduleID, "Retired", &site.ID)))
 	})
 
+	// Ingestion refuses snapshots older than a site change. Finish polling first.
+	poll(base.Add(50*time.Second), 2)
+	t.Run("rejects a rename that waits for a site move", func(t *testing.T) {
+		before := names("")
+		recorded := len(events)
+		move, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = move.Rollback() }()
+		var pid int
+		require.NoError(t, move.QueryRowContext(ctx, `UPDATE device SET site_id=$1
+			WHERE org_id=$2 AND device_identifier=$3 RETURNING pg_backend_pid()`, other.ID, orgID, device.DeviceIdentifier).Scan(&pid))
+
+		caller, cancel := context.WithTimeout(operator, 10*time.Second)
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { result <- rename(caller, moduleID, "Former site") }()
+		require.Eventually(t, func() bool {
+			var blocked bool
+			err := db.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+				AND $1::integer=ANY(pg_blocking_pids(pid)))`, pid).Scan(&blocked)
+			return err == nil && blocked
+		}, 5*time.Second, 10*time.Millisecond, "rename must wait for the site move")
+		require.NoError(t, move.Commit())
+		err = <-result
+		require.True(t, fleeterror.IsNotFoundError(err), "got %v", err)
+		require.Equal(t, before, names(""))
+		require.Len(t, events, recorded)
+	})
+
 	t.Run("an unassigned module needs organization-wide permission", func(t *testing.T) {
-		poll(base.Add(50*time.Second), 2)
-		// Ingestion refuses snapshots older than a site change, so this is the last case.
 		_, err := db.ExecContext(ctx, `UPDATE device SET site_id=NULL WHERE org_id=$1 AND device_identifier=$2`, orgID, device.DeviceIdentifier)
 		require.NoError(t, err)
 		recorded := len(events)

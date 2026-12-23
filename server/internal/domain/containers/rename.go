@@ -70,14 +70,10 @@ func (s *Service) ModuleSite(ctx context.Context, orgID, moduleID int64) (*int64
 	return &site.Int64, nil
 }
 
-// RenameModule sets the Fleet display name of one module. The name is on the
-// module record, which follows the physical module, so the name stays with the
-// module when it moves to a different position. An empty name clears the
-// custom name, which restores the generated position name. The name stays in
-// Fleet; the controller does not receive it.
-//
-// site is the module's site that the caller authorized. The write applies only
-// while the module is still at that site.
+// RenameModule sets the Fleet name on the module record. Only an identified
+// module keeps its name when it moves. An empty name restores the default.
+// The write locks the device and checks the authorized site before it updates
+// the module at that device.
 func (s *Service) RenameModule(ctx context.Context, orgID, moduleID int64, name string, site *int64) error {
 	name, err := cleanName("module", name)
 	if err != nil {

@@ -3210,9 +3210,10 @@ export const ContainerService: GenService<{
     output: typeof RenameContainerResponseSchema;
   };
   /**
-   * Set or clear the Fleet display name of one module. The name is stored in
-   * Fleet only and stays with the physical module when it moves to a different
-   * position. Requires miner:rename at the module's current site.
+   * Set or clear the module name in Fleet only. The name follows an identified
+   * module when it moves. A module without a reported identity keeps the name
+   * only until it moves or reports an identity. Requires miner:rename at the
+   * module's current site.
    *
    * @generated from rpc containers.v1.ContainerService.RenameModule
    */

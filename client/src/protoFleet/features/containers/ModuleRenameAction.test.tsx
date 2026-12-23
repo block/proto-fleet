@@ -61,6 +61,7 @@ it("renames one module and refreshes the list", async () => {
   const input = await openRename();
   expect(screen.getByRole("dialog", { name: "Rename module" })).toBeInTheDocument();
   expect(input).toHaveValue("North T1 M2");
+  expect(screen.getByText(/until it moves or reports an identity/)).toBeVisible();
   fireEvent.change(input, { target: { value: "  Spare PSU bay " } });
   save();
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
@@ -69,10 +70,22 @@ it("renames one module and refreshes the list", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Rename module" })).not.toBeInTheDocument());
 });
 
-it("clears the name with an empty value", async () => {
+it("keeps the actions menu closed when Enter dismisses an unchanged name", async () => {
   render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
-  fireEvent.change(await openRename(), { target: { value: "" } });
-  save();
+  const input = await openRename();
+  expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Actions for North T1 M2" })).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+  expect(mocks.rename).not.toHaveBeenCalled();
+});
+
+it("clears the name with an empty value", async () => {
+  render(<MiningActionsMenu kind="module" items={[{ ...modules[0], reportedId: "psu-11" }]} />);
+  const input = await openRename();
+  expect(screen.getByText(/stays with the module when it moves/)).toBeVisible();
+  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.keyDown(input, { key: "Enter" });
   await waitFor(() => expect(mocks.rename).toHaveBeenCalledExactlyOnceWith({ moduleId: 11n, name: "" }));
   expect(mocks.toast).toHaveBeenCalledWith({ message: "Module name reset", status: "success" });
 });
