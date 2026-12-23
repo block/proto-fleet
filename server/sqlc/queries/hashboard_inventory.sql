@@ -98,26 +98,27 @@ SELECT EXISTS (
 )::boolean AS allowed;
 
 -- Every installation of one board in one container, including ended ones, with
--- the site recorded for each. first_installation follows the history rule above:
--- evidence from before a board's first installation belongs to that installation.
---
--- When a container changes sites, its installations end only at the next poll.
--- site_seen_at is the last poll that read any board of the container at the
--- installation's site. After it, the site is certain only while at_current_site.
--- No index covers device_id, so the query finds the boards through the modules.
+-- the site recorded for each.
 
 -- name: ListContainerHashboardInstallations :many
 SELECT i.id, i.site_id, i.installed_at, i.removed_at,
- (NOT EXISTS (SELECT 1 FROM hashboard_installation prior WHERE prior.hashboard_id=i.hashboard_id
-  AND (prior.installed_at,prior.id)<(i.installed_at,i.id)))::boolean AS first_installation,
- (i.removed_at IS NULL AND i.site_id IS NOT DISTINCT FROM d.site_id)::boolean AS at_current_site,
- GREATEST(i.last_seen_at,(SELECT max(seen.last_seen_at) FROM container_tank t
-  JOIN container_module m ON m.tank_id=t.id AND m.retired_at IS NULL
-  JOIN hashboard_installation seen ON seen.module_id=m.id AND seen.device_id=t.device_id
-  WHERE t.device_id=i.device_id AND seen.site_id IS NOT DISTINCT FROM i.site_id
-  AND (i.removed_at IS NULL OR seen.installed_at<=i.removed_at)))::timestamptz AS site_seen_at,
  COALESCE((SELECT array_agg(hi.value ORDER BY hi.value) FROM hashboard_identity hi
   WHERE hi.org_id=h.org_id AND hi.hashboard_id=h.id AND hi.kind='mac'),'{}')::text[] AS mac_addresses
-FROM hashboard_installation i JOIN hashboard h ON h.id=i.hashboard_id JOIN device d ON d.id=i.device_id
+FROM hashboard_installation i JOIN hashboard h ON h.id=i.hashboard_id
 WHERE h.org_id=sqlc.arg('org_id') AND i.hashboard_id=sqlc.arg('hashboard_id') AND i.device_id=sqlc.arg('device_id')
 ORDER BY i.installed_at, i.id;
+
+-- When polls saw one container at each site, from the installations of all its
+-- boards. A poll at another site ends an installation, so the container was at
+-- site_id from seen_from until seen_until. at_current_site extends that to now.
+-- No index covers device_id, so the query finds the boards through the modules.
+
+-- name: ListContainerSitePeriods :many
+SELECT seen.site_id, seen.installed_at AS seen_from, max(seen.last_seen_at)::timestamptz AS seen_until,
+ bool_or(seen.removed_at IS NULL AND seen.site_id IS NOT DISTINCT FROM d.site_id)::boolean AS at_current_site
+FROM device d JOIN container_tank t ON t.device_id=d.id
+JOIN container_module m ON m.tank_id=t.id AND m.retired_at IS NULL
+JOIN hashboard_installation seen ON seen.module_id=m.id AND seen.device_id=d.id
+WHERE d.id=sqlc.arg('device_id')
+GROUP BY seen.site_id, seen.installed_at
+ORDER BY seen.installed_at;

@@ -8108,6 +8108,18 @@ func (q *retryingQuerier) ListContainerPlacements(ctx context.Context, orgID int
 	return result, err
 }
 
+func (q *retryingQuerier) ListContainerSitePeriods(ctx context.Context, deviceID int64) ([]ListContainerSitePeriodsRow, error) {
+	var result []ListContainerSitePeriodsRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerSitePeriods", func() error {
+		callResult, callErr := q.next.ListContainerSitePeriods(ctx, deviceID)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListContainerSiteStats(ctx context.Context, arg ListContainerSiteStatsParams) ([]ListContainerSiteStatsRow, error) {
 	var result []ListContainerSiteStatsRow
 	err := q.retrier.RetryQuery(ctx, "ListContainerSiteStats", func() error {

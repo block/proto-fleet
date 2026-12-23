@@ -43,11 +43,12 @@ service ContainerService {
   // retained for one hashboard, on the same path as the controller logs. Fleet
   // does not store or log either result.
   //
-  // The server matches each snapshot to the board's installation in this
-  // container at capture time, including installations that have ended. A
-  // board's first installation also covers earlier snapshots. Requires
-  // miner:download_logs at the site recorded for that installation, not at the
-  // container's current site.
+  // Requires miner:download_logs at the site where the container was when the
+  // controller captured the snapshot, not at its current site. The server knows
+  // that site only while its polls saw the container there. It does not know it
+  // before the first poll, or between the last poll at one site and the first
+  // poll at the next. Such a snapshot requires miner:download_logs in the
+  // organization and at every site where the server saw the container.
   //
   // UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
   // another operation kept the container busy.
@@ -56,8 +57,8 @@ service ContainerService {
   // A list without snapshots is a successful read.
   rpc ListBoardRecoveryEvidence(ListBoardRecoveryEvidenceRequest) returns (ListBoardRecoveryEvidenceResponse);
   // NOT_FOUND: the controller has no snapshot of this board with this ID.
-  // FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or the server
-  // does not know its site. Fleet never returns part of a snapshot.
+  // FAILED_PRECONDITION: the snapshot is larger than Fleet relays. Fleet never
+  // returns part of a snapshot.
   rpc GetBoardRecoveryEvidence(GetBoardRecoveryEvidenceRequest) returns (GetBoardRecoveryEvidenceResponse);
   // Sets the Fleet display name of one container. The name is stored in Fleet
   // only; the controller does not receive it. Requires miner:rename at the
@@ -695,6 +696,8 @@ message BoardRecoveryEvidence {
   // Links the snapshot to its recovery episode or power cycle.
   string episode_id = 2;
   // The board's installation in this container when the snapshot was captured.
+  // It can have ended. Unset when the server has no record of the board there at
+  // that time, or does not know the container's site.
   int64 installation_id = 3;
   google.protobuf.Timestamp captured_at = 4;
   // Server ID of the controller that captured the snapshot.
@@ -718,10 +721,9 @@ message ListBoardRecoveryEvidenceResponse {
   repeated BoardRecoveryEvidence snapshots = 1;
   // The controller returned a full page, so older snapshots can exist.
   bool limit_reached = 2;
-  // Snapshots left out because the server does not know their site, so it could
-  // not check access to them. No installation of the board in this container
-  // covers their capture time, or the container changed sites at that time.
-  int32 unmatched_count = 3;
+  // Snapshots left out because the server does not know their site, and the
+  // caller cannot read controller logs at every site.
+  int32 unknown_site_count = 3;
   // When the read finished.
   google.protobuf.Timestamp read_at = 4;
 }

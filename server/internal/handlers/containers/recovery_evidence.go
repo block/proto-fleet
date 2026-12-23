@@ -22,10 +22,10 @@ func (h *Handler) ListBoardRecoveryEvidence(ctx context.Context, req *connect.Re
 		return nil, err
 	}
 	response := &pb.ListBoardRecoveryEvidenceResponse{
-		Snapshots:      make([]*pb.BoardRecoveryEvidence, 0, len(list.Snapshots)),
-		LimitReached:   list.LimitReached,
-		UnmatchedCount: int32(list.Unmatched), //nolint:gosec // At most sdk.RecoveryEvidenceListLimit.
-		ReadAt:         timestamppb.Now(),
+		Snapshots:        make([]*pb.BoardRecoveryEvidence, 0, len(list.Snapshots)),
+		LimitReached:     list.LimitReached,
+		UnknownSiteCount: int32(list.UnknownSite), //nolint:gosec // At most sdk.RecoveryEvidenceListLimit.
+		ReadAt:           timestamppb.Now(),
 	}
 	for _, snapshot := range list.Snapshots {
 		response.Snapshots = append(response.Snapshots, boardRecoveryEvidence(snapshot))

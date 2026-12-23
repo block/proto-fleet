@@ -2208,6 +2208,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listContainerPlacementsStmt, err = db.PrepareContext(ctx, listContainerPlacements); err != nil {
 		return nil, fmt.Errorf("error preparing query ListContainerPlacements: %w", err)
 	}
+	if q.listContainerSitePeriodsStmt, err = db.PrepareContext(ctx, listContainerSitePeriods); err != nil {
+		return nil, fmt.Errorf("error preparing query ListContainerSitePeriods: %w", err)
+	}
 	if q.listContainerSiteStatsStmt, err = db.PrepareContext(ctx, listContainerSiteStats); err != nil {
 		return nil, fmt.Errorf("error preparing query ListContainerSiteStats: %w", err)
 	}
@@ -7845,6 +7848,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listContainerPlacementsStmt: %w", cerr)
 		}
 	}
+	if q.listContainerSitePeriodsStmt != nil {
+		if cerr := q.listContainerSitePeriodsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listContainerSitePeriodsStmt: %w", cerr)
+		}
+	}
 	if q.listContainerSiteStatsStmt != nil {
 		if cerr := q.listContainerSiteStatsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listContainerSiteStatsStmt: %w", cerr)
@@ -11932,6 +11940,7 @@ type Queries struct {
 	listContainerMeterReportingHoursStmt                        *sql.Stmt
 	listContainerModuleHistoryStmt                              *sql.Stmt
 	listContainerPlacementsStmt                                 *sql.Stmt
+	listContainerSitePeriodsStmt                                *sql.Stmt
 	listContainerSiteStatsStmt                                  *sql.Stmt
 	listContainersStmt                                          *sql.Stmt
 	listCurtailmentAutomationRulesByOrgStmt                     *sql.Stmt
@@ -13330,6 +13339,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listContainerMeterReportingHoursStmt:                        q.listContainerMeterReportingHoursStmt,
 		listContainerModuleHistoryStmt:                              q.listContainerModuleHistoryStmt,
 		listContainerPlacementsStmt:                                 q.listContainerPlacementsStmt,
+		listContainerSitePeriodsStmt:                                q.listContainerSitePeriodsStmt,
 		listContainerSiteStatsStmt:                                  q.listContainerSiteStatsStmt,
 		listContainersStmt:                                          q.listContainersStmt,
 		listCurtailmentAutomationRulesByOrgStmt:                     q.listCurtailmentAutomationRulesByOrgStmt,

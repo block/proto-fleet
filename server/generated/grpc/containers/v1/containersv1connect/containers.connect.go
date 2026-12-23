@@ -146,11 +146,12 @@ type ContainerServiceClient interface {
 	// retained for one hashboard, on the same path as the controller logs. Fleet
 	// does not store or log either result.
 	//
-	// The server matches each snapshot to the board's installation in this
-	// container at capture time, including installations that have ended. A
-	// board's first installation also covers earlier snapshots. Requires
-	// miner:download_logs at the site recorded for that installation, not at the
-	// container's current site.
+	// Requires miner:download_logs at the site where the container was when the
+	// controller captured the snapshot, not at its current site. The server knows
+	// that site only while its polls saw the container there. It does not know it
+	// before the first poll, or between the last poll at one site and the first
+	// poll at the next. Such a snapshot requires miner:download_logs in the
+	// organization and at every site where the server saw the container.
 	//
 	// UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
 	// another operation kept the container busy.
@@ -159,8 +160,8 @@ type ContainerServiceClient interface {
 	// A list without snapshots is a successful read.
 	ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error)
 	// NOT_FOUND: the controller has no snapshot of this board with this ID.
-	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or the server
-	// does not know its site. Fleet never returns part of a snapshot.
+	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays. Fleet never
+	// returns part of a snapshot.
 	GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error)
 	// Sets the Fleet display name of one container. The name is stored in Fleet
 	// only; the controller does not receive it. Requires miner:rename at the
@@ -497,11 +498,12 @@ type ContainerServiceHandler interface {
 	// retained for one hashboard, on the same path as the controller logs. Fleet
 	// does not store or log either result.
 	//
-	// The server matches each snapshot to the board's installation in this
-	// container at capture time, including installations that have ended. A
-	// board's first installation also covers earlier snapshots. Requires
-	// miner:download_logs at the site recorded for that installation, not at the
-	// container's current site.
+	// Requires miner:download_logs at the site where the container was when the
+	// controller captured the snapshot, not at its current site. The server knows
+	// that site only while its polls saw the container there. It does not know it
+	// before the first poll, or between the last poll at one site and the first
+	// poll at the next. Such a snapshot requires miner:download_logs in the
+	// organization and at every site where the server saw the container.
 	//
 	// UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
 	// another operation kept the container busy.
@@ -510,8 +512,8 @@ type ContainerServiceHandler interface {
 	// A list without snapshots is a successful read.
 	ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error)
 	// NOT_FOUND: the controller has no snapshot of this board with this ID.
-	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays, or the server
-	// does not know its site. Fleet never returns part of a snapshot.
+	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays. Fleet never
+	// returns part of a snapshot.
 	GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error)
 	// Sets the Fleet display name of one container. The name is stored in Fleet
 	// only; the controller does not receive it. Requires miner:rename at the

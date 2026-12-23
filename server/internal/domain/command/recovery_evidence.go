@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"time"
@@ -24,13 +25,15 @@ const (
 	evidenceNotFoundReason          = "The controller has no recovery snapshot of this hashboard with this ID."
 	evidenceTooLargeReason          = "This recovery snapshot is larger than Fleet can return. Read it on the controller."
 	evidenceInvalidReason           = "The controller returned a recovery snapshot that does not match the request."
-	evidenceUnmatchedReason         = "Fleet does not know at which site the controller captured this snapshot, so it cannot check access to it."
+	evidenceUnknownSiteReason       = "Fleet does not know at which site the controller captured this snapshot. You need controller log access at every site to read it."
 	evidenceAddressReason           = "Fleet does not have one MAC address for this hashboard, so it cannot select its recovery snapshots."
 )
 
 // BoardRecoveryEvidence is one snapshot and the board's installation when the
 // controller captured it.
 type BoardRecoveryEvidence struct {
+	// 0 when Fleet has no record of the board in the container at that time, or
+	// does not know the container's site.
 	InstallationID int64
 	Summary        sdk.RecoveryEvidenceSummary
 }
@@ -39,30 +42,28 @@ type BoardRecoveryEvidenceList struct {
 	// Newest first. Snapshots from a site the caller cannot read are left out.
 	Snapshots    []BoardRecoveryEvidence
 	LimitReached bool
-	// Snapshots left out because Fleet cannot tell at which site they were
-	// captured: no installation covers them, or the container changed sites then.
-	Unmatched int
+	// Snapshots left out because Fleet does not know their site, and the caller
+	// cannot read controller logs at every site.
+	UnknownSite int
 }
 
 // ListBoardRecoveryEvidence lists the snapshots that one container's controller
 // retained for one board, on the same path as the controller's logs. authorize
-// checks the site recorded for each installation, not the container's current
-// site, because a snapshot belongs to the site where it was captured.
+// checks each site where the container was, not only its current one, because a
+// snapshot belongs to the site where it was captured.
 func (s *Service) ListBoardRecoveryEvidence(ctx context.Context, identifier string, hashboardID int64, authorize ControllerRecordsAuthorization) (BoardRecoveryEvidenceList, error) {
 	var out BoardRecoveryEvidenceList
-	installations, evidence, err := s.readRecoveryEvidence(ctx, identifier, hashboardID, sdk.ControllerRecordsKindEvidenceList, "", authorize)
+	access, evidence, err := s.readRecoveryEvidence(ctx, identifier, hashboardID, sdk.ControllerRecordsKindEvidenceList, "", authorize)
 	if err != nil {
 		return out, err
 	}
 	out.LimitReached = evidence.LimitReached
 	for _, summary := range evidence.Snapshots {
-		installation, ok := installationAt(installations, summary.CapturedAt)
-		if !ok {
-			out.Unmatched++
-			continue
-		}
-		if installation.readable {
-			out.Snapshots = append(out.Snapshots, BoardRecoveryEvidence{InstallationID: installation.ID, Summary: summary})
+		place := access.placeAt(summary.CapturedAt)
+		if place.readable {
+			out.Snapshots = append(out.Snapshots, BoardRecoveryEvidence{InstallationID: place.installationID, Summary: summary})
+		} else if !place.siteKnown {
+			out.UnknownSite++
 		}
 	}
 	return out, nil
@@ -71,33 +72,34 @@ func (s *Service) ListBoardRecoveryEvidence(ctx context.Context, identifier stri
 // GetBoardRecoveryEvidence reads one snapshot of one board. The document is the
 // controller's JSON, byte for byte.
 func (s *Service) GetBoardRecoveryEvidence(ctx context.Context, identifier string, hashboardID int64, evidenceID string, authorize ControllerRecordsAuthorization) (BoardRecoveryEvidence, []byte, error) {
-	installations, evidence, err := s.readRecoveryEvidence(ctx, identifier, hashboardID, sdk.ControllerRecordsKindEvidence, evidenceID, authorize)
+	access, evidence, err := s.readRecoveryEvidence(ctx, identifier, hashboardID, sdk.ControllerRecordsKindEvidence, evidenceID, authorize)
 	if err != nil {
 		return BoardRecoveryEvidence{}, nil, err
 	}
 	summary := evidence.Snapshot.Summary
-	installation, ok := installationAt(installations, summary.CapturedAt)
-	if !ok {
-		return BoardRecoveryEvidence{}, nil, fleeterror.NewFailedPreconditionError(evidenceUnmatchedReason)
+	place := access.placeAt(summary.CapturedAt)
+	if !place.readable {
+		reason := evidenceDeniedReason
+		if !place.siteKnown {
+			reason = evidenceUnknownSiteReason
+		}
+		return BoardRecoveryEvidence{}, nil, fleeterror.NewForbiddenError(reason)
 	}
-	if !installation.readable {
-		return BoardRecoveryEvidence{}, nil, fleeterror.NewForbiddenError(evidenceDeniedReason)
-	}
-	return BoardRecoveryEvidence{InstallationID: installation.ID, Summary: summary}, evidence.Snapshot.Document, nil
+	return BoardRecoveryEvidence{InstallationID: place.installationID, Summary: summary}, evidence.Snapshot.Document, nil
 }
 
-func (s *Service) readRecoveryEvidence(ctx context.Context, identifier string, hashboardID int64, kind, evidenceID string, authorize ControllerRecordsAuthorization) ([]evidenceInstallation, *sdk.RecoveryEvidenceResult, error) {
+func (s *Service) readRecoveryEvidence(ctx context.Context, identifier string, hashboardID int64, kind, evidenceID string, authorize ControllerRecordsAuthorization) (evidenceAccess, *sdk.RecoveryEvidenceResult, error) {
+	var access evidenceAccess
 	if hashboardID <= 0 {
-		return nil, nil, fleeterror.NewInvalidArgumentError("hashboard ID must be positive")
+		return access, nil, fleeterror.NewInvalidArgumentError("hashboard ID must be positive")
 	}
 	if authorize == nil {
-		return nil, nil, fleeterror.NewForbiddenError("hashboard authorization required")
+		return access, nil, fleeterror.NewForbiddenError("hashboard authorization required")
 	}
 	info, err := session.GetInfo(ctx)
 	if err != nil {
-		return nil, nil, err
+		return access, nil, err
 	}
-	var installations []evidenceInstallation
 	result, err := s.readControllerRecords(ctx, identifier, controllerRecordsRead{
 		prepare: func(ctx context.Context, q sqlc.Querier, target sqlc.GetContainerMiningTargetRow) (sdk.ControllerRecordsRequest, error) {
 			rows, err := q.ListContainerHashboardInstallations(ctx, sqlc.ListContainerHashboardInstallationsParams{OrgID: info.OrganizationID, HashboardID: hashboardID, DeviceID: target.ID})
@@ -107,7 +109,11 @@ func (s *Service) readRecoveryEvidence(ctx context.Context, identifier string, h
 			if len(rows) == 0 {
 				return sdk.ControllerRecordsRequest{}, fleeterror.NewNotFoundError("hashboard not found in this container")
 			}
-			if installations, err = authorizeInstallations(ctx, rows, authorize); err != nil {
+			periods, err := q.ListContainerSitePeriods(ctx, target.ID)
+			if err != nil {
+				return sdk.ControllerRecordsRequest{}, err
+			}
+			if access, err = authorizeEvidence(ctx, rows, periods, target.SiteID, authorize); err != nil {
 				return sdk.ControllerRecordsRequest{}, err
 			}
 			// The controller selects snapshots by MAC address. As for board
@@ -132,61 +138,86 @@ func (s *Service) readRecoveryEvidence(ctx context.Context, identifier string, h
 		// failed maps a read that ran out of time. This time ran out earlier,
 		// while another operation held the container's binding.
 		slog.WarnContext(ctx, "recovery evidence read did not start", "device_identifier", identifier, "error", err)
-		return nil, nil, fleeterror.NewUnavailableErrorf(evidenceBusyReason)
+		return access, nil, fleeterror.NewUnavailableErrorf(evidenceBusyReason)
 	}
 	if err != nil {
-		return nil, nil, err
+		return access, nil, err
 	}
 	if err := recoveryEvidenceOutcomeError(ctx, identifier, *result.Evidence); err != nil {
-		return nil, nil, err
+		return access, nil, err
 	}
-	return installations, result.Evidence, nil
+	return access, result.Evidence, nil
 }
 
-// evidenceInstallation is one installation of a board and the caller's access
-// at the site recorded for it.
-type evidenceInstallation struct {
-	sqlc.ListContainerHashboardInstallationsRow
-	readable bool
+// evidenceAccess is what the caller can read. It is decided before any
+// controller I/O.
+type evidenceAccess struct {
+	installations []sqlc.ListContainerHashboardInstallationsRow
+	periods       []sqlc.ListContainerSitePeriodsRow
+	// Access to controller logs at each site of the installations and periods, at
+	// the container's current site, and without a site: in the organization.
+	readable map[sql.NullInt64]bool
 }
 
-// authorizeInstallations checks each recorded site before any controller I/O,
-// and refuses a caller with access to none of them. A denial does not name the
-// site: Fleet found it in the board's history, and the caller cannot see it.
-func authorizeInstallations(ctx context.Context, rows []sqlc.ListContainerHashboardInstallationsRow, authorize ControllerRecordsAuthorization) ([]evidenceInstallation, error) {
-	installations := make([]evidenceInstallation, 0, len(rows))
-	readable := false
-	for _, row := range rows {
-		err := authorize(ctx, recordedSite(row.SiteID))
+// authorizeEvidence refuses a caller with access to none of the board's recorded
+// sites. A denial does not name the site: Fleet found it in the board's history,
+// and the caller cannot see it.
+func authorizeEvidence(ctx context.Context, installations []sqlc.ListContainerHashboardInstallationsRow, periods []sqlc.ListContainerSitePeriodsRow, current sql.NullInt64, authorize ControllerRecordsAuthorization) (evidenceAccess, error) {
+	access := evidenceAccess{installations: installations, periods: periods, readable: map[sql.NullInt64]bool{}}
+	sites := []sql.NullInt64{{}, current}
+	for _, period := range periods {
+		sites = append(sites, period.SiteID)
+	}
+	for _, installation := range installations {
+		sites = append(sites, installation.SiteID)
+	}
+	for _, site := range sites {
+		err := authorize(ctx, recordedSite(site))
 		if err != nil && !fleeterror.IsForbiddenError(err) {
-			return nil, err
+			return evidenceAccess{}, err
 		}
-		readable = readable || err == nil
-		installations = append(installations, evidenceInstallation{ListContainerHashboardInstallationsRow: row, readable: err == nil})
+		access.readable[site] = err == nil
 	}
-	if !readable {
-		return nil, fleeterror.NewForbiddenError(evidenceDeniedReason)
+	for _, installation := range installations {
+		if access.readable[installation.SiteID] {
+			return access, nil
+		}
 	}
-	return installations, nil
+	return evidenceAccess{}, fleeterror.NewForbiddenError(evidenceDeniedReason)
 }
 
-// installationAt returns the board's installation in this container at a time.
-// One board's installations do not overlap. Its first installation also covers
-// earlier times, as in the board's metric history.
-//
-// It returns none for a time when the container's site is uncertain. A site
-// change ends an installation only at the next poll, so until then the recorded
-// site can be the old one.
-func installationAt(installations []evidenceInstallation, at time.Time) (evidenceInstallation, bool) {
-	for _, i := range installations {
-		started := i.FirstInstallation || !at.Before(i.InstalledAt)
-		ended := i.RemovedAt.Valid && !at.Before(i.RemovedAt.Time)
-		siteKnown := i.AtCurrentSite || !at.After(i.SiteSeenAt)
-		if started && !ended && siteKnown {
-			return i, true
+// evidencePlace is where the controller captured a snapshot, as far as Fleet knows.
+type evidencePlace struct {
+	installationID int64
+	siteKnown      bool
+	readable       bool
+}
+
+// placeAt returns where the container was at a time. Fleet knows its site only
+// while polls saw it there. It does not know the site before its first poll, or
+// between the last poll at one site and the first at the next. A snapshot from
+// then can be from any site, so it needs access in the organization. A site can
+// take that access away, so it also needs access at each known site.
+func (a evidenceAccess) placeAt(at time.Time) evidencePlace {
+	place := evidencePlace{readable: true}
+	for _, period := range a.periods {
+		if !at.Before(period.SeenFrom) && (period.AtCurrentSite || !at.After(period.SeenUntil)) {
+			place.siteKnown = true
+			place.readable = place.readable && a.readable[period.SiteID]
 		}
 	}
-	return evidenceInstallation{}, false
+	if !place.siteKnown {
+		for _, readable := range a.readable {
+			place.readable = place.readable && readable
+		}
+		return place
+	}
+	for _, i := range a.installations {
+		if !at.Before(i.InstalledAt) && (!i.RemovedAt.Valid || at.Before(i.RemovedAt.Time)) {
+			place.installationID = i.ID
+		}
+	}
+	return place
 }
 
 // recoveryEvidenceReadError maps a failure on the way to the controller. Each

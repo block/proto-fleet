@@ -1600,13 +1600,7 @@ type Querier interface {
 	ListCompletedTicketAssignees(ctx context.Context, arg ListCompletedTicketAssigneesParams) ([]ListCompletedTicketAssigneesRow, error)
 	ListCompletedTickets(ctx context.Context, arg ListCompletedTicketsParams) ([]ListCompletedTicketsRow, error)
 	// Every installation of one board in one container, including ended ones, with
-	// the site recorded for each. first_installation follows the history rule above:
-	// evidence from before a board's first installation belongs to that installation.
-	//
-	// When a container changes sites, its installations end only at the next poll.
-	// site_seen_at is the last poll that read any board of the container at the
-	// installation's site. After it, the site is certain only while at_current_site.
-	// No index covers device_id, so the query finds the boards through the modules.
+	// the site recorded for each.
 	ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error)
 	// Each closed hour that the hold captured at or before the evidence cutoff.
 	// Rows are append-only, so one cutoff gives one result.
@@ -1617,6 +1611,11 @@ type Querier interface {
 	ListContainerModuleHistory(ctx context.Context, arg ListContainerModuleHistoryParams) ([]ListContainerModuleHistoryRow, error)
 	// Membership lists need identity and topology counts, never telemetry.
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]ListContainerPlacementsRow, error)
+	// When polls saw one container at each site, from the installations of all its
+	// boards. A poll at another site ends an installation, so the container was at
+	// site_id from seen_from until seen_until. at_current_site extends that to now.
+	// No index covers device_id, so the query finds the boards through the modules.
+	ListContainerSitePeriods(ctx context.Context, deviceID int64) ([]ListContainerSitePeriodsRow, error)
 	// Match the unified Miners list: count observed modules, not controllers as miners.
 	// Keep the state buckets in step with CountContainerModulesByState.
 	ListContainerSiteStats(ctx context.Context, arg ListContainerSiteStatsParams) ([]ListContainerSiteStatsRow, error)

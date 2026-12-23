@@ -2,6 +2,7 @@ package containers_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -95,7 +96,7 @@ func TestRecoveryEvidenceRequiresLogPermissionsAtTheRecordedSite(t *testing.T) {
 	wire := func(id string, at time.Time, installation int64) *pb.BoardRecoveryEvidence {
 		return &pb.BoardRecoveryEvidence{EvidenceId: id, EpisodeId: "cycle-7", InstallationId: installation, CapturedAt: timestamppb.New(at), CapturedBy: "ct1-a", Trigger: "ready_recovery", Causes: []string{"HASHBOARD_ERROR_CAUSE_BOARD_UNDER_VOLTAGE"}, Truncated: true, PayloadBytes: 9}
 	}
-	// The middle snapshot is from the hour in which the board was not installed.
+	// No poll saw the container when the controller captured the middle snapshot.
 	southAt, betweenAt, northAt := now, moved.Add(30*time.Minute), moved.Add(-time.Hour)
 	miner := &evidenceMiner{snapshots: []sdk.RecoveryEvidenceSummary{summary("south", southAt), summary("between", betweenAt), summary("north", northAt)}, document: "{ \"a\":\t1 }"}
 	execution := command.NewExecutionService(&command.Config{}, dbs.DB, nil, nil, miner, nil, nil, nil)
@@ -125,32 +126,38 @@ func TestRecoveryEvidenceRequiresLogPermissionsAtTheRecordedSite(t *testing.T) {
 	}
 	require.Zero(t, miner.reads, "a denied caller never reaches the controller")
 
-	for _, tc := range []struct {
-		name           string
-		site           int64
-		readable       *pb.BoardRecoveryEvidence
-		other, unknown string
+	fromSouth, fromBetween, fromNorth := wire("south", southAt, atSouth), wire("between", betweenAt, 0), wire("north", northAt, atNorth)
+	all := []*pb.BoardRecoveryEvidence{fromSouth, fromBetween, fromNorth}
+	for name, tc := range map[string]struct {
+		assignments []authz.Assignment
+		readable    []*pb.BoardRecoveryEvidence
+		unknownSite int32
 	}{
-		{"earlier site", north.ID, wire("north", northAt, atNorth), "south", "missing"},
-		{"current site", south.ID, wire("south", southAt, atSouth), "north", "missing"},
+		"earlier site": {[]authz.Assignment{handlerstest.SiteAssignment(north.ID, logs...)}, []*pb.BoardRecoveryEvidence{fromNorth}, 1},
+		"current site": {[]authz.Assignment{handlerstest.SiteAssignment(south.ID, logs...)}, []*pb.BoardRecoveryEvidence{fromSouth}, 1},
+		"organization": {[]authz.Assignment{handlerstest.OrgAssignment(logs...)}, all, 0},
+		// A smaller role at one site replaces the organization's role there.
+		"organization, except the current site": {[]authz.Assignment{handlerstest.OrgAssignment(logs...), handlerstest.SiteAssignment(south.ID, authz.PermSiteRead)}, []*pb.BoardRecoveryEvidence{fromNorth}, 1},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := handlerstest.CtxWithAssignments(t, orgID, handlerstest.SiteAssignment(tc.site, logs...))
+		t.Run(name, func(t *testing.T) {
+			ctx := handlerstest.CtxWithAssignments(t, orgID, tc.assignments...)
 			response, err := list(ctx)
 			require.NoError(t, err)
 			require.WithinDuration(t, time.Now(), response.ReadAt.AsTime(), time.Minute)
 			response.ReadAt = nil
-			want := &pb.ListBoardRecoveryEvidenceResponse{Snapshots: []*pb.BoardRecoveryEvidence{tc.readable}, LimitReached: true, UnmatchedCount: 1}
+			want := &pb.ListBoardRecoveryEvidenceResponse{Snapshots: tc.readable, LimitReached: true, UnknownSiteCount: tc.unknownSite}
 			require.True(t, proto.Equal(want, response), "got %v", response)
 
-			snapshot, err := get(ctx, tc.readable.EvidenceId)
-			require.NoError(t, err)
-			require.True(t, proto.Equal(&pb.GetBoardRecoveryEvidenceResponse{Snapshot: tc.readable, EvidenceJson: miner.document}, snapshot), "got %v", snapshot)
-			_, err = get(ctx, tc.other)
-			requireDenied(t, err, "get from the other site")
-			_, err = get(ctx, "between")
-			require.True(t, fleeterror.IsFailedPreconditionError(err), "got %v", err)
-			_, err = get(ctx, tc.unknown)
+			for _, snapshot := range all {
+				got, err := get(ctx, snapshot.EvidenceId)
+				if !slices.Contains(tc.readable, snapshot) {
+					requireDenied(t, err, "get "+snapshot.EvidenceId)
+					continue
+				}
+				require.NoError(t, err)
+				require.True(t, proto.Equal(&pb.GetBoardRecoveryEvidenceResponse{Snapshot: snapshot, EvidenceJson: miner.document}, got), "got %v", got)
+			}
+			_, err = get(ctx, "missing")
 			require.True(t, fleeterror.IsNotFoundError(err), "got %v", err)
 		})
 	}

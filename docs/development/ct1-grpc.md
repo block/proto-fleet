@@ -1051,26 +1051,36 @@ so Fleet reads the controller that it prefers for reads.
 
 ### Access
 
-A request names a container and a Fleet hashboard ID. Fleet matches each snapshot
-to the board's installation in that container at capture time:
+A request names a container and a Fleet hashboard ID. The caller needs the
+controller log permissions at the site where the container was when the controller
+captured the snapshot. The container's current site does not give access to
+earlier snapshots.
 
-- The installation can have ended.
-- The board's first installation also covers earlier snapshots, as in the board's
-  metric history.
-- The caller needs the controller log permissions at the site recorded for that
-  installation. The container's current site has no effect.
-- The list leaves out snapshots from sites that the caller cannot read. A caller
-  that can read none of the recorded sites is refused before the controller is
-  read. A refusal does not contain the site.
-- A container can change sites between two polls. For a snapshot from after the
-  last poll at the old site and before the first poll at the new one, Fleet does
-  not know the site. Nobody can read that snapshot through Fleet.
-- `unmatched_count` is the number of snapshots whose site Fleet does not know.
-  They are from such a site change, or from a time when Fleet did not see the
-  board in this container. Fleet cannot check access to them, so it does not
-  return them.
+Fleet knows that site while its polls saw the container there. Each board of the
+container can show this. Fleet thus also knows the site at a time when it could
+not read the requested board, or had no record of it. After the last poll, the
+site is known until it changes.
+
+Fleet does not know the site in these cases:
+
+- The snapshot is from before Fleet's first poll of the container.
+- The container changed sites. The snapshot is from after the last poll at the old
+  site and before the first poll at the new one.
+
+A snapshot from an unknown site can be from any site. The caller then needs the
+permissions in the organization, and at each site where Fleet saw the container. A
+smaller role at one of these sites removes that access.
+
+- The list leaves out snapshots from sites that the caller cannot read, and does
+  not count them. `unknown_site_count` is the number of snapshots that it leaves
+  out because Fleet does not know their site.
+- A caller that can read none of the board's recorded sites is refused before the
+  controller is read. A refusal does not contain the site.
+- `installation_id` is the board's installation at capture time, which can have
+  ended. It is not set when Fleet has no record of the board at that time, or does
+  not know the site.
 - Fleet uses the capture time that the controller reports. A wrong controller
-  clock can match a snapshot to the wrong installation.
+  clock can give a snapshot the wrong site.
 
 A board that moved between containers has separate snapshots on each controller.
 Send one request for each container. Fleet needs exactly one MAC address for the
@@ -1086,7 +1096,8 @@ board, as for board identification.
 | Another operation, such as a firmware update, kept the container busy | `UNAVAILABLE` |
 | The Fleet Node, the Proto plugin or the controller software is too old | `UNIMPLEMENTED`; the message names the part to update |
 | The snapshot is from a site that the caller cannot read | `PERMISSION_DENIED` |
-| Fleet does not know the snapshot's site, or its document is larger than 1 MiB | `FAILED_PRECONDITION` |
+| Fleet does not know the snapshot's site, and the caller cannot read every site | `PERMISSION_DENIED` |
+| The snapshot's document is larger than 1 MiB | `FAILED_PRECONDITION` |
 | A list held another board's snapshot, a detail read returned another evidence ID, or the answer was not valid | `INTERNAL` |
 
 The plugin classifies the controller's answer and returns it as an outcome in the

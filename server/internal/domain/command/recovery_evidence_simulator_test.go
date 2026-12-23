@@ -179,7 +179,7 @@ func TestRecoveryEvidenceFollowsHardwareThroughTheSimulator(t *testing.T) {
 		require.NoError(t, f.conn.QueryRowContext(t.Context(), `SELECT hashboard_id FROM hashboard_identity WHERE org_id=$1 AND kind='mac' AND value=$2`, f.orgID, mac).Scan(&id))
 		return id
 	}
-	firstInstallation := func(board int64) int64 {
+	installationAtSiteA := func(board int64) int64 {
 		t.Helper()
 		var id int64
 		require.NoError(t, f.conn.QueryRowContext(t.Context(), `SELECT id FROM hashboard_installation WHERE hashboard_id=$1 AND site_id=$2 AND removed_at IS NOT NULL`, board, f.siteA).Scan(&id))
@@ -188,6 +188,9 @@ func TestRecoveryEvidenceFollowsHardwareThroughTheSimulator(t *testing.T) {
 
 	f.move(t, f.siteA)
 	before := poll()
+	// Fleet has polled the container for longer than a controller keeps snapshots.
+	_, err = f.conn.ExecContext(t.Context(), `UPDATE hashboard_installation SET installed_at=installed_at-INTERVAL '31 days'`)
+	require.NoError(t, err)
 	f.move(t, f.siteB)
 	moved := time.Now().UTC() // The next poll is the first one at site B.
 	installedMAC := simulator.replaceBoard(t)
@@ -214,7 +217,7 @@ func TestRecoveryEvidenceFollowsHardwareThroughTheSimulator(t *testing.T) {
 				t.Helper()
 				got, err := f.svc.ListBoardRecoveryEvidence(ctx, f.identifier, board, canReadAt(sites...))
 				require.NoError(t, err)
-				require.Zero(t, got.Unmatched)
+				require.Zero(t, got.UnknownSite)
 				return got
 			}
 
@@ -223,7 +226,7 @@ func TestRecoveryEvidenceFollowsHardwareThroughTheSimulator(t *testing.T) {
 			require.NotEmpty(t, snapshots)
 			partial := 0
 			for _, snapshot := range snapshots {
-				require.Equal(t, firstInstallation(removed), snapshot.InstallationID, "an ended first installation covers earlier snapshots")
+				require.Equal(t, installationAtSiteA(removed), snapshot.InstallationID, "this installation has ended")
 				if snapshot.Summary.Truncated {
 					partial++
 				}
@@ -258,15 +261,18 @@ func TestRecoveryEvidenceFollowsHardwareThroughTheSimulator(t *testing.T) {
 	}
 	require.NotEmpty(t, documents)
 
-	// The simulator's snapshots are older than the move. One from between the
-	// move and the first poll at site B has no certain site, for the board that
-	// stayed in the container and for the one that left it.
+	// The simulator's snapshots are older than the move. Fleet does not know the
+	// site of one from between the move and the first poll at site B, for the board
+	// that stayed in the container and for the one that left it.
 	controller := &recoveryEvidenceTest{containerMiningSiteTest: f, reader: &controllerRecordsMiner{containerMiningSiteMiner: f.miner}}
 	f.execution.minerService = containerMiningSiteGetter{miner: controller.reader}
 	for mac, board := range map[string]int64{before[0]: removed, before[1]: kept} {
 		controller.captured(mac, moved)
 		got, err := f.svc.ListBoardRecoveryEvidence(ctx, f.identifier, board, canReadAt(f.siteA, f.siteB))
 		require.NoError(t, err)
-		require.Equal(t, BoardRecoveryEvidenceList{Unmatched: 1}, got)
+		require.Equal(t, BoardRecoveryEvidenceList{UnknownSite: 1}, got)
+		got, err = f.svc.ListBoardRecoveryEvidence(ctx, f.identifier, board, canReadAt(0, f.siteA, f.siteB))
+		require.NoError(t, err)
+		require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{{Summary: controller.reader.result.Evidence.Snapshots[0]}}}, got)
 	}
 }

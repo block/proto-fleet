@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,41 +132,92 @@ func canReadAt(sites ...int64) ControllerRecordsAuthorization {
 	}
 }
 
-func TestRecoveryEvidenceMatchesTheInstallationAtCaptureTime(t *testing.T) {
+// Access follows the site where the container was, and Fleet knows that only
+// while its polls saw the container there. Any board can show it.
+func TestRecoveryEvidenceFollowsTheSiteAtCaptureTime(t *testing.T) {
 	f := setupRecoveryEvidenceTest(t)
+	at := func(days float64) time.Time { return f.now.Add(-time.Duration(days * float64(day))) }
+	// The polls saw the container at site A from day 20 to day 10, at site B from
+	// day 8 to day 4, and without a site since day 2. All of them read this board.
+	neighbor := f.board(t, "02:c1:00:00:00:09")
+	f.record(t, neighbor, f.module, 1, f.siteA, at(20), at(10), at(8))
+	f.record(t, neighbor, f.module, 1, f.siteB, at(8), at(4), at(2))
+	f.record(t, neighbor, f.module, 1, 0, at(2), at(1), time.Time{})
+	// They read the requested board only for a part of that time, and never at
+	// site B. It failed on day 15 and was out for repair from day 14 to day 12.
 	board := f.board(t, evidenceTestMAC)
-	at := func(days int) time.Time { return f.now.Add(-time.Duration(days) * day) }
-	first := f.install(t, board, f.module, f.siteA, at(20), at(10))
-	// The board was out of the container from day 10 to day 8.
-	second := f.install(t, board, f.module, f.siteB, at(8), at(5))
-	// The container has no site now. Access must follow the recorded sites.
-	third := f.install(t, board, f.module, 0, at(5), time.Time{})
-	f.captured(evidenceTestMAC, f.now, at(5), at(8), at(9), at(10), at(10).Add(-time.Microsecond), at(20), at(25))
+	first := f.record(t, board, f.module, 2, f.siteA, at(18), at(15), at(14))
+	second := f.record(t, board, f.module, 2, f.siteA, at(12), at(10), at(8))
+	third := f.record(t, board, f.module, 2, 0, at(2), at(1), time.Time{})
+	const unknown = -1
+	snapshots := []struct {
+		days               float64
+		site, installation int64
+	}{
+		{0, 0, third}, // The site has not changed since the last poll.
+		{2, 0, third},
+		{3, unknown, 0},
+		{4, f.siteB, 0},
+		{6, f.siteB, 0},
+		{8, f.siteB, 0},
+		{9, unknown, 0},
+		{10, f.siteA, second},
+		{13, f.siteA, 0},
+		{14.5, f.siteA, first}, // It had failed, but was still installed.
+		{17, f.siteA, first},
+		{19, f.siteA, 0},
+		{20, f.siteA, 0},
+		{25, unknown, 0}, // Fleet did not know the container yet.
+	}
+	times := make([]time.Time, 0, len(snapshots))
+	for _, s := range snapshots {
+		times = append(times, at(s.days))
+	}
 
 	for name, tc := range map[string]struct {
-		sites []int64
-		want  map[string]int64
+		sites      []int64
+		everywhere bool
 	}{
-		"every site": {[]int64{f.siteA, f.siteB, 0}, map[string]int64{"snapshot-0": third, "snapshot-1": third, "snapshot-2": second, "snapshot-5": first, "snapshot-6": first, "snapshot-7": first}},
-		// The board and the container have both left this site.
-		"earlier site only": {[]int64{f.siteA}, map[string]int64{"snapshot-5": first, "snapshot-6": first, "snapshot-7": first}},
-		"current site only": {[]int64{f.siteB}, map[string]int64{"snapshot-2": second}},
-		"no site":           {[]int64{0}, map[string]int64{"snapshot-0": third, "snapshot-1": third}},
+		"site A":                      {sites: []int64{f.siteA}},
+		"both sites":                  {sites: []int64{f.siteA, f.siteB}},
+		"organization, not at site B": {sites: []int64{0, f.siteA}},
+		"everywhere":                  {sites: []int64{0, f.siteA, f.siteB}, everywhere: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			want := BoardRecoveryEvidenceList{}
+			f.captured(evidenceTestMAC, times...)
+			for i, s := range snapshots {
+				if slices.Contains(tc.sites, s.site) || (s.site == unknown && tc.everywhere) {
+					want.Snapshots = append(want.Snapshots, BoardRecoveryEvidence{InstallationID: s.installation, Summary: f.reader.result.Evidence.Snapshots[i]})
+				} else if s.site == unknown {
+					want.UnknownSite++
+				}
+			}
 			list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(tc.sites...))
 			require.NoError(t, err)
+			require.Equal(t, want, list)
 			require.Equal(t, sdk.ControllerRecordsRequest{Kind: sdk.ControllerRecordsKindEvidenceList, Evidence: &sdk.RecoveryEvidenceQuery{MACAddress: evidenceTestMAC}}, f.reader.request)
-			got := map[string]int64{}
-			for i, snapshot := range list.Snapshots {
-				got[snapshot.Summary.EvidenceID] = snapshot.InstallationID
-				require.True(t, i == 0 || !snapshot.Summary.CapturedAt.After(list.Snapshots[i-1].Summary.CapturedAt), "the controller's order is kept")
+
+			for i, s := range snapshots {
+				f.snapshot(times[i], "{}")
+				snapshot, document, err := f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", canReadAt(tc.sites...))
+				if slices.Contains(tc.sites, s.site) || (s.site == unknown && tc.everywhere) {
+					require.NoError(t, err, "day %v", s.days)
+					require.Equal(t, s.installation, snapshot.InstallationID, "day %v", s.days)
+					require.Equal(t, "{}", string(document))
+					continue
+				}
+				require.True(t, fleeterror.IsForbiddenError(err), "day %v: got %v", s.days, err)
+				require.Equal(t, s.site == unknown, strings.Contains(err.Error(), "at every site"), "day %v: got %v", s.days, err)
+				require.Nil(t, document)
 			}
-			require.Equal(t, tc.want, got)
-			require.Equal(t, 2, list.Unmatched, "day 9 and the removal time itself have no installation")
-			require.False(t, list.LimitReached)
 		})
 	}
+
+	calls := f.reader.calls
+	_, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteB))
+	require.True(t, fleeterror.IsForbiddenError(err), "Fleet has no record of this board at site B: got %v", err)
+	require.Equal(t, calls, f.reader.calls)
 
 	f.captured(evidenceTestMAC)
 	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA))
@@ -177,114 +229,70 @@ func TestRecoveryEvidenceMatchesTheInstallationAtCaptureTime(t *testing.T) {
 	require.True(t, list.LimitReached)
 }
 
-// A container can change sites between two polls. Fleet then ends its
-// installations at the first poll after the change, so nobody can read a
-// snapshot from the time in between: Fleet cannot tell which site it is from.
-func TestRecoveryEvidenceIsWithheldWhenItsSiteIsUncertain(t *testing.T) {
+// The container is at site B now, but no poll has seen it there. A snapshot from
+// after the last poll can be from either site.
+func TestRecoveryEvidenceNeedsAccessAtASiteThatNoPollHasSeen(t *testing.T) {
 	f := setupRecoveryEvidenceTest(t)
-	at := func(days int) time.Time { return f.now.Add(-time.Duration(days) * day) }
-	// The container went from site A to B between days 10 and 8, and back to A
-	// between days 4 and 2. This board was readable at every poll.
-	neighbor := f.board(t, "02:c1:00:00:00:09")
-	f.record(t, neighbor, f.module, 1, f.siteA, at(20), at(10), at(8))
-	f.record(t, neighbor, f.module, 1, f.siteB, at(8), at(4), at(2))
-	f.record(t, neighbor, f.module, 1, f.siteA, at(2), at(1), time.Time{})
-	f.move(t, f.siteA)
-	everywhere := canReadAt(f.siteA, f.siteB)
-	list := func(board int64, mac string, times ...time.Time) (map[string]int64, int) {
-		t.Helper()
-		f.captured(mac, times...)
-		list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, everywhere)
-		require.NoError(t, err)
-		got := map[string]int64{}
-		for _, snapshot := range list.Snapshots {
-			got[snapshot.Summary.EvidenceID] = snapshot.InstallationID
-		}
-		return got, list.Unmatched
-	}
-
 	board := f.board(t, evidenceTestMAC)
-	first := f.record(t, board, f.module, 2, f.siteA, at(20), at(10), at(8))
-	second := f.record(t, board, f.module, 2, f.siteB, at(8), at(4), at(2))
-	third := f.record(t, board, f.module, 2, f.siteA, at(2), at(1), time.Time{})
-	got, unmatched := list(board, evidenceTestMAC, f.now, at(2), at(3), at(4), at(8), at(9), at(10))
-	require.Equal(t, map[string]int64{"snapshot-0": third, "snapshot-1": third, "snapshot-3": second, "snapshot-4": second, "snapshot-6": first}, got)
-	require.Equal(t, 2, unmatched, "days 3 and 9 are between the last poll at one site and the first at the next")
-
-	// The next poll has not ended the open installation yet.
+	installation := f.install(t, board, f.module, f.siteA, f.now.Add(-20*day), time.Time{})
 	f.move(t, f.siteB)
-	got, unmatched = list(board, evidenceTestMAC, f.now, at(1))
-	require.Equal(t, map[string]int64{"snapshot-1": third}, got)
-	require.Equal(t, 1, unmatched)
-	f.snapshot(f.now, "{}")
-	_, document, err := f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", everywhere)
-	require.True(t, fleeterror.IsFailedPreconditionError(err), "got %v", err)
-	require.ErrorContains(t, err, "at which site")
-	require.Nil(t, document)
-	f.move(t, f.siteA)
+	f.captured(evidenceTestMAC, f.now.Add(time.Microsecond), f.now)
+	atLastPoll := BoardRecoveryEvidence{InstallationID: installation, Summary: f.reader.result.Evidence.Snapshots[1]}
 
-	// The polls read other boards of the container while they could not read
-	// these, so they still show where it was. Evidence of a failing board must
-	// not disappear when its container ships later.
-	unread := f.board(t, "02:c1:00:00:00:05")
-	installation := f.record(t, unread, f.module, 3, f.siteA, at(20), at(15), at(8))
-	got, unmatched = list(unread, "02:c1:00:00:00:05", at(9), at(12))
-	require.Equal(t, map[string]int64{"snapshot-1": installation}, got)
-	require.Equal(t, 1, unmatched)
-	pulled := f.board(t, "02:c1:00:00:00:06")
-	installation = f.record(t, pulled, f.module, 3, f.siteA, at(20), at(15), at(12))
-	got, unmatched = list(pulled, "02:c1:00:00:00:06", at(11), at(13))
-	require.Equal(t, map[string]int64{"snapshot-1": installation}, got)
-	require.Equal(t, 1, unmatched, "the board had left on day 11")
-
-	// This board left during the first move. The container's later return to
-	// site A does not show that a snapshot from day 9 is from there.
-	lost := f.board(t, "02:c1:00:00:00:07")
-	f.record(t, lost, f.module, 3, f.siteA, at(20), at(10), at(8))
-	requireLost := func() {
-		t.Helper()
-		got, unmatched = list(lost, "02:c1:00:00:00:07", at(9))
-		require.Empty(t, got)
-		require.Equal(t, 1, unmatched)
-	}
-	requireLost()
-
-	// A module that came from another container at site A shows only where that
-	// container was.
-	module := seedEvidenceModule(t, f.conn, f.orgID, f.addContainer(t, "other-controller"))
-	f.record(t, f.board(t, "02:c1:00:00:00:08"), module, 1, f.siteA, at(20), at(5), at(4))
-	_, err = f.conn.ExecContext(t.Context(), `UPDATE container_module SET position=2,tank_id=(SELECT tank_id FROM container_module WHERE id=$2) WHERE id=$1`, module, f.module)
+	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(0, f.siteA))
 	require.NoError(t, err)
-	requireLost()
+	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{atLastPoll}, UnknownSite: 1}, list, "organization access that ends at site B")
+	list, err = f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(0, f.siteA, f.siteB))
+	require.NoError(t, err)
+	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{{Summary: f.reader.result.Evidence.Snapshots[0]}, atLastPoll}}, list)
 }
 
-// A board that came from another container has no first installation here, so
-// this controller's earlier snapshots belong to no known site.
+// The container left site A and came back. Its earlier time at that site does not
+// show where it was in between.
+func TestRecoveryEvidenceAfterAReturnToAnEarlierSite(t *testing.T) {
+	f := setupRecoveryEvidenceTest(t)
+	at := func(days int) time.Time { return f.now.Add(-time.Duration(days) * day) }
+	board := f.board(t, evidenceTestMAC)
+	first := f.record(t, board, f.module, 1, f.siteA, at(20), at(10), at(8))
+	f.record(t, board, f.module, 1, f.siteB, at(8), at(4), at(2))
+	last := f.install(t, board, f.module, f.siteA, at(2), time.Time{})
+	f.captured(evidenceTestMAC, f.now, at(3), at(6), at(9), at(15))
+	snapshots := f.reader.result.Evidence.Snapshots
+
+	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA))
+	require.NoError(t, err)
+	require.Equal(t, BoardRecoveryEvidenceList{
+		Snapshots:   []BoardRecoveryEvidence{{InstallationID: last, Summary: snapshots[0]}, {InstallationID: first, Summary: snapshots[4]}},
+		UnknownSite: 2, // Days 3 and 9. Day 6 was at site B.
+	}, list)
+}
+
+// The history of a board or a module in another container does not show where
+// this container was.
 func TestRecoveryEvidenceDoesNotUseAnotherContainersInstallation(t *testing.T) {
 	f := setupRecoveryEvidenceTest(t)
 	const other = "other-controller"
 	device := f.addContainer(t, other)
 	board := f.board(t, evidenceTestMAC)
-	there := f.install(t, board, seedEvidenceModule(t, f.conn, f.orgID, device), f.siteA, f.now.Add(-20*day), f.now.Add(-10*day))
+	module := seedEvidenceModule(t, f.conn, f.orgID, device)
+	there := f.install(t, board, module, f.siteA, f.now.Add(-20*day), f.now.Add(-10*day))
 	here := f.install(t, board, f.module, f.siteB, f.now.Add(-10*day), time.Time{})
 	f.captured(evidenceTestMAC, f.now, f.now.Add(-15*day), f.now.Add(-25*day))
 
-	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA, f.siteB))
-	require.NoError(t, err)
-	require.Len(t, list.Snapshots, 1)
-	require.Equal(t, here, list.Snapshots[0].InstallationID)
-	require.Equal(t, 2, list.Unmatched)
-
-	list, err = f.svc.ListBoardRecoveryEvidence(f.ctx(t), other, board, canReadAt(f.siteA, f.siteB))
-	require.NoError(t, err)
-	require.Len(t, list.Snapshots, 2)
-	require.Equal(t, there, list.Snapshots[1].InstallationID, "the first installation also covers earlier snapshots")
-	require.Equal(t, 1, list.Unmatched)
-
-	calls := f.reader.calls
-	_, err = f.svc.ListBoardRecoveryEvidence(f.ctx(t), other, board, canReadAt(f.siteB))
+	requireOne := func(container string, snapshot int, installation int64) {
+		t.Helper()
+		list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), container, board, canReadAt(f.siteA, f.siteB))
+		require.NoError(t, err)
+		require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{{InstallationID: installation, Summary: f.reader.result.Evidence.Snapshots[snapshot]}}, UnknownSite: 2}, list)
+	}
+	requireOne(f.identifier, 0, here)
+	requireOne(other, 1, there)
+	_, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), other, board, canReadAt(f.siteB))
 	require.True(t, fleeterror.IsForbiddenError(err), "got %v", err)
-	require.Equal(t, calls, f.reader.calls)
+
+	_, err = f.conn.ExecContext(t.Context(), `UPDATE container_module SET position=2,tank_id=(SELECT tank_id FROM container_module WHERE id=$2) WHERE id=$1`, module, f.module)
+	require.NoError(t, err)
+	requireOne(f.identifier, 0, here)
 }
 
 func TestRecoveryEvidenceIsRefusedBeforeTheControllerIsRead(t *testing.T) {
@@ -311,6 +319,7 @@ func TestRecoveryEvidenceIsRefusedBeforeTheControllerIsRead(t *testing.T) {
 		message   string
 	}{
 		"no access at any recorded site": {f.ctx(t), f.identifier, board, "a", canReadAt(), connect.CodePermissionDenied, "controller log access"},
+		"only without a site":            {f.ctx(t), f.identifier, board, "a", canReadAt(0), connect.CodePermissionDenied, "at the site where"},
 		"no authorization":               {f.ctx(t), f.identifier, board, "a", nil, connect.CodePermissionDenied, "authorization required"},
 		"another organization":           {foreign, f.identifier, board, "a", allow, connect.CodeNotFound, "container not found"},
 		"unknown container":              {f.ctx(t), "missing", board, "a", allow, connect.CodeNotFound, "container not found"},
@@ -353,11 +362,6 @@ func TestGetRecoveryEvidenceChecksTheRecordedSite(t *testing.T) {
 	require.NotContains(t, err.Error(), "denied at site", "a denial does not name a recorded site")
 	require.Nil(t, got)
 
-	f.snapshot(f.now.Add(-9*day), document)
-	_, got, err = f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", canReadAt(f.siteA, f.siteB))
-	require.True(t, fleeterror.IsFailedPreconditionError(err), "got %v", err)
-	require.ErrorContains(t, err, "at which site")
-	require.Nil(t, got)
 }
 
 // A write to the container, such as a firmware upload, can hold its binding for
@@ -455,7 +459,7 @@ func TestRecoveryEvidenceContentNeverReachesTheLog(t *testing.T) {
 	require.NoError(t, read(f.siteB))
 	require.True(t, fleeterror.IsForbiddenError(read(f.siteA)))
 	f.snapshot(f.now.Add(-9*day), `{"logs":["`+secret+`"]}`)
-	require.True(t, fleeterror.IsFailedPreconditionError(read(f.siteA, f.siteB)))
+	require.True(t, fleeterror.IsForbiddenError(read(f.siteA, f.siteB)))
 	for name, change := range map[string]func(*sdk.RecoveryEvidenceSummary){
 		"another board":       func(s *sdk.RecoveryEvidenceSummary) { s.MACAddress = "02:c1:00:00:00:02" },
 		"another evidence ID": func(s *sdk.RecoveryEvidenceSummary) { s.EvidenceID = "snapshot-2" },

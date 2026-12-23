@@ -15,8 +15,8 @@ import (
 )
 
 // ControllerRecordsAuthorization checks the caller's access at one site: the
-// container's current site for logs and audit events, or the site recorded for
-// a board's installation for recovery evidence.
+// container's current site for logs and audit events, or each site where the
+// container was for recovery evidence. No site needs access in the organization.
 type ControllerRecordsAuthorization func(ctx context.Context, siteID *int64) error
 
 const controllerRecordsUpgradeMessage = "Upgrade this container's Fleet Node to read controller logs and audit events."
@@ -29,7 +29,7 @@ func (s *Service) ReadControllerRecords(ctx context.Context, identifier string, 
 		return sdk.ControllerRecordsResult{}, fleeterror.NewInvalidArgumentError(err.Error())
 	}
 	if req.Evidence != nil {
-		// These need a check at each recorded site, not at the current one.
+		// These need a check at each site where the container was.
 		return sdk.ControllerRecordsResult{}, fleeterror.NewInvalidArgumentError("recovery snapshots are not controller logs or audit events")
 	}
 	if authorize == nil {
