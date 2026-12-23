@@ -396,34 +396,32 @@ const ScopedMinerListBody = ({
 
   const { openModule } = useOpenEmbeddedView();
   const location = useLocation();
-  const [expansion, setExpansion] = useState<{ scope: string; ids: Set<string> }>({
-    scope: location.key,
-    ids: new Set(),
+  // Polls can add or remove matches. An explicit toggle takes precedence until navigation.
+  const expansionScope = JSON.stringify([location.key, selectionScopeKey]);
+  const [expansion, setExpansion] = useState({
+    scope: expansionScope,
+    overrides: new Map<string, boolean>(),
   });
-  if (expansion.scope !== location.key) {
-    setExpansion({ scope: location.key, ids: new Set() });
+  if (expansion.scope !== expansionScope) {
+    setExpansion({ scope: expansionScope, overrides: new Map() });
   }
-  const expanded = useMemo(
-    () => (expansion.scope === location.key ? expansion.ids : new Set<string>()),
-    [expansion, location.key],
-  );
+  const expanded = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of inventoryItems ?? []) {
+      if (item.ref?.kind !== EntityKind.MODULE) continue;
+      const id = String(item.ref.id);
+      const matches = Boolean(searchQuery.trim()) && item.matchingHashboardInstallationIds.length > 0;
+      if (expansion.overrides.get(id) ?? matches) ids.add(id);
+    }
+    return ids;
+  }, [expansion, inventoryItems, searchQuery]);
   const toggleModule = useCallback(
     (id: string) => {
-      setExpansion((previous) => {
-        const ids = new Set(previous.scope === location.key ? previous.ids : []);
-        if (ids.has(id)) ids.delete(id);
-        else ids.add(id);
-        return { scope: location.key, ids };
-      });
+      setExpansion({ scope: expansionScope, overrides: new Map(expansion.overrides).set(id, !expanded.has(id)) });
     },
-    [location.key],
+    [expansionScope, expansion, expanded],
   );
-  const hashboards = useModuleHashboards(
-    (inventoryItems ?? []).flatMap((item) =>
-      item.ref?.kind === EntityKind.MODULE && expanded.has(String(item.ref.id)) ? [item.ref.id] : [],
-    ),
-    location.key,
-  );
+  const hashboards = useModuleHashboards([...expanded].map(BigInt), expansionScope);
   const listItems = useMemo<MiningListItem[]>(() => {
     const minersById = new Map(deviceItems.map((row) => [row.deviceIdentifier, row]));
     if (!inventoryItems)
@@ -646,9 +644,16 @@ const ScopedMinerListBody = ({
                   </button>
                 </div>
               );
+            // A replacement can occupy the same slot between the list and board requests.
+            const highlighted =
+              Boolean(searchQuery.trim()) &&
+              slot.occupancy === "occupied" &&
+              slot.board !== undefined &&
+              item.row.matchingHashboardInstallationIds.includes(slot.board.installationId);
             return {
               key: `module-${item.row.ref?.id}-hashboard-${position}`,
-              label: `Hashboard ${position} in ${item.row.name}`,
+              label: `Hashboard ${position} in ${item.row.name}${highlighted ? ", search match" : ""}`,
+              highlighted,
               cells,
             };
           });

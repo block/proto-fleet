@@ -217,6 +217,7 @@ WITH options AS (
  ) dm ON TRUE
 ), filtered AS (
  SELECT r.kind, r.id, r.org_id, r.telemetry_allowed, r.worker_name_summary,
+   boards.installation_ids AS matching_hashboard_installation_ids,
    COALESCE(CASE sqlc.arg('sort_field')::int WHEN 1 THEN r.name
      WHEN 8 THEN r.model WHEN 9 THEN r.firmware_version WHEN 10 THEN encode(inet_send(r.ip_address_inet),'hex')
      WHEN 11 THEN r.mac_address WHEN 12 THEN r.worker_name WHEN 14 THEN lower(r.pool_configuration_name) ELSE '' END, '')::text AS sort_text,
@@ -231,6 +232,25 @@ WITH options AS (
      WHEN 14 THEN CASE WHEN r.pool_configuration_name IS NOT NULL THEN 0 END
      ELSE 0::double precision END AS sort_number
  FROM facts r CROSS JOIN options f
+ -- Match the fresh, occupied slots that GetModuleHashboards can display.
+ -- Keep one row per module even when multiple slots or both search terms match.
+ LEFT JOIN LATERAL (
+   SELECT array_agg(DISTINCT i.id) AS installation_ids, array_agg(q.term) AS terms
+   FROM hashboard_installation i
+   JOIN hashboard_slot s ON s.module_id=i.module_id AND s.position=i.position AND s.hashboard_id=i.hashboard_id
+   JOIN hashboard h ON h.id=i.hashboard_id AND h.org_id=r.org_id
+   CROSS JOIN unnest(ARRAY[sqlc.arg('search_query')::text, f.search]) AS q(term)
+   WHERE r.kind=6 AND (sqlc.arg('search_query')::text<>'' OR f.search<>'')
+     AND i.module_id=r.id AND i.device_id=r.facility_id AND i.removed_at IS NULL
+     AND i.site_id IS NOT DISTINCT FROM r.site_id
+     AND s.occupancy='occupied' AND s.unavailable_reason='' AND s.observed_at > now()-INTERVAL '2 minutes'
+     AND q.term<>'' AND (
+       strpos(lower(i.metadata->>'serial'),lower(q.term))>0
+       OR strpos(lower(i.metadata->>'macAddress'),lower(q.term))>0
+       OR (translate(q.term,':-.','') ~ '^[[:xdigit:]]{12}$'
+           AND translate(lower(i.metadata->>'macAddress'),':-.','')=translate(lower(q.term),':-.',''))
+     )
+ ) boards ON TRUE
  WHERE NOT EXISTS (
      SELECT 1 FROM jsonb_to_recordset(sqlc.arg('authority')::jsonb) AS a(org_wide boolean, sites bigint[], telemetry_only boolean)
      WHERE NOT (CASE WHEN a.org_wide THEN r.site_id IS NULL OR NOT (r.site_id = ANY(a.sites))
@@ -238,7 +258,8 @@ WITH options AS (
    )
    AND ((cardinality(sqlc.arg('site_ids')::bigint[]) = 0 AND NOT sqlc.arg('include_unassigned')::boolean)
         OR r.site_id = ANY(sqlc.arg('site_ids')::bigint[]) OR (sqlc.arg('include_unassigned')::boolean AND r.site_id IS NULL))
-   AND (sqlc.arg('search_query')::text = '' OR strpos(lower(r.search_text), lower(sqlc.arg('search_query'))) > 0)
+   AND (sqlc.arg('search_query')::text = '' OR strpos(lower(r.search_text), lower(sqlc.arg('search_query'))) > 0
+        OR sqlc.arg('search_query')=ANY(boards.terms))
    AND ((NOT f.no_facility AND NOT EXISTS (
      SELECT 1 FROM jsonb_to_recordset(sqlc.arg('ancestors')::jsonb) AS p(kind int, id bigint) WHERE p.kind IN (1,2)
    )) OR (f.no_facility AND r.kind=5 AND r.facility_id IS NULL AND (r.group_id IS NOT NULL OR f.no_group)) OR EXISTS (
@@ -258,7 +279,7 @@ WITH options AS (
    AND (COALESCE(cardinality(f.models),0)=0 OR r.model=ANY(f.models))
    AND (COALESCE(cardinality(f.firmware),0)=0 OR r.firmware_version=ANY(f.firmware))
    AND (COALESCE(cardinality(f.pairing),0)=0 OR r.pairing_status=ANY(f.pairing))
-   AND (COALESCE(f.search,'')='' OR strpos(lower(r.search_text),lower(f.search))>0)
+   AND (f.search='' OR strpos(lower(r.search_text),lower(f.search))>0 OR f.search=ANY(boards.terms))
    AND ((COALESCE(cardinality(f.sites),0)=0 AND NOT f.unassigned) OR r.site_id=ANY(f.sites) OR (f.unassigned AND r.site_id IS NULL))
    AND (COALESCE(cardinality(f.groups),0)=0 OR EXISTS (
      SELECT 1 FROM device_set_membership ms WHERE ms.org_id=r.org_id AND ms.device_id=r.id
@@ -335,6 +356,7 @@ SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
  'position',a.position,'reported_id',a.reported_id,'state',a.state,
  'facility_kind',a.facility_kind,'facility_id',a.facility_id,'group_kind',a.group_kind,'group_id',a.group_id,
  'telemetry_allowed',p.telemetry_allowed,'worker_name_summary',p.worker_name_summary,
+ 'matching_hashboard_installation_ids',p.matching_hashboard_installation_ids,
  'sort_number',p.sort_number,'sort_text',p.sort_text,'asset_count',1,
  'observed_at',CASE WHEN p.telemetry_allowed THEN a.observed_at END,
  'hashrate_ths',CASE WHEN p.telemetry_allowed THEN a.hashrate_hs / 1e12 END,

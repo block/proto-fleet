@@ -120,6 +120,18 @@ is known.
 
 ## Miners list
 
+Enter a hashboard serial number or MAC address in the miner search field.
+Fleet searches the authorized inventory before pagination and applies the active filters.
+Search accepts partial identifiers and ignores case. For a full MAC address,
+you can omit the separators or use colons, hyphens, or periods.
+
+Only occupied slots with observations less than two minutes old can match.
+Each matching module appears once. Fleet expands the module and highlights
+each matching installation. A replacement in the same slot does not inherit
+the highlight. Search does not select any assets for bulk actions.
+You can collapse a result during a search. Clear the search to remove
+the highlights and automatic expansion.
+
 CT1 module rows expand with a keyboard-accessible button into three read-only
 slot rows. Only expanded modules on the current page are polled. Collapse or
 navigation cancels requests. Collapse evicts that module's data while retaining
