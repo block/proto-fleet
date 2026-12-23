@@ -44,7 +44,7 @@ async function readGroupCapability(client: MdkV2Client, params: AdapterRequestOp
 }
 
 function readBoardInventory(map: V2GetContainerMapResponse) {
-  const boards = new Map<string, { mac: string; locations: Set<string>; isolated: boolean }>();
+  const boards = new Map<string, { mac: string; serialNumber?: string; locations: Set<string>; isolated: boolean }>();
   let assignmentInventoryError: string | undefined;
   for (const tank of map.containerMap?.tanks ?? []) {
     for (const module of tank.modules ?? []) {
@@ -59,6 +59,8 @@ function readBoardInventory(map: V2GetContainerMapResponse) {
         const previous = boards.get(key);
         if (previous) assignmentInventoryError = POOL_BOARD_IDENTITY_ERROR;
         const board = previous ?? { mac, locations: new Set<string>(), isolated: false };
+        // A duplicate MAC cannot identify which physical board supplied the serial.
+        board.serialNumber = previous ? undefined : slot.hashboard?.serial?.trim() || undefined;
         board.isolated ||= slot.hashboard?.isolated === true;
         const { position } = slotPosition(slot);
         if ((tank.id ?? 0) > 0 && (module.id ?? 0) > 0 && (position ?? 0) > 0) {
@@ -74,6 +76,7 @@ function readBoardInventory(map: V2GetContainerMapResponse) {
       key,
       {
         mac: board.mac,
+        serialNumber: board.serialNumber,
         location: board.locations.size === 1 ? [...board.locations][0] : undefined,
         ...(board.isolated ? { isolated: true } : {}),
       },

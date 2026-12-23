@@ -42,8 +42,8 @@ export default function ContainerUnlocatedHashboards({
       return {
         id: board.id,
         readingsUnavailable: readingStatus(reading?.healthObservedAt, controllerNow) !== "current",
-        identity: board.identity.value,
-        serial: details?.serialNumber,
+        mac: board.identity.kind === "mac" ? board.identity.value : undefined,
+        serial: board.identity.kind === "serial" ? board.identity.value : details?.serialNumber?.trim(),
         firmware: details?.firmware?.version,
         status: moduleStatusLabels[boardStatus(reading)],
         power: formatPowerKwOrDash(reading?.power?.latest?.value == null ? null : reading.power.latest.value / 1000),

@@ -143,7 +143,6 @@ export interface WorkerNameSource {
 }
 export interface WorkerNameBoard extends PoolBoardAssignment {
   physicalLocation?: string;
-  serialNumber?: string;
   model?: string;
   tank?: string;
   position?: string;
