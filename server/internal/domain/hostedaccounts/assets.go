@@ -196,6 +196,8 @@ func (e miningEstate) asset(row sqlc.ListHostedAccountMiningAssetsRow) *pb.Accou
 	a.Name = row.Name
 	a.ContainerId = row.ContainerID
 	a.ContainerName = row.ContainerName
+	a.TankPosition = row.TankPosition
+	a.Position = row.Position
 	a.SiteId = row.SiteID
 	a.SiteName = row.SiteName
 	a.State = row.State

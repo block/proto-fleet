@@ -135,6 +135,20 @@ func TestAccountAssetTableMetricsSortingAndRedaction(t *testing.T) {
 		require.Equal(t, test.kind, response.Assets[0].Kind)
 		require.Equal(t, test.id, response.Assets[0].Id)
 	}
+	_, err = f.db.ExecContext(t.Context(), `UPDATE container_module SET custom_name='North T2 M3' WHERE id=$1`, module)
+	require.NoError(t, err)
+	for _, request := range []*pb.ListAccountAssetsRequest{
+		{AccountId: account.AccountID, Search: "North T2 M3"},
+		{AccountId: account.AccountID, SelectedAssets: []*pb.MiningAssetReference{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_MODULE, Id: module}}},
+	} {
+		response, err := f.svc.ListAssets(t.Context(), f.user, f.org, request)
+		require.NoError(t, err)
+		require.Len(t, response.Assets, 1)
+		asset := response.Assets[0]
+		require.Equal(t, "North T2 M3", asset.Name)
+		require.EqualValues(t, 1, asset.TankPosition)
+		require.EqualValues(t, 1, asset.Position)
+	}
 	require.NoError(t, f.svc.ConfigureSites(t.Context(), f.user, f.org, account.AccountID, true, nil))
 	for _, test := range filteredRequests {
 		response, err := f.svc.ListAssets(t.Context(), f.user, f.org, test.request)
@@ -150,6 +164,8 @@ func TestAccountAssetTableMetricsSortingAndRedaction(t *testing.T) {
 		require.Empty(t, row.Name)
 		require.Zero(t, row.ContainerId)
 		require.Empty(t, row.ContainerName)
+		require.Zero(t, row.TankPosition)
+		require.Zero(t, row.Position)
 		require.Empty(t, row.Model)
 		require.Nil(t, row.TemperatureC)
 		require.Nil(t, row.EfficiencyJTh)

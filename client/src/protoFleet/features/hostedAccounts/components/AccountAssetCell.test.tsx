@@ -13,6 +13,19 @@ vi.mock("@/protoFleet/features/hostedAccounts/AccountScope", () => ({
 }));
 beforeEach(() => usePoolAssignmentProgress.setState({ jobs: [], detailsSelection: undefined }));
 
+it("shows the current position when a module name ends in a previous position", () => {
+  const asset = create(AccountAssetSchema, {
+    kind: MiningAssetKind.MODULE,
+    name: "North T1 M2",
+    available: true,
+    tankPosition: 2,
+    position: 1,
+  });
+  render(<AccountAssetCell asset={asset} column="name" />);
+  expect(screen.getByText("North T1 M2")).toBeVisible();
+  expect(screen.getByText("T2 M1")).toBeVisible();
+});
+
 it.each([MiningAssetKind.MINER, MiningAssetKind.HASHBOARD])(
   "shows recovery independently of verified pools for account asset %s",
   async (kind) => {

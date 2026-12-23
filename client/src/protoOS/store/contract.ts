@@ -628,6 +628,8 @@ export interface PoolInfo {
   name?: string;
   url?: string;
   username?: string;
+  /** The Stratum V2 authority key. A rig needs it again in each write of the pool. */
+  v2AuthorityPubkey?: string;
   priority: number;
   status?: string;
   acceptedShares?: number;
