@@ -7,7 +7,9 @@
 -- The precedence is the miner precedence: offline and sleeping states win,
 -- then an issue, then the reported state. An issue is current under the same
 -- rule that the inventory API applies before it returns the issue: observed
--- in the last two minutes, at the module's current site.
+-- in the last two minutes, at the module's current site. CT1 reports an
+-- offline or sleeping state with the collection time, so the last-seen check
+-- covers the freshness of those states.
 CREATE OR REPLACE VIEW fleet_mining_asset AS
 SELECT 5::int AS kind, d.id, d.org_id, d.site_id,
        COALESCE(NULLIF(d.custom_name, ''), concat_ws(' ', dd.manufacturer, dd.model))::text AS name,
@@ -48,21 +50,18 @@ SELECT 6::int, m.id, d.org_id, d.site_id,
        d.device_identifier::text, m.position, m.reported_id,
        2::int, d.id, 4::int, t.id,
        CASE WHEN NOT (m.last_seen_at > now() - INTERVAL '2 minutes' AND m.observation_site_id IS NOT DISTINCT FROM d.site_id) THEN 'unknown'
-            WHEN reported.fresh AND m.state IN ('offline','inactive','maintenance') THEN m.state
+            WHEN m.state IN ('offline','inactive','maintenance') THEN m.state
             WHEN EXISTS (
-              SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.issues->'items')='array' THEN m.issues->'items' ELSE '[]'::jsonb END) issue
+              SELECT 1 FROM jsonb_array_elements(NULLIF(m.issues->'items','null'::jsonb)) issue
               WHERE issue->>'severity' IN ('fault','warning')
                 AND (issue->>'observed_at')::timestamptz > now() - INTERVAL '2 minutes'
                 AND (issue->>'observed_at')::timestamptz <= now() + INTERVAL '5 seconds') THEN 'error'
-            WHEN reported.fresh THEN m.state
+            WHEN m.state_observed_at > now() - INTERVAL '2 minutes' AND m.state_observed_at <= now() + INTERVAL '5 seconds' THEN m.state
             ELSE 'unknown' END::text,
        mm.time, mm.hashrate_hs, mm.power_w, mm.temperature_c, (mm.efficiency_jh * 1e12)::double precision
 FROM container_module m JOIN container_tank t ON t.id = m.tank_id
 JOIN device d ON d.id = t.device_id
 JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
-CROSS JOIN LATERAL (
-  SELECT COALESCE(m.state_observed_at > now() - INTERVAL '2 minutes' AND m.state_observed_at <= now() + INTERVAL '5 seconds', FALSE) AS fresh
-) reported
 LEFT JOIN container_equipment_current_metrics mm ON mm.kind=6 AND mm.id = m.id
   AND mm.time > now() - INTERVAL '2 minutes' AND mm.time <= now() + INTERVAL '5 seconds'
   AND m.last_seen_at > now() - INTERVAL '2 minutes' AND m.state <> 'offline'
