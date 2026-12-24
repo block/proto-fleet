@@ -13,6 +13,12 @@ WHERE container_inventory.observed_at < EXCLUDED.observed_at
 RETURNING device_id;
 
 
+-- An accepted poll shows the site again after the changes since the last one.
+-- name: ConfirmContainerSite :exec
+UPDATE container_site_change SET site_known_from = sqlc.arg('observed_at')::timestamptz
+WHERE device_id = sqlc.arg('device_id') AND site_known_from IS NULL;
+
+
 -- name: ReconcileContainerTanks :exec
 INSERT INTO container_tank (device_id, position, first_seen_at, last_seen_at)
 SELECT sqlc.arg('device_id'), x.position, sqlc.arg('observed_at'), sqlc.arg('observed_at')

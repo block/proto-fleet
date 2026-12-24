@@ -152,6 +152,42 @@ func (q *Queries) ListContainerHashboardInstallations(ctx context.Context, arg L
 	return items, nil
 }
 
+const listContainerSiteChanges = `-- name: ListContainerSiteChanges :many
+
+SELECT site_known_until, site_known_from FROM container_site_change
+WHERE device_id=$1
+`
+
+type ListContainerSiteChangesRow struct {
+	SiteKnownUntil time.Time
+	SiteKnownFrom  sql.NullTime
+}
+
+// When Fleet did not know the site of one container, because it changed. The
+// periods above do not show a change that the container undid before a poll.
+func (q *Queries) ListContainerSiteChanges(ctx context.Context, deviceID int64) ([]ListContainerSiteChangesRow, error) {
+	rows, err := q.query(ctx, q.listContainerSiteChangesStmt, listContainerSiteChanges, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContainerSiteChangesRow
+	for rows.Next() {
+		var i ListContainerSiteChangesRow
+		if err := rows.Scan(&i.SiteKnownUntil, &i.SiteKnownFrom); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listContainerSitePeriods = `-- name: ListContainerSitePeriods :many
 
 SELECT seen.site_id, seen.installed_at AS seen_from, max(seen.last_seen_at)::timestamptz AS seen_until,

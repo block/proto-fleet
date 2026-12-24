@@ -18,6 +18,10 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	"github.com/block/proto-fleet/server/internal/domain/session"
+	"github.com/block/proto-fleet/server/internal/domain/sites"
+	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
+	modelsV2 "github.com/block/proto-fleet/server/internal/domain/telemetry/models/v2"
+	"github.com/block/proto-fleet/server/internal/infrastructure/timescaledb"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
 )
@@ -84,6 +88,10 @@ func (f *recoveryEvidenceTest) install(t *testing.T, board, module, site int64, 
 	if removed.IsZero() {
 		f.move(t, site)
 		seen = f.now
+		// The poll that read the board also found the container at this site.
+		_, err := f.conn.ExecContext(t.Context(), `UPDATE container_inventory SET observed_at=$2 WHERE device_id=$1`, f.deviceID, seen)
+		require.NoError(t, err)
+		require.NoError(t, f.q.ConfirmContainerSite(t.Context(), sqlc.ConfirmContainerSiteParams{DeviceID: f.deviceID, ObservedAt: seen}))
 	}
 	return f.record(t, board, module, 1, site, installed, seen, removed)
 }
@@ -285,6 +293,84 @@ func TestRecoveryEvidenceAfterAReturnToAnEarlierSite(t *testing.T) {
 		Snapshots:   []BoardRecoveryEvidence{{InstallationID: last, Summary: snapshots[0]}, {InstallationID: first, Summary: snapshots[4]}},
 		UnknownSite: 2, // Days 3 and 9. Day 6 was at site B.
 	}, list)
+}
+
+// The container leaves site A and returns, and no poll finds it in between. Its
+// installation stays open, so only the recorded site changes show the stay. The
+// sites service and the inventory store are the ones that Fleet uses in production.
+func TestRecoveryEvidenceFromAStayThatNoPollFound(t *testing.T) {
+	base, reader := setupControllerRecordsTest(t)
+	f := &recoveryEvidenceTest{containerMiningSiteTest: base, reader: reader}
+	store, err := timescaledb.NewTelemetryStore(f.conn, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	service := sites.NewService(sqlstores.NewSQLSiteStore(f.conn), sqlstores.NewSQLBuildingStore(f.conn), sqlstores.NewSQLCollectionStore(f.conn), nil, nil, sqlstores.NewSQLTransactor(f.conn), nil)
+	assign := func(site *int64) {
+		t.Helper()
+		_, err := service.AssignContainersToSite(t.Context(), f.orgID, site, []string{f.identifier}, func(context.Context, *int64) error { return nil })
+		require.NoError(t, err)
+	}
+	var known, unknown []time.Time
+	poll := func() {
+		t.Helper()
+		time.Sleep(time.Millisecond) // Not in the same microsecond as the last snapshot.
+		at := time.Now().UTC().Truncate(time.Microsecond)
+		board := sdk.ContainerHashboard{Position: 1, Occupancy: "occupied", MACAddress: evidenceTestMAC, ObservedAt: at}
+		require.NoError(t, store.StoreDeviceMetrics(t.Context(), modelsV2.DeviceMetrics{DeviceIdentifier: f.identifier, Timestamp: at, Health: modelsV2.HealthHealthyActive, Container: &sdk.ContainerSnapshot{
+			ObservedAt: at, TopologyComplete: true, Tanks: []sdk.ContainerTank{{Position: 1, Modules: []sdk.ContainerModule{{Position: 1, ReportedID: "module", Hashboards: []sdk.ContainerHashboard{board}}}}},
+		}}))
+		known = append(known, at)
+	}
+	// Fleet does not know the site while the container is away, or after its
+	// return until the next poll.
+	stay := func(site *int64, during func()) {
+		t.Helper()
+		assign(site)
+		unknown = append(unknown, time.Now().UTC())
+		during()
+		assign(&f.siteA)
+		unknown = append(unknown, time.Now().UTC())
+	}
+
+	assign(&f.siteA)
+	poll()
+	stay(&f.siteB, func() {})
+	poll()
+	stay(nil, func() {})
+	poll()
+	stay(&f.siteB, func() {
+		_, err := service.DeleteSite(t.Context(), f.orgID, f.siteB)
+		require.NoError(t, err)
+		unknown = append(unknown, time.Now().UTC())
+	})
+	poll()
+	stay(nil, func() {}) // No poll has found the container since.
+
+	var board, installation int64
+	require.NoError(t, f.conn.QueryRowContext(t.Context(), `SELECT hashboard_id,id FROM hashboard_installation WHERE device_id=$1 AND removed_at IS NULL`, f.deviceID).Scan(&board, &installation))
+	f.captured(evidenceTestMAC, slices.Concat(known, unknown)...)
+	var atSiteA, all []BoardRecoveryEvidence
+	for i, summary := range f.reader.result.Evidence.Snapshots {
+		if i < len(known) {
+			atSiteA = append(atSiteA, BoardRecoveryEvidence{InstallationID: installation, Summary: summary})
+			all = append(all, atSiteA[i])
+		} else {
+			all = append(all, BoardRecoveryEvidence{Summary: summary})
+		}
+	}
+	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA))
+	require.NoError(t, err)
+	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: atSiteA, UnknownSite: len(unknown)}, list)
+	list, err = f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadEverywhere())
+	require.NoError(t, err)
+	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: all}, list)
+
+	f.snapshot(unknown[0], "{}")
+	_, _, err = f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", canReadAt(f.siteA))
+	require.True(t, fleeterror.IsForbiddenError(err), "got %v", err)
+	require.ErrorContains(t, err, "at every site")
+	_, document, err := f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", canReadEverywhere())
+	require.NoError(t, err)
+	require.Equal(t, "{}", string(document))
 }
 
 // Fleet can keep an installation open after its module retires, and the clocks of

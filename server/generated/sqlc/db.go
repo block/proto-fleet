@@ -381,6 +381,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.configureHostedAccountStmt, err = db.PrepareContext(ctx, configureHostedAccount); err != nil {
 		return nil, fmt.Errorf("error preparing query ConfigureHostedAccount: %w", err)
 	}
+	if q.confirmContainerSiteStmt, err = db.PrepareContext(ctx, confirmContainerSite); err != nil {
+		return nil, fmt.Errorf("error preparing query ConfirmContainerSite: %w", err)
+	}
 	if q.confirmEnrollmentStmt, err = db.PrepareContext(ctx, confirmEnrollment); err != nil {
 		return nil, fmt.Errorf("error preparing query ConfirmEnrollment: %w", err)
 	}
@@ -2210,6 +2213,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listContainerPlacementsStmt, err = db.PrepareContext(ctx, listContainerPlacements); err != nil {
 		return nil, fmt.Errorf("error preparing query ListContainerPlacements: %w", err)
+	}
+	if q.listContainerSiteChangesStmt, err = db.PrepareContext(ctx, listContainerSiteChanges); err != nil {
+		return nil, fmt.Errorf("error preparing query ListContainerSiteChanges: %w", err)
 	}
 	if q.listContainerSitePeriodsStmt, err = db.PrepareContext(ctx, listContainerSitePeriods); err != nil {
 		return nil, fmt.Errorf("error preparing query ListContainerSitePeriods: %w", err)
@@ -4807,6 +4813,11 @@ func (q *Queries) Close() error {
 	if q.configureHostedAccountStmt != nil {
 		if cerr := q.configureHostedAccountStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing configureHostedAccountStmt: %w", cerr)
+		}
+	}
+	if q.confirmContainerSiteStmt != nil {
+		if cerr := q.confirmContainerSiteStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing confirmContainerSiteStmt: %w", cerr)
 		}
 	}
 	if q.confirmEnrollmentStmt != nil {
@@ -7857,6 +7868,11 @@ func (q *Queries) Close() error {
 	if q.listContainerPlacementsStmt != nil {
 		if cerr := q.listContainerPlacementsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listContainerPlacementsStmt: %w", cerr)
+		}
+	}
+	if q.listContainerSiteChangesStmt != nil {
+		if cerr := q.listContainerSiteChangesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listContainerSiteChangesStmt: %w", cerr)
 		}
 	}
 	if q.listContainerSitePeriodsStmt != nil {
@@ -11347,6 +11363,7 @@ type Queries struct {
 	completeMiningGroupPoolHandoffStmt                          *sql.Stmt
 	completeRigConfigReconciliationStmt                         *sql.Stmt
 	configureHostedAccountStmt                                  *sql.Stmt
+	confirmContainerSiteStmt                                    *sql.Stmt
 	confirmEnrollmentStmt                                       *sql.Stmt
 	consumeFleetNodeAuthChallengeStmt                           *sql.Stmt
 	consumeHostedAccountInvitationStmt                          *sql.Stmt
@@ -11957,6 +11974,7 @@ type Queries struct {
 	listContainerMeterReportingHoursStmt                        *sql.Stmt
 	listContainerModuleHistoryStmt                              *sql.Stmt
 	listContainerPlacementsStmt                                 *sql.Stmt
+	listContainerSiteChangesStmt                                *sql.Stmt
 	listContainerSitePeriodsStmt                                *sql.Stmt
 	listContainerSiteStatsStmt                                  *sql.Stmt
 	listContainersStmt                                          *sql.Stmt
@@ -12748,6 +12766,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		completeMiningGroupPoolHandoffStmt:                          q.completeMiningGroupPoolHandoffStmt,
 		completeRigConfigReconciliationStmt:                         q.completeRigConfigReconciliationStmt,
 		configureHostedAccountStmt:                                  q.configureHostedAccountStmt,
+		confirmContainerSiteStmt:                                    q.confirmContainerSiteStmt,
 		confirmEnrollmentStmt:                                       q.confirmEnrollmentStmt,
 		consumeFleetNodeAuthChallengeStmt:                           q.consumeFleetNodeAuthChallengeStmt,
 		consumeHostedAccountInvitationStmt:                          q.consumeHostedAccountInvitationStmt,
@@ -13358,6 +13377,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listContainerMeterReportingHoursStmt:                        q.listContainerMeterReportingHoursStmt,
 		listContainerModuleHistoryStmt:                              q.listContainerModuleHistoryStmt,
 		listContainerPlacementsStmt:                                 q.listContainerPlacementsStmt,
+		listContainerSiteChangesStmt:                                q.listContainerSiteChangesStmt,
 		listContainerSitePeriodsStmt:                                q.listContainerSitePeriodsStmt,
 		listContainerSiteStatsStmt:                                  q.listContainerSiteStatsStmt,
 		listContainersStmt:                                          q.listContainersStmt,

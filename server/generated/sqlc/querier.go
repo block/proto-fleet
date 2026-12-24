@@ -387,6 +387,8 @@ type Querier interface {
 	CompleteMiningGroupPoolHandoff(ctx context.Context, arg CompleteMiningGroupPoolHandoffParams) error
 	CompleteRigConfigReconciliation(ctx context.Context, arg CompleteRigConfigReconciliationParams) error
 	ConfigureHostedAccount(ctx context.Context, arg ConfigureHostedAccountParams) error
+	// An accepted poll shows the site again after the changes since the last one.
+	ConfirmContainerSite(ctx context.Context, arg ConfirmContainerSiteParams) error
 	ConfirmEnrollment(ctx context.Context, arg ConfirmEnrollmentParams) (int64, error)
 	ConsumeFleetNodeAuthChallenge(ctx context.Context, arg ConsumeFleetNodeAuthChallengeParams) (FleetNodeAuthChallenge, error)
 	ConsumeHostedAccountInvitation(ctx context.Context, arg ConsumeHostedAccountInvitationParams) (int64, error)
@@ -1612,6 +1614,9 @@ type Querier interface {
 	ListContainerModuleHistory(ctx context.Context, arg ListContainerModuleHistoryParams) ([]ListContainerModuleHistoryRow, error)
 	// Membership lists need identity and topology counts, never telemetry.
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]ListContainerPlacementsRow, error)
+	// When Fleet did not know the site of one container, because it changed. The
+	// periods above do not show a change that the container undid before a poll.
+	ListContainerSiteChanges(ctx context.Context, deviceID int64) ([]ListContainerSiteChangesRow, error)
 	// When polls saw one container at each site, from the installations of all its
 	// boards, also of those in modules that later moved or retired. A poll at another
 	// site ends an installation, so the container was at site_id from seen_from until
