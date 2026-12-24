@@ -17,9 +17,15 @@ CREATE INDEX idx_container_site_change_device ON container_site_change(device_id
 -- Many statements change a device's site, so a trigger records all of them in
 -- their own transaction. Only a container that Fleet polled has an inventory row.
 CREATE FUNCTION record_container_site_change() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE last_poll TIMESTAMPTZ;
 BEGIN
-    INSERT INTO container_site_change(device_id, changed_at, site_known_until)
-    SELECT device_id, CURRENT_TIMESTAMP, observed_at FROM container_inventory WHERE device_id = NEW.id;
+    -- The transaction can wait for locks. Take the inventory lock first, then read
+    -- the clock, so that a poll collected during the wait is from before the change.
+    SELECT observed_at INTO last_poll FROM container_inventory WHERE device_id = NEW.id FOR NO KEY UPDATE;
+    IF FOUND THEN
+        INSERT INTO container_site_change(device_id, changed_at, site_known_until)
+        VALUES (NEW.id, clock_timestamp(), last_poll);
+    END IF;
     RETURN NEW;
 END;
 $$;

@@ -53,6 +53,7 @@ func (q *Queries) AdvanceContainerInventory(ctx context.Context, arg AdvanceCont
 const confirmContainerSite = `-- name: ConfirmContainerSite :exec
 UPDATE container_site_change SET site_known_from = $1::timestamptz
 WHERE device_id = $2 AND site_known_from IS NULL
+  AND changed_at < $1::timestamptz
 `
 
 type ConfirmContainerSiteParams struct {
@@ -60,7 +61,8 @@ type ConfirmContainerSiteParams struct {
 	DeviceID   int64
 }
 
-// An accepted poll shows the site again after the changes since the last one.
+// An accepted poll shows the site again after the changes since the last one. A
+// poll collected before a change, and stored after it, does not.
 func (q *Queries) ConfirmContainerSite(ctx context.Context, arg ConfirmContainerSiteParams) error {
 	_, err := q.exec(ctx, q.confirmContainerSiteStmt, confirmContainerSite, arg.ObservedAt, arg.DeviceID)
 	return err

@@ -3412,9 +3412,10 @@ export const ContainerService: GenService<{
    * Requires miner:download_logs at the site where the container was when the
    * controller captured the snapshot, not at its current site. The server knows
    * that site only while its polls saw the container there. It does not know it
-   * before the first poll, between the last poll at one site and the first poll
-   * at the next, or while the container has no site. Such a snapshot requires
-   * miner:download_logs in the organization, and no smaller role at any site.
+   * before the first poll, between the last poll before a site change and the
+   * first poll after it, or while the container has no site. Such a snapshot
+   * requires miner:download_logs in the organization, and no smaller role at any
+   * site.
    *
    * UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
    * another operation kept the container busy.

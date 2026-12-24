@@ -387,7 +387,8 @@ type Querier interface {
 	CompleteMiningGroupPoolHandoff(ctx context.Context, arg CompleteMiningGroupPoolHandoffParams) error
 	CompleteRigConfigReconciliation(ctx context.Context, arg CompleteRigConfigReconciliationParams) error
 	ConfigureHostedAccount(ctx context.Context, arg ConfigureHostedAccountParams) error
-	// An accepted poll shows the site again after the changes since the last one.
+	// An accepted poll shows the site again after the changes since the last one. A
+	// poll collected before a change, and stored after it, does not.
 	ConfirmContainerSite(ctx context.Context, arg ConfirmContainerSiteParams) error
 	ConfirmEnrollment(ctx context.Context, arg ConfirmEnrollmentParams) (int64, error)
 	ConsumeFleetNodeAuthChallenge(ctx context.Context, arg ConsumeFleetNodeAuthChallengeParams) (FleetNodeAuthChallenge, error)
