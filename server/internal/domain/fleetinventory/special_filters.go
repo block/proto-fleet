@@ -12,6 +12,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetmanagement"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
+	"github.com/block/proto-fleet/server/internal/infrastructure/networking"
 )
 
 type specialFilter struct {
@@ -33,11 +34,29 @@ type specialFilter struct {
 	Racks                []int64             `json:"racks"`
 	Sites                []int64             `json:"sites"`
 	Unassigned           bool                `json:"unassigned"`
-	Search               string              `json:"search"`
+	SearchTerms          []assetSearchTerm   `json:"search_terms,omitempty"`
 	CIDRs                []string            `json:"cidrs"`
 	IPRanges             []ipRange           `json:"ip_ranges"`
 	Ranges               []telemetryRange    `json:"ranges"`
 }
+
+type assetSearchTerm struct {
+	Term       string `json:"term"`
+	CompactMAC string `json:"compact_mac,omitempty"`
+}
+
+var macSeparators = strings.NewReplacer(":", "", "-", "", ".", "")
+
+func newAssetSearchTerm(term string) assetSearchTerm {
+	q := assetSearchTerm{Term: term}
+	// Accept both dotted formats and keep partial searches literal.
+	compact := macSeparators.Replace(term)
+	if len(compact) == 12 && networking.NormalizeMAC(compact) != "" {
+		q.CompactMAC = strings.ToLower(compact)
+	}
+	return q
+}
+
 type ipRange struct {
 	Start string `json:"start"`
 	End   string `json:"end"`
@@ -92,6 +111,10 @@ func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListI
 			return nil, invalid
 		}
 	}
+	// The Fleet UI sends one term. API callers can combine both fields with AND.
+	if req.View == pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS && req.SearchQuery != "" {
+		f.SearchTerms = append(f.SearchTerms, newAssetSearchTerm(req.SearchQuery))
+	}
 	if req.MinerFilter != nil {
 		// Validate with the existing parser so subnet normalization, placement
 		// validation, and numeric range behavior do not diverge between APIs.
@@ -113,7 +136,9 @@ func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListI
 		f.NoRack = m.IncludeNoRack
 		f.Sites = m.SiteIDs
 		f.Unassigned = m.IncludeUnassigned
-		f.Search = m.SearchQuery
+		if m.SearchQuery != "" && m.SearchQuery != req.SearchQuery {
+			f.SearchTerms = append(f.SearchTerms, newAssetSearchTerm(m.SearchQuery))
+		}
 		for _, z := range m.ZoneKeys {
 			f.Zones = append(f.Zones, &commonpb.ZoneKey{BuildingId: z.BuildingID, Zone: z.Zone})
 		}

@@ -34,8 +34,10 @@ WITH options AS (
    ARRAY(SELECT value::cidr FROM jsonb_array_elements_text(NULLIF($1::jsonb->'cidrs','null'::jsonb)))::cidr[] AS cidrs,
    NULLIF($1::jsonb->'zones','null'::jsonb) AS zones,
    NULLIF($1::jsonb->'ip_ranges','null'::jsonb) AS ip_ranges,
-   NULLIF($1::jsonb->'ranges','null'::jsonb) AS ranges,
-   COALESCE($1::jsonb->>'search','') AS search
+   NULLIF($1::jsonb->'ranges','null'::jsonb) AS ranges
+), search_terms AS (
+ SELECT lower(value->>'term') AS term, value->>'compact_mac' AS compact_mac
+ FROM jsonb_array_elements($1::jsonb->'search_terms')
 ), lookup_needs AS (
  SELECT $2::int IN (2,3,4,5) OR cardinality(f.states)>0
      OR COALESCE(jsonb_array_length($3::jsonb),0)>0
@@ -244,23 +246,23 @@ WITH options AS (
      WHEN 14 THEN CASE WHEN r.pool_configuration_name IS NOT NULL THEN 0 END
      ELSE 0::double precision END AS sort_number
  FROM facts r CROSS JOIN options f
- -- Match the fresh, occupied slots that GetModuleHashboards can display.
- -- Keep one row per module even when multiple slots or both search terms match.
+ -- Check the board's organization separately from the module. The installation
+ -- records the original controller, which can change when a module moves.
  LEFT JOIN LATERAL (
    SELECT array_agg(DISTINCT i.id) AS installation_ids, array_agg(q.term) AS terms
    FROM hashboard_installation i
    JOIN hashboard_slot s ON s.module_id=i.module_id AND s.position=i.position AND s.hashboard_id=i.hashboard_id
    JOIN hashboard h ON h.id=i.hashboard_id AND h.org_id=r.org_id
-   CROSS JOIN unnest(ARRAY[$7::text, f.search]) AS q(term)
-   WHERE r.kind=6 AND ($7::text<>'' OR f.search<>'')
+   CROSS JOIN search_terms q
+   WHERE r.kind=6 AND EXISTS (SELECT 1 FROM search_terms)
      AND i.module_id=r.id AND i.device_id=r.facility_id AND i.removed_at IS NULL
      AND i.site_id IS NOT DISTINCT FROM r.site_id
-     AND s.occupancy='occupied' AND s.unavailable_reason='' AND s.observed_at > now()-INTERVAL '2 minutes'
-     AND q.term<>'' AND (
-       strpos(lower(i.metadata->>'serial'),lower(q.term))>0
-       OR strpos(lower(i.metadata->>'macAddress'),lower(q.term))>0
-       OR (translate(q.term,':-.','') ~ '^[[:xdigit:]]{12}$'
-           AND translate(lower(i.metadata->>'macAddress'),':-.','')=translate(lower(q.term),':-.',''))
+     AND s.occupancy='occupied' AND s.observed_at > now()-INTERVAL '2 minutes'
+     AND (
+       strpos(lower(i.metadata->>'serial'),q.term)>0
+       OR strpos(lower(i.metadata->>'macAddress'),q.term)>0
+       -- Ingestion preserves compact and nonstandard MAC formats.
+       OR (q.compact_mac IS NOT NULL AND translate(lower(i.metadata->>'macAddress'),':-.','')=q.compact_mac)
      )
  ) boards ON TRUE
  WHERE NOT EXISTS (
@@ -268,20 +270,23 @@ WITH options AS (
      WHERE NOT (CASE WHEN a.org_wide THEN r.site_id IS NULL OR NOT (r.site_id = ANY(a.sites))
                     ELSE COALESCE(r.site_id = ANY(a.sites), FALSE) END)
    )
-   AND ((cardinality($8::bigint[]) = 0 AND NOT $9::boolean)
-        OR r.site_id = ANY($8::bigint[]) OR ($9::boolean AND r.site_id IS NULL))
-   AND ($7::text = '' OR strpos(lower(r.search_text), lower($7)) > 0
-        OR $7=ANY(boards.terms))
+   AND ((cardinality($7::bigint[]) = 0 AND NOT $8::boolean)
+        OR r.site_id = ANY($7::bigint[]) OR ($8::boolean AND r.site_id IS NULL))
+   -- Each term must match the asset itself or one of its current boards.
+   AND NOT EXISTS (
+     SELECT 1 FROM search_terms q
+     WHERE strpos(lower(r.search_text),q.term)=0 AND array_position(boards.terms,q.term) IS NULL
+   )
    AND ((NOT f.no_facility AND NOT EXISTS (
-     SELECT 1 FROM jsonb_to_recordset($10::jsonb) AS p(kind int, id bigint) WHERE p.kind IN (1,2)
+     SELECT 1 FROM jsonb_to_recordset($9::jsonb) AS p(kind int, id bigint) WHERE p.kind IN (1,2)
    )) OR (f.no_facility AND r.kind=5 AND r.facility_id IS NULL AND (r.group_id IS NOT NULL OR f.no_group)) OR EXISTS (
-     SELECT 1 FROM jsonb_to_recordset($10::jsonb) AS p(kind int, id bigint)
+     SELECT 1 FROM jsonb_to_recordset($9::jsonb) AS p(kind int, id bigint)
      WHERE r.facility_kind = p.kind AND r.facility_id = p.id
    ))
    AND ((NOT f.no_group AND NOT EXISTS (
-     SELECT 1 FROM jsonb_to_recordset($10::jsonb) AS p(kind int, id bigint) WHERE p.kind IN (3,4)
+     SELECT 1 FROM jsonb_to_recordset($9::jsonb) AS p(kind int, id bigint) WHERE p.kind IN (3,4)
    )) OR (f.no_group AND r.kind=5 AND r.group_id IS NULL) OR EXISTS (
-     SELECT 1 FROM jsonb_to_recordset($10::jsonb) AS p(kind int, id bigint)
+     SELECT 1 FROM jsonb_to_recordset($9::jsonb) AS p(kind int, id bigint)
      WHERE r.group_kind = p.kind AND r.group_id = p.id
    ))
    AND (NOT f.miner_only OR r.kind=5)
@@ -291,7 +296,6 @@ WITH options AS (
    AND (COALESCE(cardinality(f.models),0)=0 OR r.model=ANY(f.models))
    AND (COALESCE(cardinality(f.firmware),0)=0 OR r.firmware_version=ANY(f.firmware))
    AND (COALESCE(cardinality(f.pairing),0)=0 OR r.pairing_status=ANY(f.pairing))
-   AND (f.search='' OR strpos(lower(r.search_text),lower(f.search))>0 OR f.search=ANY(boards.terms))
    AND ((COALESCE(cardinality(f.sites),0)=0 AND NOT f.unassigned) OR r.site_id=ANY(f.sites) OR (f.unassigned AND r.site_id IS NULL))
    AND (COALESCE(cardinality(f.groups),0)=0 OR EXISTS (
      SELECT 1 FROM device_set_membership ms WHERE ms.org_id=r.org_id AND ms.device_id=r.id
@@ -343,22 +347,22 @@ WITH options AS (
    )
 ), page AS (
  SELECT f.kind, f.id, f.org_id, f.telemetry_allowed, f.worker_name_summary, f.matching_hashboard_installation_ids, f.sort_text, f.sort_number, row_number() OVER (
-   ORDER BY CASE WHEN NOT $11::boolean THEN sort_number END ASC NULLS LAST,
-            CASE WHEN $11::boolean THEN sort_number END DESC NULLS LAST,
-            CASE WHEN NOT $11::boolean THEN sort_text END ASC,
-            CASE WHEN $11::boolean THEN sort_text END DESC, kind, id
+   ORDER BY CASE WHEN NOT $10::boolean THEN sort_number END ASC NULLS LAST,
+            CASE WHEN $10::boolean THEN sort_number END DESC NULLS LAST,
+            CASE WHEN NOT $10::boolean THEN sort_text END ASC,
+            CASE WHEN $10::boolean THEN sort_text END DESC, kind, id
  ) AS ordinal
  FROM filtered f
- WHERE NOT $12::boolean OR
-   (NOT $13::boolean AND sort_number IS NULL) OR
-   (sort_number IS NOT NULL AND NOT $13::boolean AND
-     CASE WHEN $11::boolean THEN (sort_number, sort_text) < ($14::double precision, $15::text)
-          ELSE (sort_number, sort_text) > ($14::double precision, $15::text) END) OR
-   ((($13::boolean AND sort_number IS NULL) OR
-      (NOT $13::boolean AND sort_number = $14::double precision AND sort_text = $15::text))
-     AND (kind, id) > ($16::int, $17::bigint))
+ WHERE NOT $11::boolean OR
+   (NOT $12::boolean AND sort_number IS NULL) OR
+   (sort_number IS NOT NULL AND NOT $12::boolean AND
+     CASE WHEN $10::boolean THEN (sort_number, sort_text) < ($13::double precision, $14::text)
+          ELSE (sort_number, sort_text) > ($13::double precision, $14::text) END) OR
+   ((($12::boolean AND sort_number IS NULL) OR
+      (NOT $12::boolean AND sort_number = $13::double precision AND sort_text = $14::text))
+     AND (kind, id) > ($15::int, $16::bigint))
  ORDER BY ordinal
- LIMIT $18::int
+ LIMIT $17::int
 ), counts AS (
  SELECT count(*)::bigint AS total_count, count(*) FILTER (WHERE kind=5)::bigint AS miner_count
  FROM filtered
@@ -424,7 +428,6 @@ type ListFleetMiningAssetsParams struct {
 	OrgID             int64
 	Kinds             []int32
 	Authority         json.RawMessage
-	SearchQuery       string
 	SiteIds           []int64
 	IncludeUnassigned bool
 	Ancestors         json.RawMessage
@@ -454,7 +457,6 @@ func (q *Queries) ListFleetMiningAssets(ctx context.Context, arg ListFleetMining
 		arg.OrgID,
 		pq.Array(arg.Kinds),
 		arg.Authority,
-		arg.SearchQuery,
 		pq.Array(arg.SiteIds),
 		arg.IncludeUnassigned,
 		arg.Ancestors,

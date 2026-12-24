@@ -44,7 +44,7 @@ func TestMiningAssetHashboardSearch(t *testing.T) {
 	}
 	modules := []sdk.ContainerModule{
 		{Position: 1, ReportedID: "psu-one", State: sdk.MinerStatusActive, ObservedAt: now, Hashboards: []sdk.ContainerHashboard{
-			board(1, serialOne, "aa:bb:cc:dd:ee:01"), board(2, serialTwo, ""), board(3, "", "aa:bb:cc:dd:ee:03"),
+			board(1, serialOne, "aa:bb:cc:dd:ee:01"), board(2, serialTwo, ""), board(3, "", "aabbccddee03"),
 		}},
 		{Position: 2, ReportedID: "psu-two", State: sdk.MinerStatusError, ObservedAt: now, Hashboards: []sdk.ContainerHashboard{
 			board(1, serialFour, "aa:bb:cc:dd:ee:04"),
@@ -76,11 +76,39 @@ func TestMiningAssetHashboardSearch(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, boards.Modules, 1)
 	slots := boards.Modules[0].Slots
-	for query, pos := range map[string]int{"Sn-002": 2, "AA:BB:CC:DD:EE:03": 3, "AABBCCDDEE01": 1, "aa-bb-cc-dd-ee-01": 1} {
+	for query, pos := range map[string]int{
+		"Sn-002": 2, "AA:BB:CC:DD:EE:03": 3, "AABBCCDDEE01": 1, "aa-bb-cc-dd-ee-01": 1,
+		"AABB.CCDD.EE01": 1, "aa.bb.cc.dd.ee.01": 1, "DD:EE:01": 1, "AABB.CCDD.EE03": 3,
+	} {
 		result := search(query)
 		require.Len(t, result.Items, 1, query)
 		require.Equal(t, moduleID, result.Items[0].Ref.Id)
 		require.Equal(t, []int64{slots[pos-1].Board.InstallationId}, result.Items[0].MatchingHashboardInstallationIds)
+	}
+	require.Zero(t, search("DD-EE-01").TotalCount, "partial MAC searches use literal separators")
+
+	// Both terms must match the same asset. Each board appears at most once.
+	for _, tc := range []struct {
+		outer, inner string
+		want         []int64
+	}{
+		{"psu-one", "AABB.CCDD.EE01", []int64{slots[0].Board.InstallationId}},
+		{serialOne, "aa-bb-cc-dd-ee-01", []int64{slots[0].Board.InstallationId}},
+		{serialOne, serialTwo, []int64{slots[0].Board.InstallationId, slots[1].Board.InstallationId}},
+		{serialOne, serialOne, []int64{slots[0].Board.InstallationId}},
+		{serialOne, serialFour, nil},
+		{serialFour, serialOne, nil},
+	} {
+		result := list(&pb.ListInventoryRequest{SearchQuery: tc.outer, MinerFilter: &fleetpb.MinerListFilter{
+			SearchQuery: tc.inner, DeviceStatus: []fleetpb.DeviceStatus{fleetpb.DeviceStatus_DEVICE_STATUS_ONLINE, fleetpb.DeviceStatus_DEVICE_STATUS_ERROR},
+		}})
+		if tc.want == nil {
+			require.Zero(t, result.TotalCount, "%s AND %s", tc.outer, tc.inner)
+			continue
+		}
+		require.Len(t, result.Items, 1, "%s AND %s", tc.outer, tc.inner)
+		require.Equal(t, moduleID, result.Items[0].Ref.Id)
+		require.ElementsMatch(t, tc.want, result.Items[0].MatchingHashboardInstallationIds)
 	}
 
 	// Simulate duplicate labels in installed metadata without changing identity reconciliation.
