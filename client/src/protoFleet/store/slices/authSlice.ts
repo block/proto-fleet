@@ -14,11 +14,9 @@ export interface AuthSlice {
   isAuthenticated: boolean;
   username: string;
   role: string;
-  // permissions is the caller's default/org-scoped permission keys, populated
-  // from UserInfo.permissions on login. Narrower resource-scoped permissions
-  // should be represented separately when the client grows resource-aware
-  // gates. The server still enforces every gate.
+  // Only the organization defaults persist. Refresh site overrides with the session.
   permissions: string[];
+  sitePermissions: Record<string, { permissions: string[] }>;
   authLoading: boolean;
   temporaryPassword: string | null;
 
@@ -27,7 +25,7 @@ export interface AuthSlice {
   setIsAuthenticated: (isAuthenticated: boolean) => void;
   setUsername: (username: string) => void;
   setRole: (role: string) => void;
-  setPermissions: (permissions: string[]) => void;
+  setPermissions: (permissions: string[], sitePermissions?: AuthSlice["sitePermissions"]) => void;
   setAuthLoading: (loading: boolean) => void;
   setTemporaryPassword: (password: string | null) => void;
   logout: () => void;
@@ -45,6 +43,7 @@ export const createAuthSlice: StateCreator<FleetStore, [["zustand/immer", never]
   username: "",
   role: "",
   permissions: [],
+  sitePermissions: {},
   authLoading: true,
   temporaryPassword: null,
 
@@ -72,9 +71,10 @@ export const createAuthSlice: StateCreator<FleetStore, [["zustand/immer", never]
       state.auth.role = role;
     }),
 
-  setPermissions: (permissions) =>
+  setPermissions: (permissions, sitePermissions) =>
     set((state) => {
       state.auth.permissions = permissions;
+      if (sitePermissions) state.auth.sitePermissions = sitePermissions;
     }),
 
   setAuthLoading: (loading) =>
@@ -97,6 +97,7 @@ export const createAuthSlice: StateCreator<FleetStore, [["zustand/immer", never]
       state.auth.username = "";
       state.auth.role = "";
       state.auth.permissions = [];
+      state.auth.sitePermissions = {};
       state.auth.authLoading = false;
       state.auth.temporaryPassword = null;
       // Reset multi-site active selection on logout so user B doesn't

@@ -3,9 +3,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POLL_INTERVAL_MS } from "./constants";
 import Fleet from "./Fleet";
+import useAuthNeededMiners from "@/protoFleet/api/useAuthNeededMiners";
 import useExportMinerListCsv from "@/protoFleet/api/useExportMinerListCsv";
 import { useTankFilterOptions } from "@/protoFleet/api/useTankFilterOptions";
 import { SiteScopeProvider } from "@/protoFleet/routing/siteScope";
+import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 const {
   mockMinerList,
@@ -82,6 +84,7 @@ vi.mock("@/protoFleet/store", () => ({
   useCompleteBatchOperation: vi.fn(() => vi.fn()),
   useRemoveDevicesFromBatch: vi.fn(() => vi.fn()),
   useCleanupStaleBatches: vi.fn(() => vi.fn()),
+  usePermissions: () => ["site:read", "fleet:read", "miner:read"].filter(mockUseHasPermission),
   useHasPermission: mockUseHasPermission,
   getActiveBatches: vi.fn(() => []),
   getAllBatches: vi.fn(() => []),
@@ -317,6 +320,7 @@ describe("Fleet - Polling", () => {
 describe("Fleet - Component Integration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useFleetStore.getState().auth.setPermissions([], {});
     mockMinerList.mockClear();
     mockUseHasPermission.mockReturnValue(true);
   });
@@ -391,6 +395,21 @@ describe("Fleet - Component Integration", () => {
     renderFleet();
     expect(useTankFilterOptions).toHaveBeenLastCalledWith(false);
     expect(mockMinerList).toHaveBeenLastCalledWith(expect.objectContaining({ availableTanks: undefined }), undefined);
+  });
+
+  it("uses site inventory without organization reads, pairing or export", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    mockUseHasPermission.mockReturnValue(false);
+    useFleetStore
+      .getState()
+      .auth.setPermissions([], { "7": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+    renderFleet("/fleet/miners");
+    expect(useFleet).toHaveBeenLastCalledWith(expect.objectContaining({ inventory: true, enabled: true }));
+    expect(useAuthNeededMiners).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mockMinerList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ onAddMiners: undefined, onExportCsv: undefined }),
+      undefined,
+    );
   });
 
   it("should call useFleet hook with correct parameters", async () => {

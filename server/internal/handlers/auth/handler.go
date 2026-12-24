@@ -166,5 +166,12 @@ func (s *Handler) GetSessionPermissions(ctx context.Context, _ *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.GetSessionPermissionsResponse{Permissions: permissions}), nil
+	sites := make(map[int64]*pb.SitePermissions)
+	for id, keys := range permissions.SiteKeys() {
+		sites[id] = &pb.SitePermissions{Permissions: keys}
+	}
+	return connect.NewResponse(&pb.GetSessionPermissionsResponse{
+		Permissions:     permissions.ClientKeys(),
+		SitePermissions: sites,
+	}), nil
 }

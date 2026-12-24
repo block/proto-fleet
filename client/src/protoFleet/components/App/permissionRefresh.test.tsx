@@ -93,6 +93,22 @@ it.each(["/", "/settings/blocking-operations"])("refreshes a pre-upgrade session
   expect(mocks.refresh).toHaveBeenCalledTimes(1);
 });
 
+it("refreshes site permissions separately and clears them on logout", async () => {
+  const sitePermissions = { "7": { permissions: ["site:read", "fleet:read", "miner:read", "miner:rename"] } };
+  mocks.refresh.mockResolvedValue({ permissions: [], sitePermissions });
+  render(
+    <MemoryRouter initialEntries={["/edit"]}>
+      <RestoredApp />
+    </MemoryRouter>,
+  );
+  await screen.findByRole("textbox", { name: "Draft" });
+  expect(useFleetStore.getState().auth.permissions).toEqual([]);
+  expect(useFleetStore.getState().auth.sitePermissions).toEqual(sitePermissions);
+  expect(localStorage.getItem("proto-fleet-auth")).not.toContain("miner:rename");
+  act(() => useFleetStore.getState().auth.logout());
+  expect(useFleetStore.getState().auth.sitePermissions).toEqual({});
+});
+
 it("applies revoked permissions before the route guard", async () => {
   useFleetStore.getState().auth.setPermissions(["devicewrite:recover"]);
   mocks.refresh.mockResolvedValue({ permissions: [] });

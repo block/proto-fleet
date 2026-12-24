@@ -40,6 +40,7 @@ import { inventoryAncestorsFromURL } from "@/protoFleet/features/fleetManagement
 import { encodeSortToURL, parseSortFromURL } from "@/protoFleet/features/fleetManagement/utils/sortUrlParams";
 import Miners from "@/protoFleet/features/onboarding/components/Miners";
 import { usePoolConfigurationFilterOptions } from "@/protoFleet/features/poolConfigurations/usePoolConfigurationFilterOptions";
+import { useCanReadInventory } from "@/protoFleet/hooks/useInventoryPermissions";
 import { intersectSiteFilters, isMatchNoneSiteFilter, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { isPathScopable } from "@/protoFleet/routing/siteScope";
 import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
@@ -86,15 +87,17 @@ const applySiteScopeToMinerFilter = (
   };
 };
 
+const NO_DEVICE_IDS: string[] = [];
+
 const Fleet = () => {
   const navigate = useNavigate();
   // ListDeviceSets (racks + groups) is rack:read-gated; skip those fetches
   // without it so the miner list opens cleanly (filters just degrade to empty).
-  const canReadInventorySites = useHasPermission("site:read");
-  const canReadInventoryFleet = useHasPermission("fleet:read");
-  const useInventory = canReadInventorySites && canReadInventoryFleet;
-  const availablePoolConfigurations = usePoolConfigurationFilterOptions(useInventory);
   const canReadRacks = useHasPermission("rack:read");
+  const canReadMinerSnapshots = useHasPermission("miner:read");
+  const canReadDeviceErrors = useHasPermission("fleet:read");
+  const canExportMiners = useHasPermission("miner:export_csv");
+  const canPairMiners = useHasPermission("miner:pair");
   const { listGroups, listRacks } = useDeviceSets();
   const { listAllBuildings } = useBuildings();
   const [availableGroups, setAvailableGroups] = useState<DeviceSet[]>([]);
@@ -117,6 +120,8 @@ const Fleet = () => {
     [siteCatalogAccessGranted, sites],
   );
   const { activeSite } = useActiveSite({ knownSiteIds });
+  const useInventory = useCanReadInventory(activeSite);
+  const availablePoolConfigurations = usePoolConfigurationFilterOptions(useInventory);
   const { siteIds: activeSiteIds, includeUnassigned: activeIncludeUnassigned } = useMemo(
     () => siteFilterFromActive(activeSite),
     [activeSite],
@@ -208,12 +213,13 @@ const Fleet = () => {
   } = useAuthNeededMiners({
     pageSize: 1,
     filter: currentFilter,
-    enabled: !siteScopeMatchesNoRows && inventoryAncestors.length === 0,
+    // ListMinerStateSnapshots requires the organization grant even for a site filter.
+    enabled: canReadMinerSnapshots && !siteScopeMatchesNoRows && inventoryAncestors.length === 0,
   });
   const totalAuthNeededMinersFresh = totalAuthNeededMinersInitialLoadCompleted && !totalAuthNeededMinersLoading;
   const { exportCsv, isExportingCsv } = useExportMinerListCsv({
     filter: currentFilter,
-    enabled: !siteScopeMatchesNoRows && inventoryAncestors.length === 0,
+    enabled: canExportMiners && !siteScopeMatchesNoRows && inventoryAncestors.length === 0,
   });
 
   // Fetch unfiltered total count for the "X of Y miners" header display.
@@ -270,7 +276,11 @@ const Fleet = () => {
   });
 
   // Fetch errors for all loaded miners
-  const { errorsByDevice, hasLoaded: errorsLoaded, refetch: refetchErrors } = useDeviceErrors(minerIds);
+  const {
+    errorsByDevice,
+    hasLoaded: errorsLoaded,
+    refetch: refetchErrors,
+  } = useDeviceErrors(canReadDeviceErrors ? minerIds : NO_DEVICE_IDS);
 
   // Batch operations (ephemeral UI state)
   const {
@@ -451,7 +461,7 @@ const Fleet = () => {
             }}
             // Fleet shell owns the scroll: page scrolls, sticky header pins to it.
             overflowContainer={false}
-            onAddMiners={() => setShowAddMinersModal(true)}
+            onAddMiners={canPairMiners ? () => setShowAddMinersModal(true) : undefined}
             loading={siteScopeMatchesNoRows ? false : !hasInitialLoadCompleted}
             pageSize={MINERS_PAGE_SIZE}
             currentPage={currentPage}
@@ -473,7 +483,7 @@ const Fleet = () => {
             currentFilter={currentFilter}
             currentSortConfig={currentSortConfig}
             onExportCsv={
-              inventoryAncestors.length > 0 || hasPoolConfigurationQuery
+              !canExportMiners || inventoryAncestors.length > 0 || hasPoolConfigurationQuery
                 ? undefined
                 : siteScopeMatchesNoRows
                   ? () => undefined
