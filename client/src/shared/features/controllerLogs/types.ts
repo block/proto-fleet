@@ -1,4 +1,4 @@
-/** Controller log and audit-trail contracts for CT1 (Frigate) controllers, read by ProtoOS and Fleet. */
+import type { RecoveryEvidencePage } from "@/shared/features/boardHistory/types";
 
 export type ControllerLogSeverity = "debug" | "info" | "warn" | "error";
 
@@ -113,6 +113,8 @@ export type ControllerRecordsRead<Query, Data> = (query: Query, signal: AbortSig
 export interface ControllerRecordsSource {
   readLogs?: ControllerRecordsRead<ControllerLogQuery, ControllerLogSnapshot>;
   listAuditEvents?: ControllerRecordsRead<AuditEventQuery, AuditEventPage>;
+  /** On-demand recovery snapshots for one CT1 board, selected by MAC address. */
+  listBoardEvidence?: ControllerRecordsRead<string, RecoveryEvidencePage>;
   /** Re-read on this interval while open. Omitted means read on open, on filter change and on Refresh. */
   pollIntervalMs?: number;
 }

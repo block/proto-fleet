@@ -7,12 +7,20 @@ import { containerHistoryKey, type ContainerHistoryRequest } from "@/protoOS/api
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { MinerAdapter } from "@/protoOS/api/adapters/types";
 import useMinerStore from "@/protoOS/store/useMinerStore";
-import type { BoardEventPage, RecoveryEvidenceSummary } from "@/shared/features/boardHistory/types";
+import type {
+  BoardEventPage,
+  RecoveryEvidenceRecord,
+  RecoveryEvidenceSummary,
+} from "@/shared/features/boardHistory/types";
+import type { ControllerRecordsSource } from "@/shared/features/controllerLogs/types";
+import { createDeferred } from "@/tests/deferred";
 
 const mocks = vi.hoisted(() => ({
   handleAuthErrors: vi.fn(),
   downloadBlob: vi.fn(),
   adapter: undefined as MinerAdapter | undefined,
+  isFleetHosted: false,
+  controllerRecords: undefined as ControllerRecordsSource | undefined,
 }));
 vi.mock("@/shared/utils/utility", async (original) => ({
   ...(await original<typeof import("@/shared/utils/utility")>()),
@@ -22,7 +30,7 @@ vi.mock("@/protoOS/store/hooks/useAuth", () => ({
   useAuthErrors: () => ({ handleAuthErrors: mocks.handleAuthErrors }),
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
-  useMinerHosting: () => ({ adapter: mocks.adapter, isFleetHosted: false }),
+  useMinerHosting: () => mocks,
 }));
 
 const MAC = "02:00:00:00:00:0a";
@@ -60,12 +68,75 @@ describe("Board history section", () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
     mocks.adapter = undefined;
+    mocks.isFleetHosted = false;
+    mocks.controllerRecords = undefined;
   });
 
   it("renders nothing when the adapter has no board history", () => {
     mocks.adapter = {} as MinerAdapter;
     const { container } = render(<BoardHistorySection mac={MAC} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("never falls back to direct reads in a client account or a host without log access", () => {
+    mocks.isFleetHosted = true;
+    const read = vi.fn();
+    mocks.adapter = {
+      getBoardEvents: read,
+      listRecoveryEvidence: read,
+      getRecoveryEvidence: read,
+    } as unknown as MinerAdapter;
+    render(<BoardHistorySection mac={MAC} />);
+    expect(screen.queryByRole("button", { name: "View evidence" })).not.toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("opens Fleet evidence without board events and discards a late snapshot when the board changes", async () => {
+    mocks.isFleetHosted = true;
+    const pending = createDeferred<RecoveryEvidenceRecord>();
+    const readEvidence = vi.fn(() => pending.promise);
+    const listBoardEvidence = vi
+      .fn()
+      .mockResolvedValueOnce({ snapshots: [summary], readEvidence, unknownSiteCount: 1, limitReached: true })
+      .mockResolvedValueOnce({ snapshots: [], readEvidence });
+    mocks.controllerRecords = { listBoardEvidence };
+    const view = render(<BoardHistorySection mac={MAC} />);
+    expect(screen.queryByText("Earlier")).not.toBeInTheDocument();
+    expect(listBoardEvidence).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "View evidence" }));
+    expect(await screen.findByTestId("recovery-evidence-coverage")).toHaveTextContent(/1 snapshot.*Older snapshots/);
+    expect(listBoardEvidence).toHaveBeenCalledWith(MAC, expect.any(AbortSignal));
+    expect(readEvidence).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText("Power recovery"));
+    expect(readEvidence).toHaveBeenCalledWith(summary.id, expect.any(AbortSignal));
+
+    const other = "02:00:00:00:00:0b";
+    view.rerender(<BoardHistorySection mac={other} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "View evidence" }));
+    expect(await screen.findByText("No snapshots available to view")).toBeVisible();
+    expect(listBoardEvidence).toHaveBeenLastCalledWith(other, expect.any(AbortSignal));
+    await act(async () => pending.resolve({ summary, json: "{}" }));
+    expect(screen.queryByText(summary.id)).not.toBeInTheDocument();
+    expect(screen.queryByText("Download record (JSON)")).not.toBeInTheDocument();
+  });
+
+  it("does not offer the previous download if a snapshot disappears on a second read", async () => {
+    mocks.isFleetHosted = true;
+    const readEvidence = vi
+      .fn()
+      .mockResolvedValueOnce({ summary, json: "{}" })
+      .mockRejectedValueOnce(new Error("No longer available"));
+    mocks.controllerRecords = { listBoardEvidence: async () => ({ snapshots: [summary], readEvidence }) };
+    render(<BoardHistorySection mac={MAC} />);
+    await userEvent.click(screen.getByRole("button", { name: "View evidence" }));
+    await userEvent.click(await screen.findByText("Power recovery"));
+    expect(await screen.findByText(summary.id)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await userEvent.click(await screen.findByText("Power recovery"));
+    expect(await screen.findByText("No longer available")).toBeVisible();
+    expect(screen.queryByText(summary.id)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download record (JSON)" })).toBeDisabled();
   });
 
   it("shows recorded zero hashrate and marks missing intervals in the same board history", async () => {

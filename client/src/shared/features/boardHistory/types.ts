@@ -82,10 +82,17 @@ export interface RecoveryEvidenceRecord {
   json: string;
 }
 
+export interface RecoveryEvidencePage {
+  /** Newest first. */
+  snapshots: RecoveryEvidenceSummary[];
+  limitReached?: boolean;
+  unknownSiteCount?: number;
+  /** Read from the same board and container that produced this list. */
+  readEvidence: ControllerRecordsRead<string, RecoveryEvidenceRecord>;
+}
+
 /** How an app reads one board's history. Transport and board identity stay with the app. */
 export interface BoardHistorySource {
   readEvents?: ControllerRecordsRead<BoardEventQuery, BoardEventPage>;
-  /** Newest first. */
-  listEvidence?: ControllerRecordsRead<void, RecoveryEvidenceSummary[]>;
-  readEvidence?: ControllerRecordsRead<string, RecoveryEvidenceRecord>;
+  listEvidence?: ControllerRecordsRead<string, RecoveryEvidencePage>;
 }

@@ -42,6 +42,7 @@ const HostedClose = () => {
     <>
       {closeButton}
       <span data-testid="records">{records}</span>
+      <span data-testid="evidence">{controllerRecords?.listBoardEvidence ? "available" : "none"}</span>
       <span data-testid="policy">{adapterPolicy ? [...adapterPolicy.allowed].join(",") || "read-only" : "none"}</span>
     </>
   );
@@ -197,6 +198,7 @@ describe("EmbeddedDeviceWrapper policy", () => {
     renderEmbedded({ pathname: "/miners/ct-6/logs", state: { kind: "container" } });
     await vi.waitFor(() => expect(screen.getByText("CT")).toBeInTheDocument());
     expect(screen.getByTestId("records")).toHaveTextContent(expected);
+    expect(screen.getByTestId("evidence")).toHaveTextContent(expected === "none" ? "none" : "available");
   });
 
   it("shows a retry screen when the lookup fails for a CT1", async () => {

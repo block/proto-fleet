@@ -45,8 +45,7 @@ const activeCols = Object.keys(colTitles) as EventColumn[];
 const listPadding = { phone: "0px", tablet: "0px", laptop: "0px", desktop: "0px" };
 
 interface BoardHistoryProps extends BoardHistorySource {
-  /** Names downloaded evidence files. */
-  boardLabel: string;
+  boardMac: string;
 }
 
 /**
@@ -54,7 +53,7 @@ interface BoardHistoryProps extends BoardHistorySource {
  * here is history the controller recorded; none of it is the board's current
  * state, which the board's status shows.
  */
-const BoardHistory = ({ readEvents, listEvidence, readEvidence, boardLabel }: BoardHistoryProps) => {
+const BoardHistory = ({ readEvents, listEvidence, boardMac }: BoardHistoryProps) => {
   const [rangeMs, setRangeMs] = useState(String(DAY_MS));
   // Ends, in ms, of the windows paged back to; none reads up to now. Earlier
   // ends where the window the controller actually read started, so windows
@@ -85,9 +84,11 @@ const BoardHistory = ({ readEvents, listEvidence, readEvidence, boardLabel }: Bo
         <h2 id="board-history-title" className="text-heading-200 text-text-primary">
           Board history
         </h2>
-        <p className="text-300 text-text-primary-70">
-          Past events the controller recorded for this board, not its current state.
-        </p>
+        {readEvents ? (
+          <p className="text-300 text-text-primary-70">
+            Past events the controller recorded for this board, not its current state.
+          </p>
+        ) : null}
       </div>
       {readEvents ? (
         <>
@@ -168,12 +169,12 @@ const BoardHistory = ({ readEvents, listEvidence, readEvidence, boardLabel }: Bo
           ) : null}
         </>
       ) : null}
-      {listEvidence && readEvidence ? (
+      {listEvidence ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-core-primary-5 px-4 py-3">
           <div className="flex flex-col">
             <div className="text-emphasis-300 text-text-primary">Recovery evidence</div>
             <div className="text-200 text-text-primary-70">
-              Snapshots the controller captured when it tried to recover this board.
+              Snapshots the controller captured before or instead of automatic recovery.
             </div>
           </div>
           <Button
@@ -185,13 +186,8 @@ const BoardHistory = ({ readEvents, listEvidence, readEvidence, boardLabel }: Bo
           />
         </div>
       ) : null}
-      {evidenceOpen && listEvidence && readEvidence ? (
-        <RecoveryEvidenceModal
-          listEvidence={listEvidence}
-          readEvidence={readEvidence}
-          boardLabel={boardLabel}
-          onDismiss={closeEvidence}
-        />
+      {evidenceOpen && listEvidence ? (
+        <RecoveryEvidenceModal listEvidence={listEvidence} boardMac={boardMac} onDismiss={closeEvidence} />
       ) : null}
     </section>
   );
