@@ -107,7 +107,7 @@ func TestContainerSiteAssignmentPermissionsPlacementAndReads(t *testing.T) {
 	require.Equal(t, second.ID, projected.SiteID.Int64)
 	_, err = q.GetContainerModuleScope(t.Context(), sqlc.GetContainerModuleScopeParams{ModuleID: moduleID, OrgID: org + 1000})
 	require.ErrorIs(t, err, sql.ErrNoRows)
-	containerService := containers.NewService(q)
+	containerService := containers.NewService(sqlstores.NewSQLContainerStore(conn))
 	_, err = containerService.Get(t.Context(), org, controller.ID, func(site *int64) (bool, error) { return site != nil && *site == first.ID, nil })
 	require.Error(t, err, "old site loses access immediately")
 	container, err := containerService.Get(t.Context(), org, controller.ID, func(site *int64) (bool, error) { return site != nil && *site == second.ID, nil })
