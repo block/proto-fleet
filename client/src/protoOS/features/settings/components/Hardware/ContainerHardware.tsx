@@ -22,6 +22,14 @@ import Modal from "@/shared/components/Modal";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { countLabel } from "@/shared/utils/countLabel";
 
+const columnTitles = {
+  label: "Label",
+  macAddress: "MAC address",
+  serialNumber: "Serial number",
+  model: "Model",
+  firmware: "Firmware",
+};
+
 const icons: Record<string, typeof Immersion> = {
   Tanks: Immersion,
   Modules: Fleet,
@@ -48,6 +56,10 @@ export const ContainerHardwareView = ({
   const [selected, setSelected] = useState<string>();
   const groups = containerInventory(hardware, systemInfo);
   const active = groups.find((group) => group.name === selected);
+  const columns =
+    active?.name === "Hashboards"
+      ? (["label", "macAddress", "serialNumber", "model", "firmware"] as const)
+      : (["label", "model", "serialNumber", "firmware"] as const);
 
   return (
     <>
@@ -85,9 +97,9 @@ export const ContainerHardwareView = ({
             <table className="w-full text-left text-200">
               <thead>
                 <tr className="border-b border-border-5">
-                  {["Label", "Model", "Serial number", "Firmware"].map((heading) => (
-                    <th key={heading} scope="col" className="px-2 py-3 font-medium first:pl-0">
-                      {heading}
+                  {columns.map((key) => (
+                    <th key={key} scope="col" className="px-2 py-3 font-medium first:pl-0">
+                      {columnTitles[key]}
                     </th>
                   ))}
                 </tr>
@@ -95,9 +107,9 @@ export const ContainerHardwareView = ({
               <tbody>
                 {active.items.map((item) => (
                   <tr key={item.id} className="border-b border-border-5">
-                    {[item.label, item.model, item.serialNumber, item.firmware].map((value, index) => (
-                      <td key={index} className="px-2 py-3 break-words first:pl-0">
-                        {value || INACTIVE_PLACEHOLDER}
+                    {columns.map((key) => (
+                      <td key={key} className="px-2 py-3 break-words first:pl-0 first:whitespace-nowrap">
+                        {item[key] || INACTIVE_PLACEHOLDER}
                       </td>
                     ))}
                   </tr>

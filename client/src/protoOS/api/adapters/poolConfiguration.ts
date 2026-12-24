@@ -3,6 +3,7 @@ import { macKey } from "@/protoOS/utils/macAddress";
 /** Controller-reported configuration. These records do not prove application on a board. */
 export interface PoolBoardAssignment {
   mac: string;
+  serialNumber?: string;
   location?: string;
   isolated?: boolean;
 }

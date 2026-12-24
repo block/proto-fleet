@@ -47,7 +47,7 @@ const fixture = (overrides: Partial<MdkV2Client> = {}) => {
                 {
                   id: 2,
                   slots: [
-                    { hashboard: { macAddress: MAC, location: { hashboardPosition: 3 } } },
+                    { hashboard: { macAddress: MAC, serial: " HB-03 ", location: { hashboardPosition: 3 } } },
                     {
                       occupied: true,
                       hashboard: { macAddress: "aa:bb:cc:00:00:04", isolated: true },
@@ -246,7 +246,12 @@ describe("CT1 pool configuration inspection", () => {
     const result = await adapter.getContainerPoolConfiguration();
     expect(result.mode).toBe("groups");
     expect(result.groups).toEqual([
-      { id: "a", name: "Client A", revision: "4", boards: [{ mac: MAC, location: "Door tank · Module 2 · Board 3" }] },
+      {
+        id: "a",
+        name: "Client A",
+        revision: "4",
+        boards: [{ mac: MAC, serialNumber: "HB-03", location: "Door tank · Module 2 · Board 3" }],
+      },
       { id: "b", name: "Client B", revision: "2", boards: [{ mac: "aa:bb:cc:00:00:02" }] },
       { id: "missing", name: "Unknown group (missing)", revision: "", boards: [{ mac: "aa:bb:cc:00:00:03" }] },
     ]);
@@ -323,7 +328,12 @@ describe("CT1 pool configuration inspection", () => {
                 id: 1,
                 modules: [1, 2].map((id) => ({
                   id,
-                  slots: [{ occupied: true, hashboard: { macAddress: MAC, location: { hashboardPosition: 1 } } }],
+                  slots: [
+                    {
+                      occupied: true,
+                      hashboard: { macAddress: MAC, serial: `HB-${id}`, location: { hashboardPosition: 1 } },
+                    },
+                  ],
                 })),
               },
             ],
@@ -333,6 +343,7 @@ describe("CT1 pool configuration inspection", () => {
     });
     const result = await adapter.getContainerPoolConfiguration();
     expect(result.groups[0].boards[0].location).toBeUndefined();
+    expect(result.groups[0].boards[0].serialNumber).toBeUndefined();
     expect(result.assignmentInventoryError).toMatch(/incomplete or duplicated/);
   });
 

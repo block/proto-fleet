@@ -4,6 +4,7 @@ export interface InventoryItem {
   id: string;
   label: string;
   model?: string;
+  macAddress?: string;
   serialNumber?: string;
   firmware?: string;
 }
@@ -86,9 +87,8 @@ export const containerInventory = (hardware?: HardwareState, systemInfo?: System
         const details = hardware.hashboards.get(board.id);
         return {
           id: board.id,
-          label: board.moduleId
-            ? `${moduleLabel(board.moduleId)}-${board.location?.slot ?? "?"}`
-            : `${board.identity.value} · Location unknown`,
+          label: board.moduleId ? `${moduleLabel(board.moduleId)}-${board.location?.slot ?? "?"}` : "Location unknown",
+          macAddress: board.identity.kind === "mac" ? board.identity.value : undefined,
           model: details?.boardModel,
           serialNumber: details?.serialNumber || (board.identity.kind === "serial" ? board.identity.value : undefined),
           firmware: details?.firmware?.version,

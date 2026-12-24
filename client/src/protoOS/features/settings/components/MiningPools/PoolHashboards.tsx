@@ -6,6 +6,7 @@ import Button from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 import Search from "@/shared/components/Search";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { countLabel } from "@/shared/utils/countLabel";
 
 const PAGE_SIZE = 25;
@@ -43,7 +44,11 @@ function HashboardsModal({
     const query = searchText(search);
     return sortedBoards.filter((board) => {
       const location = searchText(board.location ?? "Location unavailable");
-      return location.includes(query) || board.mac.toLowerCase().includes(query);
+      return (
+        location.includes(query) ||
+        board.mac.toLowerCase().includes(query) ||
+        searchText(board.serialNumber ?? "").includes(query)
+      );
     });
   }, [sortedBoards, search]);
   const matchCount = filteredBoards.length;
@@ -126,7 +131,7 @@ function HashboardsModal({
       <div className="mb-4">
         <Search
           id="pool-hashboard-search"
-          label="Search MAC or location"
+          label="Search MAC, serial number or location"
           initValue={search}
           onChange={(value) => {
             setSearch(value);
@@ -134,7 +139,7 @@ function HashboardsModal({
           }}
         />
       </div>
-      <List<PoolBoardAssignment, string, "location" | "mac">
+      <List<PoolBoardAssignment, string, "location" | "mac" | "serialNumber">
         items={visibleBoards}
         itemKey="mac"
         itemName={{ singular: "hashboard", plural: "hashboards on this page" }}
@@ -143,17 +148,17 @@ function HashboardsModal({
         preserveOffPageSelection
         customSelectedItems={selected}
         customSetSelectedItems={setSelection}
-        activeCols={["location", "mac"]}
-        colTitles={{ location: "Location", mac: "MAC address" }}
+        activeCols={["location", "mac", "serialNumber"]}
+        colTitles={{ location: "Location", mac: "MAC address", serialNumber: "Serial number" }}
         stickyBgColor="bg-surface-elevated-base"
         colConfig={{
           location: {
-            width: "w-40 tablet:w-72",
+            width: "w-24 tablet:w-52",
             allowWrap: true,
             component: (board) => board.location ?? "Location unavailable",
           },
           mac: {
-            width: "w-40 tablet:w-48",
+            width: "w-32 wrap-anywhere tablet:w-44",
             allowWrap: true,
             component: ({ mac }) => {
               const blocker = assignmentBlockers?.get(macKey(mac));
@@ -166,6 +171,11 @@ function HashboardsModal({
                 mac
               );
             },
+          },
+          serialNumber: {
+            width: "w-28 wrap-anywhere tablet:w-44",
+            allowWrap: true,
+            component: (board) => board.serialNumber || INACTIVE_PLACEHOLDER,
           },
         }}
         hideTotal

@@ -159,9 +159,17 @@ function getComponentMetrics(type: ComponentType, telemetry: ComponentTelemetry,
   return metrics;
 }
 
-/**
- * Get component metadata from hardware data
- */
+export function hashboardIdentityMetadata(board: HashboardHardware): ComponentMetadata {
+  if (board.identity.kind === "mac") {
+    return {
+      macAddress: { label: "MAC address", value: board.identity.value },
+      serialNumber: { label: "Serial number", value: board.serialNumber?.trim() || undefined },
+    };
+  }
+  return { serialNumber: { label: "Serial Number", value: board.identity.value } };
+}
+
+/** Get component metadata from hardware data. */
 function getComponentMetadata(type: ComponentType, hardware: ComponentHardware): ComponentMetadata {
   const metadata: ComponentMetadata = {};
 
@@ -192,10 +200,7 @@ function getComponentMetadata(type: ComponentType, hardware: ComponentHardware):
       break;
 
     case "hashboard":
-      metadata.serialNumber = {
-        label: (hardware as HashboardHardware).identity.kind === "mac" ? "MAC Address" : "Serial Number",
-        value: (hardware as HashboardHardware).identity.value,
-      };
+      Object.assign(metadata, hashboardIdentityMetadata(hardware as HashboardHardware));
       metadata.model = {
         label: "Model",
         value: (hardware as HashboardHardware).boardModel,

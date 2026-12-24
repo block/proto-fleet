@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ProtoOSStatusModal as StatusModal } from "@/protoOS/components/StatusModal";
+import { hashboardIdentityMetadata } from "@/protoOS/components/StatusModal/utils";
 import TemperatureValue from "@/protoOS/components/TemperatureValue";
 import { useHashboardLayout } from "@/protoOS/features/diagnostic/hashboardLayout";
 import {
@@ -9,6 +10,7 @@ import {
   useMinerHashboard,
   useMinerHashboardAsics,
   useMinerStore,
+  useModuleModel,
 } from "@/protoOS/store";
 import { useErrorsByRef } from "@/protoOS/store/hooks/useMinerStatus";
 import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
@@ -23,10 +25,11 @@ import HashboardCard from "@/shared/components/HashboardCard";
 import HashRateValue from "@/shared/components/HashRateValue";
 import PowerValue from "@/shared/components/PowerValue";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
+import ComponentMetadata from "@/shared/components/StatusModal/ComponentMetadata";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface HashboardStatusCardProps {
-  /** Board identity value: CT1 MAC address or R2 serial number. */
+  /** Board identity value: MAC address or serial number. */
   identifier: string;
   actions?: RowAction[];
   selection?: { checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void };
@@ -51,6 +54,7 @@ function HashboardStatusCard({
   const navigate = useNavigate();
   const [showComponentStatusModal, setShowComponentStatusModal] = useState(false);
   const layout = useHashboardLayout();
+  const moduleModel = useModuleModel();
 
   // Transform protoOS asic data to shared component format
   const asicData = useAsicDataTransform(asics);
@@ -68,7 +72,8 @@ function HashboardStatusCard({
   const position = slot || 0;
   const name = layout.card.title(slot);
 
-  const component = useMinerStore((state) => state.hardware.hashboards.get(getHashboardId(identifier))?.ref);
+  const board = useMinerStore((state) => state.hardware.hashboards.get(getHashboardId(identifier)));
+  const component = board?.ref;
   const errors = useErrorsByRef(component);
   const hasErrors =
     errors.length > 0 ||
@@ -156,6 +161,9 @@ function HashboardStatusCard({
           )
         }
       >
+        {board && (board.identity.kind === "mac" || moduleModel === "ct1") ? (
+          <ComponentMetadata metadata={hashboardIdentityMetadata(board)} />
+        ) : null}
         <AsicTablePreview asics={asicData} minSize={layout.grid.minSize} rowHeight={layout.card.previewRowHeight} />
       </HashboardCard>
       {showComponentStatusModal && component ? (
