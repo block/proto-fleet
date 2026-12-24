@@ -68,6 +68,9 @@ type FleetNodeDiscoveredDeviceFilter struct {
 	CursorID          *int64
 	Limit             *int64
 	ExcludeAuthNeeded bool
+	// IncludeNodeBound adds containers that the requested node already manages.
+	// The store applies it only with a node and Identifiers.
+	IncludeNodeBound bool
 }
 
 type TelemetryScheduler interface {

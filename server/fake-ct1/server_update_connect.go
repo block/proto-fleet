@@ -23,11 +23,12 @@ type connectServerUpdate struct {
 	api *serverUpdateAPI
 }
 
-// connectMetadata carries the two headers Frigate's gateway forwards to the
-// native service: the exact-instance selector and the audit actor.
+// connectMetadata carries the headers Frigate's gateway forwards to the
+// native service: the exact-instance selector, the audit actor and the
+// caller's credential.
 func connectMetadata(ctx context.Context, header http.Header) context.Context {
 	md := metadata.MD{}
-	for _, key := range []string{serverIDHeader, actorHeader} {
+	for _, key := range []string{serverIDHeader, actorHeader, authorizationHeader} {
 		if values := header.Values(key); len(values) > 0 {
 			md.Set(key, values...)
 		}

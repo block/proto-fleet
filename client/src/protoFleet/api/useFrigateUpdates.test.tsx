@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   startUpdate: vi.fn(),
   retryUpdate: vi.fn(),
   cancelUpdate: vi.fn(),
+  pair: vi.fn(),
   handleAuthErrors: vi.fn(({ onError, error }: { onError?: (error: unknown) => void; error: unknown }) =>
     onError?.(error),
   ),
@@ -34,6 +35,7 @@ vi.mock("@/protoFleet/api/clients", () => ({
     retryUpdate: mocks.retryUpdate,
     cancelUpdate: mocks.cancelUpdate,
   },
+  pairingClient: { pair: mocks.pair },
 }));
 vi.mock("@/protoFleet/store", () => ({
   useAuthErrors: () => ({ handleAuthErrors: mocks.handleAuthErrors }),
@@ -235,5 +237,18 @@ describe("useFrigateUpdateActions", () => {
 
     expect(mocks.getSupport.mock.calls[0][0]).toEqual({ deviceIdentifier: "ct1", packageId: "" });
     expect(mocks.getSupport.mock.calls[1][0]).toEqual({ deviceIdentifier: "ct1", packageId: "pkg" });
+  });
+
+  it("saves an update token as a credential with an empty username for one container", async () => {
+    mocks.pair.mockResolvedValueOnce({ failedDeviceIds: [] }).mockResolvedValueOnce({ failedDeviceIds: ["ct1"] });
+    const { result } = renderHook(() => useFrigateUpdateActions());
+
+    await expect(result.current.saveUpdateToken("ct1", "update-token-1")).resolves.toBe(true);
+    await expect(result.current.saveUpdateToken("ct1", "update-token-1")).resolves.toBe(false);
+
+    expect(mocks.pair.mock.calls[0][0]).toEqual({
+      credentials: { username: "", password: "update-token-1" },
+      deviceSelector: { selectionType: { case: "includeDevices", value: { deviceIdentifiers: ["ct1"] } } },
+    });
   });
 });

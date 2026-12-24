@@ -371,21 +371,11 @@ WHERE fnd.device_id = $1
   AND fnd.org_id = $2;
 
 -- name: ListFleetNodeDiscoveredDevices :many
--- Fleet-node-discovered devices available for pairing or credential retry. A
--- discovered device is excluded when ANY live device row is cloud-paired-like
--- or bound to another node. A row bound to the requesting node surfaces only
--- in AUTHENTICATION_NEEDED so recovery-triggered failures remain retryable.
--- Other AUTHENTICATION_NEEDED rows also surface for retry. Inverse of
--- CountActiveUnpairedDiscoveredDevices, which excludes fleet-node rows.
--- The exclusions use NOT EXISTS so a device with more than one live row is
--- judged across all of them, not just the joined row. They match by
--- discovered_device_id OR device_identifier: a paired device whose original
--- discovery row was soft-deleted and re-created by a node keeps the same
--- identifier but a different linkage, and must not be dispatched for pairing
--- (the node would mutate a miner persistence then rejects). DISTINCT ON (dd.id) with
--- the d.id DESC tie-breaker yields one deterministic row per discovered device
--- (the latest live device's pairing_status). Paginates by ascending id; a NULL
--- limit returns all rows (the pairing batch path needs every candidate).
+-- List unpaired devices and authentication retries. Only an explicit selection
+-- with a credential can also reach a healthy container on its own node.
+-- Check all live devices, not just the latest row that supplies pairing_status.
+-- A re-created discovery row can have the same identifier but a different ID.
+-- Do not dispatch a command that would change a device before persistence fails.
 WITH candidate AS (
   SELECT DISTINCT ON (dd.id)
          dd.id,
@@ -413,7 +403,8 @@ WITH candidate AS (
     AND dd.is_active = TRUE
     AND dd.deleted_at IS NULL
     AND dd.discovered_by_fleet_node_id IS NOT NULL
-    AND NOT EXISTS (
+    AND ((
+      NOT EXISTS (
         SELECT 1
         FROM device db
         JOIN fleet_node_device fnd ON fnd.device_id = db.id AND fnd.org_id = dd.org_id
@@ -428,8 +419,8 @@ WITH candidate AS (
               AND fnd.fleet_node_id != sqlc.narg('fleet_node_id')::bigint
             )
           )
-    )
-    AND NOT EXISTS (
+      )
+      AND NOT EXISTS (
         SELECT 1
         FROM device dpd
         JOIN device_pairing dpp ON dpp.device_id = dpd.id
@@ -437,7 +428,26 @@ WITH candidate AS (
                OR (dpd.device_identifier = dd.device_identifier AND dpd.org_id = dd.org_id))
           AND dpd.deleted_at IS NULL
           AND dpp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD')
-    )
+      )
+    ) OR (
+      COALESCE(sqlc.narg('include_node_bound')::bool, FALSE)
+      AND sqlc.narg('fleet_node_id')::bigint IS NOT NULL
+      AND sqlc.narg('identifiers')::text[] IS NOT NULL
+      AND dd.device_class = 2
+      AND d.org_id = dd.org_id
+      AND d.discovered_device_id = dd.id
+      AND NOT EXISTS (
+        SELECT 1
+        FROM device od
+        LEFT JOIN fleet_node_device owner
+          ON owner.device_id = od.id AND owner.org_id = dd.org_id
+          AND owner.fleet_node_id = sqlc.narg('fleet_node_id')::bigint
+        WHERE (od.discovered_device_id = dd.id
+               OR (od.device_identifier = dd.device_identifier AND od.org_id = dd.org_id))
+          AND od.deleted_at IS NULL
+          AND (od.discovered_device_id IS DISTINCT FROM dd.id OR owner.device_id IS NULL)
+      )
+    ))
     AND (sqlc.narg('fleet_node_id')::bigint IS NULL OR dd.discovered_by_fleet_node_id = sqlc.narg('fleet_node_id')::bigint)
     -- pair-all without operator credentials can't satisfy AUTHENTICATION_NEEDED rows
     -- (they were already attempted and need credentials). Excluding them keeps a
