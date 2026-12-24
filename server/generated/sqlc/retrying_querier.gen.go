@@ -11630,6 +11630,18 @@ func (q *retryingQuerier) LockMiningGroupState(ctx context.Context, arg LockMini
 	return result, err
 }
 
+func (q *retryingQuerier) LockModuleRenameSite(ctx context.Context, arg LockModuleRenameSiteParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "LockModuleRenameSite", func() error {
+		callResult, callErr := q.next.LockModuleRenameSite(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) LockPermissionAssignmentsForShare(ctx context.Context, arg LockPermissionAssignmentsForShareParams) ([]int64, error) {
 	var result []int64
 	err := q.retrier.RetryQuery(ctx, "LockPermissionAssignmentsForShare", func() error {

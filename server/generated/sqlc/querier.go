@@ -2439,6 +2439,8 @@ type Querier interface {
 	LockMinerBindingPairing(ctx context.Context, deviceID int64) ([]int64, error)
 	LockMinerBindingRoutes(ctx context.Context, deviceID int64) ([]int64, error)
 	LockMiningGroupState(ctx context.Context, arg LockMiningGroupStateParams) (ContainerMiningGroupState, error)
+	// Take the activity event's site lock before the device lock.
+	LockModuleRenameSite(ctx context.Context, arg LockModuleRenameSiteParams) (int64, error)
 	// Same lock order as the update check, with compatible reader locks.
 	LockPermissionAssignmentsForShare(ctx context.Context, arg LockPermissionAssignmentsForShareParams) ([]int64, error)
 	// After locking the user, lock assignments by ID, then roles by ID.

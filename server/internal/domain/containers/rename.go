@@ -83,13 +83,6 @@ func (s *Service) RenameModule(ctx context.Context, orgID, moduleID int64, name 
 	if site != nil {
 		params.SiteID = sql.NullInt64{Int64: *site, Valid: true}
 	}
-	renamed, err := s.store.RenameContainerModule(ctx, params)
-	if err != nil {
-		return err
-	}
-	if renamed == 0 {
-		return fleeterror.NewNotFoundError("module not found")
-	}
 	event := activitymodels.Event{
 		Category:       activitymodels.CategoryFleetManagement,
 		Type:           "module.renamed",
@@ -97,10 +90,35 @@ func (s *Service) RenameModule(ctx context.Context, orgID, moduleID int64, name 
 		SiteID:         site,
 		Description:    "Rename module",
 		Metadata:       map[string]any{"module_id": moduleID, "name": name, "custom_name_cleared": name == ""},
+		UseInsertTime:  true,
 	}
 	activity.StampActor(ctx, &event)
-	s.activity.Log(ctx, event)
-	return nil
+
+	// Commit the name and its activity event together. Cancellation can
+	// interrupt the client while PostgreSQL is still running the update.
+	return s.store.RunInTx(ctx, func(txCtx context.Context) error {
+		if site != nil {
+			// Site deletion locks the site before it unassigns devices.
+			err := s.store.LockModuleRenameSite(txCtx, orgID, *site)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fleeterror.NewNotFoundError("module not found")
+			}
+			if err != nil {
+				return err
+			}
+		}
+		renamed, err := s.store.RenameContainerModule(txCtx, params)
+		if err != nil {
+			return err
+		}
+		if renamed == 0 {
+			return fleeterror.NewNotFoundError("module not found")
+		}
+		if s.activity == nil {
+			return nil
+		}
+		return s.activity.LogStrict(txCtx, event)
+	})
 }
 
 // cleanName trims a display name and applies the rules that container and
