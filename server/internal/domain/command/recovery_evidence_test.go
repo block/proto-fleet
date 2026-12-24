@@ -18,6 +18,10 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	"github.com/block/proto-fleet/server/internal/domain/session"
+	"github.com/block/proto-fleet/server/internal/domain/sites"
+	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
+	modelsV2 "github.com/block/proto-fleet/server/internal/domain/telemetry/models/v2"
+	"github.com/block/proto-fleet/server/internal/infrastructure/timescaledb"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
 )
@@ -84,6 +88,12 @@ func (f *recoveryEvidenceTest) install(t *testing.T, board, module, site int64, 
 	if removed.IsZero() {
 		f.move(t, site)
 		seen = f.now
+		// The poll that read the board also found the container at this site. The
+		// move above is in the past here, so do not compare it with the poll.
+		_, err := f.conn.ExecContext(t.Context(), `UPDATE container_inventory SET observed_at=$2 WHERE device_id=$1`, f.deviceID, seen)
+		require.NoError(t, err)
+		_, err = f.conn.ExecContext(t.Context(), `UPDATE container_site_change SET site_known_from=$2 WHERE device_id=$1`, f.deviceID, seen)
+		require.NoError(t, err)
 	}
 	return f.record(t, board, module, 1, site, installed, seen, removed)
 }
@@ -252,12 +262,19 @@ func TestRecoveryEvidenceAfterAMoveThatNoPollHasSeen(t *testing.T) {
 	f.captured(evidenceTestMAC, f.now.Add(time.Microsecond), f.now)
 	atLastPoll := BoardRecoveryEvidence{InstallationID: installation, Summary: f.reader.result.Evidence.Snapshots[1]}
 
-	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA, f.siteB))
-	require.NoError(t, err)
-	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{atLastPoll}, UnknownSite: 1}, list)
-	list, err = f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadEverywhere())
-	require.NoError(t, err)
-	require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{{Summary: f.reader.result.Evidence.Snapshots[0]}, atLastPoll}}, list)
+	// A move from before migration 1131 has no record. The result is the same.
+	for _, recorded := range []bool{true, false} {
+		if !recorded {
+			_, err := f.conn.ExecContext(t.Context(), `DELETE FROM container_site_change WHERE device_id=$1`, f.deviceID)
+			require.NoError(t, err)
+		}
+		list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA, f.siteB))
+		require.NoError(t, err)
+		require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{atLastPoll}, UnknownSite: 1}, list, "recorded: %v", recorded)
+		list, err = f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadEverywhere())
+		require.NoError(t, err)
+		require.Equal(t, BoardRecoveryEvidenceList{Snapshots: []BoardRecoveryEvidence{{Summary: f.reader.result.Evidence.Snapshots[0]}, atLastPoll}}, list, "recorded: %v", recorded)
+	}
 }
 
 // The container left site A and came back. Its earlier time at that site does not
@@ -285,6 +302,201 @@ func TestRecoveryEvidenceAfterAReturnToAnEarlierSite(t *testing.T) {
 		Snapshots:   []BoardRecoveryEvidence{{InstallationID: last, Summary: snapshots[0]}, {InstallationID: first, Summary: snapshots[4]}},
 		UnknownSite: 2, // Days 3 and 9. Day 6 was at site B.
 	}, list)
+}
+
+// evidenceMoves is a container without fixture hardware. The sites service moves
+// it, and the inventory store accepts its polls, as in production.
+type evidenceMoves struct {
+	*recoveryEvidenceTest
+	store *timescaledb.TimescaleTelemetryStore
+	sites *sites.Service
+}
+
+func setupEvidenceMoves(t *testing.T) *evidenceMoves {
+	t.Helper()
+	base, reader := setupControllerRecordsTest(t)
+	store, err := timescaledb.NewTelemetryStore(base.conn, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	service := sites.NewService(sqlstores.NewSQLSiteStore(base.conn), sqlstores.NewSQLBuildingStore(base.conn), sqlstores.NewSQLCollectionStore(base.conn), nil, nil, sqlstores.NewSQLTransactor(base.conn), nil)
+	return &evidenceMoves{recoveryEvidenceTest: &recoveryEvidenceTest{containerMiningSiteTest: base, reader: reader}, store: store, sites: service}
+}
+
+func (f *evidenceMoves) assign(ctx context.Context, site *int64) error {
+	_, err := f.sites.AssignContainersToSite(ctx, f.orgID, site, []string{f.identifier}, func(context.Context, *int64) error { return nil })
+	return err
+}
+
+func (f *evidenceMoves) poll(t *testing.T, container string, at time.Time, modules ...sdk.ContainerModule) {
+	t.Helper()
+	for i := range modules {
+		modules[i].Position = int32(i + 1) //nolint:gosec // A test has at most two modules.
+		for j := range modules[i].Hashboards {
+			modules[i].Hashboards[j].ObservedAt = at
+		}
+	}
+	require.NoError(t, f.store.StoreDeviceMetrics(t.Context(), modelsV2.DeviceMetrics{DeviceIdentifier: container, Timestamp: at, Health: modelsV2.HealthHealthyActive,
+		Container: &sdk.ContainerSnapshot{ObservedAt: at, TopologyComplete: true, Tanks: []sdk.ContainerTank{{Position: 1, Modules: modules}}}}))
+}
+
+func evidenceModule(id, mac, serial string) sdk.ContainerModule {
+	return sdk.ContainerModule{ReportedID: id, Hashboards: []sdk.ContainerHashboard{{Position: 1, Occupancy: "occupied", MACAddress: mac, Serial: serial}}}
+}
+
+// between returns a time that is clearly after the step before it and before the
+// step after it. The database stamps a site change with its own clock.
+func between() time.Time {
+	const clockGap = 100 * time.Millisecond
+	time.Sleep(clockGap)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	time.Sleep(clockGap)
+	return at
+}
+
+// requireKnownAtSiteA reads one snapshot for each time. A caller with access at
+// site A gets only the known ones. A caller with access everywhere gets all.
+func (f *evidenceMoves) requireKnownAtSiteA(t *testing.T, known, unknown []time.Time) {
+	t.Helper()
+	var board int64
+	require.NoError(t, f.conn.QueryRowContext(t.Context(), `SELECT hashboard_id FROM hashboard_identity WHERE org_id=$1 AND kind='mac' AND value=$2`, f.orgID, evidenceTestMAC).Scan(&board))
+	f.captured(evidenceTestMAC, slices.Concat(known, unknown)...)
+	snapshots := f.reader.result.Evidence.Snapshots
+	list, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadAt(f.siteA))
+	require.NoError(t, err)
+	require.Equal(t, len(unknown), list.UnknownSite)
+	require.Len(t, list.Snapshots, len(known))
+	for i, snapshot := range list.Snapshots {
+		require.Equal(t, snapshots[i], snapshot.Summary)
+		require.NotZero(t, snapshot.InstallationID)
+	}
+	all, err := f.svc.ListBoardRecoveryEvidence(f.ctx(t), f.identifier, board, canReadEverywhere())
+	require.NoError(t, err)
+	require.Zero(t, all.UnknownSite)
+	require.Len(t, all.Snapshots, len(snapshots))
+
+	for _, at := range unknown {
+		f.snapshot(at, "{}")
+		_, _, err = f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", canReadAt(f.siteA))
+		require.True(t, fleeterror.IsForbiddenError(err), "got %v", err)
+		require.ErrorContains(t, err, "at every site")
+		_, document, err := f.svc.GetBoardRecoveryEvidence(f.ctx(t), f.identifier, board, "snapshot-1", canReadEverywhere())
+		require.NoError(t, err)
+		require.Equal(t, "{}", string(document))
+	}
+}
+
+// The container leaves site A and returns, and no poll finds it in between. Its
+// installation stays open, so only the recorded site changes show the stay.
+func TestRecoveryEvidenceFromAStayThatNoPollFound(t *testing.T) {
+	f := setupEvidenceMoves(t)
+	const other = "other-controller"
+	f.addContainer(t, other)
+	var known, unknown []time.Time
+	poll := func() {
+		t.Helper()
+		at := between()
+		f.poll(t, f.identifier, at, evidenceModule("module", evidenceTestMAC, ""))
+		known = append(known, at)
+	}
+	// Fleet does not know the site from the last poll before the container leaves
+	// until the first one after it returns.
+	stay := func(site *int64, during func()) {
+		t.Helper()
+		unknown = append(unknown, between())
+		require.NoError(t, f.assign(t.Context(), site))
+		unknown = append(unknown, between())
+		during()
+		require.NoError(t, f.assign(t.Context(), &f.siteA))
+		unknown = append(unknown, between())
+	}
+
+	require.NoError(t, f.assign(t.Context(), &f.siteA))
+	poll()
+	stay(&f.siteB, func() {})
+	poll()
+	stay(nil, func() {})
+	poll()
+	stay(&f.siteB, func() {
+		_, err := f.sites.DeleteSite(t.Context(), f.orgID, f.siteB)
+		require.NoError(t, err)
+		unknown = append(unknown, between())
+	})
+	poll()
+	stay(nil, func() {}) // No poll has found the container since.
+	f.poll(t, other, between(), evidenceModule("other-module", "02:c1:00:00:00:02", ""))
+	unknown = append(unknown, between())
+	f.requireKnownAtSiteA(t, known, unknown)
+
+	var installations int
+	require.NoError(t, f.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM hashboard_installation WHERE device_id=$1`, f.deviceID).Scan(&installations))
+	require.Equal(t, 1, installations, "the installation alone does not show the stays")
+}
+
+// Polls find the container at site B, but they cannot read the board that was in
+// it at site A. They do not show that the board's time at site A continued.
+func TestRecoveryEvidenceFromAStayWithoutBoardEvidence(t *testing.T) {
+	unreadable := func() sdk.ContainerModule { return evidenceModule("", "", "") }
+	conflicting := func() sdk.ContainerModule { return evidenceModule("replacement", evidenceTestMAC, "serial-b") }
+	for name, polls := range map[string][2][]sdk.ContainerModule{
+		"no readable board":                       {{unreadable()}, {unreadable()}},
+		"replacement with a conflicting identity": {{conflicting()}, {conflicting()}},
+		"another module is readable at first": {
+			{conflicting(), evidenceModule("second", "02:c1:00:00:00:02", "")},
+			{conflicting(), {ReportedID: "second"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setupEvidenceMoves(t)
+			require.NoError(t, f.assign(t.Context(), &f.siteA))
+			before := between()
+			f.poll(t, f.identifier, before, evidenceModule("module", evidenceTestMAC, "serial-a"))
+			require.NoError(t, f.assign(t.Context(), &f.siteB))
+			f.poll(t, f.identifier, between(), polls[0]...)
+			away := between()
+			f.poll(t, f.identifier, between(), polls[1]...)
+			require.NoError(t, f.assign(t.Context(), &f.siteA))
+			after := between()
+			f.poll(t, f.identifier, after, evidenceModule("module", evidenceTestMAC, "serial-a"))
+			f.requireKnownAtSiteA(t, []time.Time{before, after}, []time.Time{away})
+		})
+	}
+}
+
+// Fleet collects a poll at site B and stores it after the container returned to
+// site A. The poll does not show that the container was at site A.
+func TestRecoveryEvidenceAfterAPollFromBeforeTheReturn(t *testing.T) {
+	for name, waits := range map[string]bool{"the return is immediate": false, "the return waits for a lock": true} {
+		t.Run(name, func(t *testing.T) {
+			f := setupEvidenceMoves(t)
+			require.NoError(t, f.assign(t.Context(), &f.siteA))
+			before := between()
+			f.poll(t, f.identifier, before, evidenceModule("module", evidenceTestMAC, ""))
+			require.NoError(t, f.assign(t.Context(), &f.siteB))
+
+			lock, err := f.conn.BeginTx(t.Context(), nil)
+			require.NoError(t, err)
+			defer func() { _ = lock.Rollback() }()
+			returned := make(chan error, 1)
+			if waits {
+				_, err = lock.ExecContext(t.Context(), `SELECT 1 FROM site WHERE id=$1 FOR UPDATE`, f.siteA)
+				require.NoError(t, err)
+				go func() { returned <- f.assign(t.Context(), &f.siteA) }()
+			}
+			late := between()
+			away := between()
+			require.Empty(t, returned, "the return must still wait")
+			require.NoError(t, lock.Rollback())
+			if !waits {
+				returned <- f.assign(t.Context(), &f.siteA)
+			}
+			require.NoError(t, <-returned)
+			f.poll(t, f.identifier, late, evidenceModule("module", evidenceTestMAC, ""))
+			f.requireKnownAtSiteA(t, []time.Time{before}, []time.Time{away, between()})
+
+			after := between()
+			f.poll(t, f.identifier, after, evidenceModule("module", evidenceTestMAC, ""))
+			f.requireKnownAtSiteA(t, []time.Time{before, after}, []time.Time{away})
+		})
+	}
 }
 
 // Fleet can keep an installation open after its module retires, and the clocks of

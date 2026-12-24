@@ -123,6 +123,9 @@ func (s *Service) readRecoveryEvidence(ctx context.Context, identifier string, h
 			if access, err = authorizeEvidence(ctx, rows, periods, authorize); err != nil {
 				return sdk.ControllerRecordsRequest{}, err
 			}
+			if access.changes, err = q.ListContainerSiteChanges(ctx, target.ID); err != nil {
+				return sdk.ControllerRecordsRequest{}, err
+			}
 			// The controller selects snapshots by MAC address. As for board
 			// identify, a board must have exactly one to be addressable.
 			if len(rows[0].MacAddresses) != 1 {
@@ -161,6 +164,7 @@ func (s *Service) readRecoveryEvidence(ctx context.Context, identifier string, h
 type evidenceAccess struct {
 	installations []sqlc.ListContainerHashboardInstallationsRow
 	periods       []sqlc.ListContainerSitePeriodsRow
+	changes       []sqlc.ListContainerSiteChangesRow
 	// Access to controller logs at each site of the above. A container without a
 	// site can be at any of them, so no site needs access everywhere.
 	readable   map[sql.NullInt64]bool
@@ -216,10 +220,16 @@ type evidencePlace struct {
 
 // placeAt returns where the container was at a time. Fleet knows its site only
 // while polls saw it there. It does not know the site before its first poll,
-// between the last poll at one site and the first at the next, or while the
-// container has no site. A snapshot from then can be from any site, so it needs
-// access at every site.
+// between the last poll before a site change and the first one after it, or while
+// the container has no site. A snapshot from then can be from any site, so it
+// needs access at every site.
 func (a evidenceAccess) placeAt(at time.Time) evidencePlace {
+	// The periods alone do not show a change that the container undid before a poll.
+	for _, change := range a.changes {
+		if at.After(change.SiteKnownUntil) && (!change.SiteKnownFrom.Valid || at.Before(change.SiteKnownFrom.Time)) {
+			return evidencePlace{readable: a.everywhere}
+		}
+	}
 	place, seen := evidencePlace{siteKnown: true, readable: true}, false
 	for _, period := range a.periods {
 		if !at.Before(period.SeenFrom) && (period.AtCurrentSite || !at.After(period.SeenUntil)) {
