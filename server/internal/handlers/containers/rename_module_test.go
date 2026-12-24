@@ -175,6 +175,31 @@ func TestRenameModule(t *testing.T) {
 		require.Equal(t, recorded, events(t))
 	})
 
+	t.Run("rolls back the name and activity when commit fails", func(t *testing.T) {
+		before := names("")
+		recorded := events(t)
+		_, err := db.ExecContext(ctx, `
+			CREATE FUNCTION reject_module_rename_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				RAISE EXCEPTION 'module rename commit rejected';
+			END $$;
+			CREATE CONSTRAINT TRIGGER reject_module_rename_commit AFTER UPDATE ON container_module
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_module_rename_commit()`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.ExecContext(ctx, `
+				DROP TRIGGER reject_module_rename_commit ON container_module;
+				DROP FUNCTION reject_module_rename_commit()`)
+			require.NoError(t, err)
+		})
+
+		err = rename(operator, moduleID, "Commit rejected")
+		require.ErrorContains(t, err, "error committing tx")
+		require.ErrorContains(t, err, "module rename commit rejected")
+		require.Equal(t, before, names(""))
+		require.Equal(t, recorded, events(t))
+	})
+
 	t.Run("keeps the name across polls", func(t *testing.T) {
 		poll(base.Add(10*time.Second), 1)
 		require.Equal(t, []string{"Container rename-serial T1 M2", "Spare PSU bay"}, names(""))
@@ -274,12 +299,13 @@ func TestRenameModule(t *testing.T) {
 		}, 5*time.Second, 10*time.Millisecond)
 		return pid
 	}
+	const blockedName = "Former site"
 	startRename := func(t *testing.T) (context.CancelFunc, <-chan error) {
 		t.Helper()
 		caller, cancel := context.WithTimeout(operator, 10*time.Second)
 		t.Cleanup(cancel)
 		result := make(chan error, 1)
-		go func() { result <- rename(caller, moduleID, "Former site") }()
+		go func() { result <- rename(caller, moduleID, blockedName) }()
 		return cancel, result
 	}
 	receiveRename := func(t *testing.T, result <-chan error) error {
@@ -344,6 +370,26 @@ func TestRenameModule(t *testing.T) {
 			require.Equal(t, recorded, events(t))
 		})
 	}
+
+	t.Run("records the rename time after the site move rolls back", func(t *testing.T) {
+		recorded := events(t)
+		move, blockerPID := moveDevice(t)
+		_, result := startRename(t)
+		waitForRename(t, blockerPID)
+
+		var activityStart time.Time
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT clock_timestamp()`).Scan(&activityStart))
+		require.NoError(t, move.Rollback())
+		require.NoError(t, receiveRename(t, result))
+		t.Cleanup(func() { require.NoError(t, rename(operator, moduleID, "")) })
+
+		require.Equal(t, []string{blockedName}, names(blockedName))
+		require.Equal(t, append(recorded, renameEvent{siteID: sql.NullInt64{Int64: site.ID, Valid: true}, name: blockedName}), events(t))
+		var createdAt time.Time
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT created_at FROM activity_log
+			WHERE organization_id=$1 AND event_type='module.renamed' AND metadata->>'name'=$2`, orgID, blockedName).Scan(&createdAt))
+		require.False(t, createdAt.Before(activityStart), "activity timestamp %s precedes %s", createdAt, activityStart)
+	})
 
 	t.Run("waits for the site lock before locking the device", func(t *testing.T) {
 		before := names("")

@@ -17,7 +17,7 @@ WITH inserted AS (
         scope_type, scope_label, scope_count,
         actor_type, user_id, username,
         organization_id, metadata, batch_id,
-        site_id, multi_site
+        site_id, multi_site, created_at
     ) VALUES (
         sqlc.arg('event_id'),
         sqlc.arg('event_category'), sqlc.arg('event_type'), sqlc.arg('description'),
@@ -25,7 +25,8 @@ WITH inserted AS (
         sqlc.arg('scope_type'), sqlc.arg('scope_label'), sqlc.arg('scope_count'),
         sqlc.arg('actor_type'), sqlc.arg('user_id'), sqlc.arg('username'),
         sqlc.arg('organization_id'), sqlc.arg('metadata'), sqlc.arg('batch_id'),
-        sqlc.arg('site_id'), sqlc.arg('multi_site')
+        sqlc.arg('site_id'), sqlc.arg('multi_site'),
+        CASE WHEN sqlc.arg('use_insert_time')::boolean THEN statement_timestamp() ELSE CURRENT_TIMESTAMP END
     )
     RETURNING id, organization_id
 ),

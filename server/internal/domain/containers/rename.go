@@ -90,6 +90,7 @@ func (s *Service) RenameModule(ctx context.Context, orgID, moduleID int64, name 
 		SiteID:         site,
 		Description:    "Rename module",
 		Metadata:       map[string]any{"module_id": moduleID, "name": name, "custom_name_cleared": name == ""},
+		UseInsertTime:  true,
 	}
 	activity.StampActor(ctx, &event)
 

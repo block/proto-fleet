@@ -126,6 +126,10 @@ type Event struct {
 	OrganizationID *int64
 	Metadata       map[string]any
 
+	// UseInsertTime records when the insert starts. Set it when the
+	// transaction can wait before it writes the event.
+	UseInsertTime bool
+
 	// IdempotencyKey makes retries converge on one activity row when non-empty.
 	// Callers must make it globally unique for each logical event, normally by
 	// namespacing it with the event type and a globally unique resource ID. The
