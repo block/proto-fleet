@@ -372,8 +372,8 @@ func minimumCommandProtocolVersion(mc *gatewaypb.MinerCommand) (gatewaypb.Comman
 		if r, err := sdk.DecodeContainerPowerFeedRequest(feed.Request); err == nil && r.ReadOnly() {
 			version = PowerFeedInspectCommandProtocolVersion
 		}
-	} else if mc.GetControllerRecords() != nil {
-		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V11
+	} else if records := mc.GetControllerRecords(); records != nil {
+		version = controllerRecordsCommandVersion(records)
 	} else if mc.GetSetBoardIdentify() != nil {
 		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V10
 	} else if mc.GetVerifyPoolsCleared() != nil {

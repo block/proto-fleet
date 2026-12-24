@@ -392,7 +392,10 @@ var SensitiveBodyProcedures = map[string]bool{
 	sitesv1connect.SiteServiceSetInfrastructureControlSubnetsProcedure:               true,
 	// Controller logs and audit events carry operator identities, client
 	// addresses and free-form controller text; Fleet relays them without
-	// keeping a copy, including in debug logs.
+	// keeping a copy, including in debug logs. Recovery snapshots contain
+	// controller log lines too.
 	containersv1connect.ContainerServiceGetControllerLogsProcedure:         true,
 	containersv1connect.ContainerServiceListControllerAuditEventsProcedure: true,
+	containersv1connect.ContainerServiceListBoardRecoveryEvidenceProcedure: true,
+	containersv1connect.ContainerServiceGetBoardRecoveryEvidenceProcedure:  true,
 }

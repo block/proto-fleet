@@ -34,11 +34,13 @@ import (
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1/fleetnodegatewayv1connect"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/deviceendpoints"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/miner/remotenode"
 	"github.com/block/proto-fleet/server/internal/domain/plugins"
+	"github.com/block/proto-fleet/server/internal/testutil/ct1sim"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
@@ -48,48 +50,6 @@ import (
 // node is replaced: each command goes from the handle to the handler directly.
 
 const ct1NodeClusterID = "7900e1a3-5be9-4a6b-b640-eaf3d959333b"
-
-var ct1NodeBinaries struct {
-	sync.Once
-	simulator, pluginDir string
-	err                  error
-}
-
-// buildCT1NodeBinaries builds the simulator and the Proto plugin once.
-func buildCT1NodeBinaries(t *testing.T) (simulator, pluginDir string) {
-	t.Helper()
-	b := &ct1NodeBinaries
-	b.Do(func() {
-		root, err := filepath.Abs("../../..")
-		if err != nil {
-			b.err = err
-			return
-		}
-		dir, err := os.MkdirTemp("", "ct1-through-node-*") //nolint:usetesting // Shared by every test in the package.
-		if err != nil {
-			b.err = err
-			return
-		}
-		b.simulator, b.pluginDir = filepath.Join(dir, "fake-ct1"), filepath.Join(dir, "plugins")
-		if b.err = os.Mkdir(b.pluginDir, 0o750); b.err != nil {
-			return
-		}
-		for _, build := range []struct{ source, target, workspace string }{
-			{"server/fake-ct1", b.simulator, "off"}, // The simulator is a separate module.
-			{"plugin/proto", filepath.Join(b.pluginDir, "proto-plugin"), filepath.Join(root, "go.work")},
-		} {
-			cmd := exec.Command("go", "build", "-o", build.target, ".")
-			cmd.Dir = filepath.Join(root, build.source)
-			cmd.Env = append(os.Environ(), "GOWORK="+build.workspace)
-			if output, err := cmd.CombinedOutput(); err != nil {
-				b.err = fmt.Errorf("build %s: %w: %s", build.source, err, output)
-				return
-			}
-		}
-	})
-	require.NoError(t, b.err)
-	return b.simulator, b.pluginDir
-}
 
 // ct1NodeArtifacts is Fleet's artifact download for the node. It serves an
 // artifact only to the command that Fleet granted it to.
@@ -162,12 +122,13 @@ type ct1NodeLink struct {
 	run       *RunCmd
 	client    gatewayClient
 	artifacts *ct1NodeArtifacts
+	version   pb.CommandProtocolVersion // the newest protocol the node speaks
 	mu        sync.Mutex
 	writes    []commandtype.Type
 }
 
 func (l *ct1NodeLink) SendCommand(ctx context.Context, _ int64, version pb.CommandProtocolVersion, cmd *pb.ControlCommand) (*pb.ControlAck, error) {
-	if version > latestCommandProtocolVersion {
+	if version > l.version {
 		return nil, control.ErrCommandProtocolUpgradeRequired
 	}
 	if err := protovalidate.Validate(cmd); err != nil {
@@ -216,13 +177,14 @@ type ct1BehindNode struct {
 	artifacts *ct1NodeArtifacts
 	driver    sdk.Driver
 	info      sdk.DeviceInfo
+	stop      func() // takes the controller offline
 }
 
 // startCT1BehindNode starts the simulator with env and returns Fleet's handle
 // for it. With pair set, the container is an HA pair of controllers.
 func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 	t.Helper()
-	simulator, pluginDir := buildCT1NodeBinaries(t)
+	simulator, pluginDir := ct1sim.Build(t)
 	// Reserve four free ports, and release them just before the simulator starts.
 	ports := make([]int32, 4)
 	reserved := make([]net.Listener, len(ports))
@@ -258,7 +220,8 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 		require.NoError(t, l.Close())
 	}
 	require.NoError(t, process.Start())
-	t.Cleanup(func() { _ = process.Process.Kill(); _ = process.Wait() })
+	stop := func() { _ = process.Process.Kill(); _ = process.Wait() }
+	t.Cleanup(stop)
 	listening := ports[:2]
 	if pair {
 		listening = ports
@@ -293,12 +256,13 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 		run:       &RunCmd{driverGetter: fakeDriverGetter{d: plugin.Driver}, minerSecrets: nodeSecretProvider{}, firmwareTempRoot: t.TempDir()},
 		client:    fleetnodegatewayv1connect.NewFleetNodeGatewayServiceClient(gateway.Client(), gateway.URL),
 		artifacts: artifacts,
+		version:   latestCommandProtocolVersion,
 	}
 	config.Sender, config.WriteGate = link, link.writeGate
 	miner, err := remotenode.New(config)
 	require.NoError(t, err)
-	info := sdk.DeviceInfo{DeviceClass: sdk.DeviceClassContainer, Host: "127.0.0.1", Port: ports[0], URLScheme: "http", RPCPort: ports[1], SerialNumber: "pair-a"}
-	return &ct1BehindNode{miner: miner, link: link, artifacts: artifacts, driver: plugin.Driver, info: info}
+	info := sdk.DeviceInfo{DeviceClass: sdk.DeviceClassContainer, Host: "127.0.0.1", Port: ports[0], URLScheme: "http", RPCPort: ports[1], SerialNumber: "pair-a", Endpoints: deviceendpoints.ToSDK(config.Endpoints)}
+	return &ct1BehindNode{miner: miner, link: link, artifacts: artifacts, driver: plugin.Driver, info: info, stop: stop}
 }
 
 func TestCT1SimulatorControllerSoftwareUpdateThroughNode(t *testing.T) {
