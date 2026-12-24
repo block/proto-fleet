@@ -1,6 +1,9 @@
 import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
 import type { DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
-import { UNASSIGNED_URL_VALUE } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
+import {
+  RACK_WITHOUT_BUILDING_LABEL,
+  UNASSIGNED_URL_VALUE,
+} from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
 import {
   TELEMETRY_FILTER_BOUNDS,
   type TelemetryFilterKey,
@@ -85,9 +88,9 @@ const lookupDeviceSetLabels = (ids: string[], deviceSets: DeviceSet[]): string[]
   return ids.map((id) => (id === UNASSIGNED_URL_VALUE ? "Unassigned" : (labelById.get(id) ?? `#${id}`)));
 };
 
-const lookupNamedLabels = (ids: string[], items: FilterLabelSource[]): string[] => {
+const lookupNamedLabels = (ids: string[], items: FilterLabelSource[], unassignedLabel = "Unassigned"): string[] => {
   const labelById = new Map<string, string>(items.map((item) => [item.id, item.label]));
-  return ids.map((id) => (id === UNASSIGNED_URL_VALUE ? "Unassigned" : (labelById.get(id) ?? `#${id}`)));
+  return ids.map((id) => (id === UNASSIGNED_URL_VALUE ? unassignedLabel : (labelById.get(id) ?? `#${id}`)));
 };
 
 const dedupedSorted = (params: URLSearchParams, key: string): string[] =>
@@ -122,7 +125,11 @@ const summarizeTelemetryFilters = (params: URLSearchParams): FilterSummaryEntry[
   return entries;
 };
 
-const summarizeFacilityFilters = (params: URLSearchParams, context: FilterSummaryContext): FilterSummaryEntry[] => {
+const summarizeFacilityFilters = (
+  params: URLSearchParams,
+  context: FilterSummaryContext,
+  noBuildingLabel?: string,
+): FilterSummaryEntry[] => {
   const buildingValues = dedupedSorted(params, "building");
   const containerValues = dedupedSorted(params, "container");
   if (!buildingValues.length && !containerValues.length) return [];
@@ -131,7 +138,7 @@ const summarizeFacilityFilters = (params: URLSearchParams, context: FilterSummar
       key: "building",
       label: "Buildings",
       values: [
-        ...lookupNamedLabels(buildingValues, context.availableBuildings),
+        ...lookupNamedLabels(buildingValues, context.availableBuildings, noBuildingLabel),
         ...lookupNamedLabels(containerValues, context.availableContainers ?? []).map((label) => label + " (Container)"),
       ],
     },
@@ -168,7 +175,7 @@ const summarizeMinerFilters = (params: URLSearchParams, context: FilterSummaryCo
     entries.push({ key: "site", label: "Sites", values: lookupNamedLabels(siteValues, context.availableSites) });
   }
 
-  entries.push(...summarizeFacilityFilters(params, context));
+  entries.push(...summarizeFacilityFilters(params, context, RACK_WITHOUT_BUILDING_LABEL));
   const rackValues = dedupedSorted(params, "rack");
   const tankValues = dedupedSorted(params, "tank");
   if (rackValues.length || tankValues.length)

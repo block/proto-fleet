@@ -45,6 +45,19 @@ describe("summarizeFilters", () => {
     ],
   };
 
+  it("names the miner building bucket by what it returns", () => {
+    expect(summarizeFilters(new URLSearchParams("building=null&rack=null"), "miners", ctx)).toEqual([
+      { key: "building", label: "Buildings", values: ["Rack has no building"] },
+      { key: "rack", label: "Racks", values: ["Unassigned"] },
+    ]);
+  });
+
+  it("keeps Unassigned for racks with no building on the racks tab", () => {
+    expect(summarizeFilters(new URLSearchParams("building=null"), "racks", ctx)).toEqual([
+      { key: "building", label: "Buildings", values: ["Unassigned"] },
+    ]);
+  });
+
   it("returns empty list when no filters are present", () => {
     expect(summarizeFilters(new URLSearchParams(""), "miners", ctx)).toEqual([]);
   });

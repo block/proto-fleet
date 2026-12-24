@@ -68,6 +68,7 @@ import {
   FILTER_URL_PARAM_KEYS,
   MINER_SEARCH_URL_PARAM,
   parseUrlToActiveFilters,
+  RACK_WITHOUT_BUILDING_FILTER_OPTION,
   UNASSIGNED_FILTER_OPTION,
   UNASSIGNED_URL_VALUE,
   URL_PARAMS,
@@ -1198,7 +1199,7 @@ const MinerList = ({
       pluralTitle: "buildings",
       value: "building",
       options: combinedInventoryOptions(
-        [...availableBuildings, UNASSIGNED_FILTER_OPTION],
+        [...availableBuildings, RACK_WITHOUT_BUILDING_FILTER_OPTION],
         "container",
         availableContainers,
       ),
