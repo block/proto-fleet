@@ -42,6 +42,7 @@ import { SiteSchema, type SiteWithCounts, SiteWithCountsSchema } from "@/protoFl
 import { SitesProvider } from "@/protoFleet/api/SitesProvider";
 import { getSavedViewsStorageKey, VIEWS_SCHEMA_VERSION } from "@/protoFleet/features/fleetManagement/views/savedViews";
 import { type ActiveSite } from "@/protoFleet/store/types/activeSite";
+import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 // Mock listSites at the hook level so the test stays focused on FleetLayout's
 // redirect logic. The hook returns a callable that resolves with the
@@ -80,6 +81,7 @@ vi.mock("@/protoFleet/routing/useActiveSite", () => ({
 // `hasPermissionMock.current` before render.
 const hasPermissionMock = vi.hoisted(() => ({ current: (_key: string): boolean => true }));
 vi.mock("@/protoFleet/store", () => ({
+  usePermissions: () => ["site:read", "fleet:read", "miner:read"].filter(hasPermissionMock.current),
   useHasPermission: (key: string) => hasPermissionMock.current(key),
   useAuthErrors: () => ({ handleAuthErrors: vi.fn() }),
   useUsername: () => "alice",
@@ -180,6 +182,7 @@ beforeEach(() => {
   });
   activeSiteMock.current = { kind: "all" };
   hasPermissionMock.current = () => true;
+  useFleetStore.getState().auth.setPermissions([], {});
   localStorage.clear();
 });
 
@@ -455,6 +458,51 @@ describe("FleetLayout scoped-permission fallback", () => {
     });
     expect(screen.queryByTestId("tab-content-miners")).not.toBeInTheDocument();
   });
+
+  test("opens only Miners from bare Fleet with site inventory reads", async () => {
+    hasPermissionMock.current = () => false;
+    useFleetStore
+      .getState()
+      .auth.setPermissions([], { "7": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+    renderAt("/fleet");
+    expect(await screen.findByTestId("tab-content-miners")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^fleet-tab-.*-activate$/)).toHaveLength(1);
+    expect(listSitesMock).not.toHaveBeenCalled();
+    expect(completeSetupMock).not.toHaveBeenCalled();
+  });
+
+  test("does not mount the legacy list when a site removes the organization miner read", async () => {
+    activeSiteMock.current = { kind: "site", id: "1", slug: "austin" };
+    useFleetStore.getState().auth.setPermissions([], { "1": { permissions: ["site:read", "fleet:read"] } });
+    renderAt("/fleet/miners");
+    await waitFor(() => expect(screen.getByTestId("location-probe").textContent).not.toBe("/fleet/miners"));
+    expect(screen.queryByTestId("tab-content-miners")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("fleet-tab-miners-activate")).not.toBeInTheDocument();
+    expect(completeSetupMock).not.toHaveBeenCalled();
+  });
+
+  test("does not combine reads across different sites", () => {
+    hasPermissionMock.current = () => false;
+    useFleetStore.getState().auth.setPermissions([], {
+      "7": { permissions: ["site:read", "fleet:read"] },
+      "8": { permissions: ["miner:read"] },
+    });
+    renderAt("/fleet/miners");
+    expect(screen.getByText("You do not have permission to view Fleet sections.")).toBeInTheDocument();
+  });
+
+  test.each<ActiveSite>([{ kind: "site", id: "8", slug: "south" }, { kind: "unassigned" }])(
+    "rejects a site-only grant outside its scope ($kind)",
+    (scope) => {
+      hasPermissionMock.current = () => false;
+      activeSiteMock.current = scope;
+      useFleetStore
+        .getState()
+        .auth.setPermissions([], { "7": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+      renderAt("/fleet/miners");
+      expect(screen.getByText("You do not have permission to view Fleet sections.")).toBeInTheDocument();
+    },
+  );
 
   test("mounts Miners when miner and supporting read permissions are held", async () => {
     hasPermissionMock.current = (key: string) => key === "miner:read" || key === "rack:read" || key === "fleet:read";

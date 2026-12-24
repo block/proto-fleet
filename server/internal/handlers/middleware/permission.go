@@ -374,7 +374,7 @@ func scopeMap(rc authz.ResourceContext) map[string]any {
 }
 
 // SessionClientPermissions returns the current browser caller's UI permissions.
-func SessionClientPermissions(ctx context.Context) ([]string, error) {
+func SessionClientPermissions(ctx context.Context) (*authz.EffectivePermissions, error) {
 	info, err := session.GetInfo(ctx)
 	if err != nil {
 		return nil, fleeterror.NewUnauthenticatedError("authentication required")
@@ -386,5 +386,5 @@ func SessionClientPermissions(ctx context.Context) ([]string, error) {
 	if eff == nil {
 		return nil, fleeterror.NewInternalError("effective permissions missing from request context")
 	}
-	return eff.ClientKeys(), nil
+	return eff, nil
 }

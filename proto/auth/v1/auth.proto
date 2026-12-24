@@ -241,4 +241,11 @@ message GetSessionPermissionsRequest {}
 message GetSessionPermissionsResponse {
     // Default organization permissions. Recovery requires organization-wide access.
     repeated string permissions = 1;
+    // Each entry replaces the defaults at that site, even if the list is empty.
+    // Unassigned assets use the defaults.
+    map<int64, SitePermissions> site_permissions = 2;
+}
+
+message SitePermissions {
+    repeated string permissions = 1;
 }

@@ -1,6 +1,10 @@
 package authz
 
-import "sort"
+import (
+	"maps"
+	"slices"
+	"sort"
+)
 
 // ScopeType is the assignment's scope discriminator. The DB column is a
 // VARCHAR with a CHECK constraint accepting only these two values;
@@ -268,6 +272,19 @@ func (e *EffectivePermissions) Keys() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// SiteKeys returns the overrides for the caller's assigned sites. Keep empty
+// assignments because they remove all default permissions at that site.
+func (e *EffectivePermissions) SiteKeys() map[int64][]string {
+	if e == nil {
+		return nil
+	}
+	sites := make(map[int64][]string, len(e.bySite))
+	for id, keys := range e.bySite {
+		sites[id] = slices.Sorted(maps.Keys(keys))
+	}
+	return sites
 }
 
 // ClientKeys projects UI permissions without changing default-scope authority.

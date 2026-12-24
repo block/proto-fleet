@@ -2401,6 +2401,28 @@ describe("MinerList", () => {
   });
 
   describe("null state", () => {
+    it("does not offer pairing for empty read-only inventory", () => {
+      renderMinerList({ minerIds: [], totalMiners: 0, totalUnfilteredMiners: 0, inventoryItems: [] });
+      expect(screen.queryByRole("button", { name: /^(Add miners|Get started)$/ })).not.toBeInTheDocument();
+    });
+
+    it("shows telemetry and marks unavailable diagnostics for a site-only reader", () => {
+      const miner = createMinerSnapshot("miner-a");
+      const item = create(InventoryItemSchema, {
+        ref: { kind: EntityKind.MINER, id: 2n },
+        deviceIdentifier: miner.deviceIdentifier,
+        details: { case: "miner", value: miner },
+      });
+      renderMinerList({
+        minerIds: [miner.deviceIdentifier],
+        inventoryItems: [item],
+        totalMiners: 1,
+        errorsLoaded: "unavailable",
+      });
+      expect(screen.getByText("Hashing")).toBeInTheDocument();
+      expect(screen.getByLabelText("Diagnostics unavailable")).toBeInTheDocument();
+    });
+
     it("should show null state when no miners are paired", () => {
       const onAddMiners = vi.fn();
 
