@@ -327,6 +327,7 @@ export const ExpandedHashboards: Story = {
                     occupancy: "occupied",
                     board: {
                       hashboardId: 12n,
+                      installationId: 102n,
                       moduleId,
                       position: 2,
                       serial: "CT1-HB-002",
@@ -391,5 +392,36 @@ export const ExpandedHashboards: Story = {
     await expect(canvas.getAllByTestId("list-child-row")).toHaveLength(6);
     for (const row of canvas.getAllByTestId("list-child-row"))
       await expect(within(row).queryByRole("checkbox")).toBeNull();
+  },
+};
+
+export const HashboardSearch: Story = {
+  ...MinersAndModules,
+  beforeEach: ExpandedHashboards.beforeEach,
+  render: function SearchResult(args) {
+    const [params] = useSearchParams();
+    const query = params.get("search")?.trim().toUpperCase();
+    const items = args.inventoryItems ?? [];
+    const results = query
+      ? items
+          .filter((item) => item.ref?.kind === EntityKind.MODULE && item.ref.id === 1n && "CT1-HB-002".includes(query))
+          .map((item) => create(InventoryItemSchema, { ...item, matchingHashboardInstallationIds: [102n] }))
+      : items;
+    return (
+      <MinerListComponent
+        {...args}
+        inventoryItems={results}
+        inventoryMinerCount={query ? 0 : 1}
+        totalMiners={results.length}
+        totalUnfilteredMiners={items.length}
+      />
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Search miners" }));
+    await userEvent.type(await canvas.findByLabelText("Search miners", { selector: "input" }), "CT1-HB-002");
+    await canvas.findByRole("row", { name: "Hashboard 2 in Container 1 T1 M1, search match" });
+    await expect(canvas.getByRole("checkbox", { name: "Select module:1" })).not.toBeChecked();
   },
 };

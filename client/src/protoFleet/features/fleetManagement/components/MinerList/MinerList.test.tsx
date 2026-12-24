@@ -558,6 +558,179 @@ describe("MinerList", () => {
     );
   });
 
+  it("expands board matches without selecting parents and respects collapse until the search changes", async () => {
+    const user = userEvent.setup();
+    const fetch = vi.spyOn(fleetInventoryClient, "getModuleHashboards").mockResolvedValue(
+      create(GetModuleHashboardsResponseSchema, {
+        modules: [
+          {
+            moduleId: 7n,
+            slots: [11n, 12n, 99n].map((installationId, index) => ({
+              position: index + 1,
+              occupancy: "occupied",
+              board: { installationId, serial: "duplicate" },
+            })),
+          },
+        ],
+      }),
+    );
+    const view = (matches: bigint[]) => (
+      <MemoryRouter initialEntries={["/?search=duplicate"]}>
+        <MinerList
+          minerIds={[]}
+          miners={{}}
+          errorsByDevice={{}}
+          errorsLoaded
+          getActiveBatches={mockGetActiveBatches}
+          onAddMiners={vi.fn()}
+          totalMiners={2}
+          inventoryMinerCount={0}
+          inventoryItems={[
+            create(InventoryItemSchema, {
+              ref: { kind: EntityKind.MODULE, id: 7n },
+              name: "Module 7",
+              matchingHashboardInstallationIds: matches,
+            }),
+            create(InventoryItemSchema, { ref: { kind: EntityKind.MODULE, id: 8n }, name: "duplicate" }),
+          ]}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view([]));
+    expect(fetch).not.toHaveBeenCalled();
+    rerender(view([11n, 12n, 13n]));
+    const matches = await screen.findAllByRole("row", { name: /search match/ });
+    expect(matches).toHaveLength(2);
+    expect(fetch.mock.calls[0][0]).toEqual({ moduleIds: [7n] });
+    expect(screen.getByRole("row", { name: "Hashboard 3 in Module 7" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("list-row")).toHaveLength(2);
+    await user.click(matches[0]);
+    expect(screen.getByRole("checkbox", { name: "Select module:7" })).not.toBeChecked();
+    expect(screen.queryByTestId("mock-miner-list-action-bar")).toBeNull();
+    rerender(view([12n]));
+    expect(screen.getByRole("row", { name: /search match/ })).toHaveAccessibleName(
+      "Hashboard 2 in Module 7, search match",
+    );
+    await user.click(screen.getByRole("button", { name: "Collapse hashboards for Module 7" }));
+    rerender(view([12n]));
+    expect(screen.queryByTestId("list-child-row")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 7" }));
+    await screen.findByRole("row", { name: /search match/ });
+    await user.click(screen.getByRole("button", { name: "Clear Search miners" }));
+    await waitFor(() => expect(screen.queryByTestId("list-child-row")).toBeNull());
+    fetch.mockRestore();
+  });
+
+  it("keeps manual board expansion while page requests resolve and clears selection on paging", async () => {
+    const user = userEvent.setup();
+    const fetch = vi
+      .spyOn(fleetInventoryClient, "getModuleHashboards")
+      .mockResolvedValue(create(GetModuleHashboardsResponseSchema, { modules: [{ moduleId: 7n }, { moduleId: 8n }] }));
+    const firstPage = [
+      create(InventoryItemSchema, {
+        ref: { kind: EntityKind.MODULE, id: 7n },
+        name: "Module 7",
+        matchingHashboardInstallationIds: [11n],
+      }),
+      create(InventoryItemSchema, {
+        ref: { kind: EntityKind.MODULE, id: 8n },
+        name: "Module 8",
+        embeddedWebViewAvailable: true,
+      }),
+    ];
+    const secondPage = [create(InventoryItemSchema, { ref: { kind: EntityKind.MODULE, id: 9n }, name: "Module 9" })];
+    const view = (currentPage: number, inventoryItems: typeof firstPage) => (
+      <MemoryRouter initialEntries={["/?search=board"]}>
+        <MinerList
+          minerIds={[]}
+          miners={{}}
+          errorsByDevice={{}}
+          errorsLoaded
+          getActiveBatches={mockGetActiveBatches}
+          onAddMiners={vi.fn()}
+          totalMiners={3}
+          pageSize={2}
+          currentPage={currentPage}
+          inventoryItems={inventoryItems}
+        />
+      </MemoryRouter>
+    );
+
+    const { rerender } = render(view(0, firstPage));
+    await user.click(screen.getByRole("button", { name: "Collapse hashboards for Module 7" }));
+    await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 8" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select module:8" }));
+    expect(screen.getByRole("checkbox", { name: "Select module:8" })).toBeChecked();
+    fetch.mockClear();
+
+    // Fleet updates the page index before the next inventory response arrives.
+    rerender(view(1, firstPage));
+    expect(screen.getByRole("button", { name: "Expand hashboards for Module 7" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse hashboards for Module 8" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select module:8" })).not.toBeChecked();
+    expect(fetch).not.toHaveBeenCalled();
+
+    rerender(view(1, secondPage));
+    expect(screen.queryByTestId("list-child-row")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+
+    rerender(view(0, firstPage));
+    expect(screen.getByRole("button", { name: "Expand hashboards for Module 7" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse hashboards for Module 8" })).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toEqual({ moduleIds: [8n] });
+    fetch.mockRestore();
+  });
+
+  it("clears the highlight when a board poll changes the MAC on a matching installation", async () => {
+    vi.useFakeTimers();
+    const response = (macAddress: string) =>
+      create(GetModuleHashboardsResponseSchema, {
+        modules: [
+          {
+            moduleId: 7n,
+            slots: [
+              { position: 1, occupancy: "occupied", board: { installationId: 11n, serial: "board", macAddress } },
+            ],
+          },
+        ],
+      });
+    let macAddress = "aa:bb:cc:dd:ee:01";
+    const fetch = vi.spyOn(fleetInventoryClient, "getModuleHashboards").mockImplementation(async () => {
+      return response(macAddress);
+    });
+    try {
+      renderMinerList(
+        {
+          minerIds: [],
+          onAddMiners: vi.fn(),
+          totalMiners: 1,
+          inventoryItems: [
+            create(InventoryItemSchema, {
+              ref: { kind: EntityKind.MODULE, id: 7n },
+              name: "Module 7",
+              matchingHashboardInstallationIds: [11n],
+            }),
+          ],
+        },
+        ["/?search=AABB.CCDD.EE01"],
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(screen.getByRole("row", { name: "Hashboard 1 in Module 7, search match" })).toBeInTheDocument();
+
+      // Board details change before Fleet refreshes the matching installation IDs.
+      fetch.mockClear();
+      macAddress = "aa:bb:cc:dd:ee:02";
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("row", { name: "Hashboard 1 in Module 7" })).toBeInTheDocument();
+      expect(screen.queryByRole("row", { name: /search match/ })).toBeNull();
+    } finally {
+      fetch.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("expands a module by keyboard into three read-only slots and preserves expansion through refresh", async () => {
     const user = userEvent.setup();
     const fetch = vi.spyOn(fleetInventoryClient, "getModuleHashboards").mockResolvedValue(
