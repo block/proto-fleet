@@ -6,6 +6,17 @@ import { HashboardCell } from "./HashboardCell";
 import { MinerError } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import { HashboardSlotSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 
+it.each([
+  ["occupied", "HB-1", "HB-1"],
+  ["occupied", "", "—"],
+  ["empty", "old-serial", "—"],
+  ["unknown", "old-serial", "—"],
+])("shows the reported serial for %s slots (%s)", (occupancy, serial, expected) => {
+  const slot = create(HashboardSlotSchema, { occupancy, board: { serial, macAddress: "aa:bb" } });
+  const { container } = render(<HashboardCell slot={slot} column="serialNumber" />);
+  expect(container.textContent).toBe(expected);
+});
+
 it.each(["empty", "unknown", "occupied"])("leaves issues blank for %s slots without causes", (occupancy) => {
   const slot = create(HashboardSlotSchema, {
     position: 1,

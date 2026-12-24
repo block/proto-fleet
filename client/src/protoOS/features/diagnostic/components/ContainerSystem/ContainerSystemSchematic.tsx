@@ -3,6 +3,7 @@ import clsx from "clsx";
 import ContainerSystemViewport from "./ContainerSystemViewport";
 import { Alert, ArrowRight, Reboot, Speedometer, Thermometer } from "@/shared/assets/icons";
 import RadialGauge from "@/shared/components/RadialGauge";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export interface SystemTankReading {
   id: string;
@@ -162,7 +163,7 @@ function FanGauge({ fan }: { fan: SystemFanReading }) {
         strokeLinecap="butt"
         trackOpacity={0.08}
         colorClassName={critical ? "text-text-critical" : warning ? "text-intent-warning-fill" : "text-text-primary"}
-        centerText={fan.speedPercent === null ? "—" : `${value}%`}
+        centerText={fan.speedPercent === null ? INACTIVE_PLACEHOLDER : `${value}%`}
         centerTextFontSize={12}
         centerTextClassName={clsx("font-mono", critical && "font-semibold")}
       />
@@ -173,7 +174,7 @@ function FanGauge({ fan }: { fan: SystemFanReading }) {
           critical ? "text-text-critical" : "text-text-primary-70",
         )}
       >
-        {fan.power ?? "—"}
+        {fan.power ?? INACTIVE_PLACEHOLDER}
       </span>
     </div>
   );

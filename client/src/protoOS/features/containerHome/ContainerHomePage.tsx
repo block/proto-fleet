@@ -24,6 +24,7 @@ import { useDuration, useMinerStore, useSetDuration } from "@/protoOS/store";
 import type { ContainerId, MetricTimeSeries, ModuleId, ModuleNode } from "@/protoOS/store/contract";
 import { useDetailedErrors } from "@/protoOS/store/hooks/useMinerStatus";
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { ct1ModulePosition } from "@/shared/utils/ct1ModulePosition";
 import { formatHashrateWithUnit } from "@/shared/utils/telemetryFormat";
 
@@ -365,7 +366,7 @@ export default function ContainerHomePage({ tab }: { tab: HomeTab }) {
           label: efficiency ? "Container efficiency" : "Hashrate",
           value: formatReading(efficiency ? live.efficiency : live.hashrate, units),
         },
-        { id: "boards", label: "Hashboards", value: live.boardCount ?? "—" },
+        { id: "boards", label: "Hashboards", value: live.boardCount ?? INACTIVE_PLACEHOLDER },
       ]}
       history={{ ...baseHistory, units, series: [toHomeSeries(tab, title, ORANGE, series, window, units)] }}
     />

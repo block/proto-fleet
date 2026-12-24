@@ -68,6 +68,25 @@ describe("Navigation", () => {
     expect(getByTestId("mac-address-info-item")).toBeInTheDocument();
   });
 
+  test("keeps only the name, IP address and firmware available to copy during a device refresh", () => {
+    setDeviceType("container");
+    const { getByRole, getByTestId } = render(
+      <Navigation
+        type={navigationMenuTypes.app}
+        minerNameInfo={{ loading: true, value: "Unit 7" }}
+        ipAddressInfo={{ loading: true, value: "10.0.0.42" }}
+        versionInfo={{ loading: true, value: versionValue }}
+        macInfo={{ loading: true, value: macValue }}
+        locationInfo={{ loading: true, values: ["Rack 14"] }}
+      />,
+    );
+    expect(getByRole("button", { name: "Copy Container Unit 7" })).toBeInTheDocument();
+    expect(getByRole("button", { name: "Copy IP Address 10.0.0.42" })).toBeInTheDocument();
+    expect(getByRole("button", { name: "Copy Firmware Version 1.2.3" })).toBeInTheDocument();
+    expect(within(getByTestId("mac-address-info-item")).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(getByTestId("location-info-item")).queryByRole("button")).not.toBeInTheDocument();
+  });
+
   test.each<["rig" | "container" | undefined, string]>([
     ["rig", "Miner"],
     ["container", "Container"],

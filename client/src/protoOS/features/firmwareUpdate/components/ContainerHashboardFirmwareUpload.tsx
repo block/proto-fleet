@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import clsx from "clsx";
+import StopTrackingDialog from "./StopTrackingDialog";
 import type { HashboardFirmware, HashboardFirmwareOutcome } from "@/protoOS/api/adapters/hashboardFirmware";
 import { useHashboardFirmware } from "@/protoOS/api/hooks/useHashboardFirmware";
 import Button from "@/shared/components/Button";
@@ -182,26 +183,11 @@ export default function ContainerHashboardFirmwareUpload({
           </div>
         </Dialog>
       ) : null}
-      {/* A dialog of its own, over the status dialog: it opens with focus on "Keep tracking", not on the button that
-          releases the record, and declining returns focus to the button that asked. */}
       {open && releasing ? (
-        <Dialog
-          title="Stop tracking this update?"
+        <StopTrackingDialog
           subtitle="This browser will no longer show or cancel it. An update still running on a controller that did not confirm the cancel continues."
-          subtitleSize="text-300"
-          manageFocus
+          onStop={state.clear}
           onDismiss={() => setConfirmingRelease(false)}
-          buttons={[
-            { text: "Keep tracking", variant: "secondary", onClick: () => setConfirmingRelease(false) },
-            {
-              text: "Stop tracking",
-              variant: "primary",
-              onClick: () => {
-                state.clear();
-                setConfirmingRelease(false);
-              },
-            },
-          ]}
         />
       ) : null}
     </div>

@@ -97,7 +97,8 @@ export function HashboardCell({
   const unit = useTemperatureUnit();
   const board = slot.occupancy === "occupied" ? slot.board : undefined;
   const identity = board?.serial || board?.macAddress;
-  const name = `Hashboard ${slot.position}${identity ? ` - ${identity}` : ""}`;
+  const label = `Hashboard ${slot.position}`;
+  const name = identity ? `${label} - ${identity}` : label;
   switch (column) {
     case "poolConfiguration":
       return slot.board?.hashboardId ? (
@@ -108,9 +109,7 @@ export function HashboardCell({
     case "name":
       return (
         <div className="flex items-center justify-between gap-2 pl-8">
-          <span className="truncate" title={name}>
-            {name}
-          </span>
+          <span className="truncate">{label}</span>
           {deviceIdentifier ? (
             <HashboardPoolAction groups={groups} deviceIdentifier={deviceIdentifier} slot={slot} />
           ) : null}
@@ -164,6 +163,8 @@ export function HashboardCell({
     }
     case "macAddress":
       return <span>{board?.macAddress || INACTIVE_PLACEHOLDER}</span>;
+    case "serialNumber":
+      return <span>{board?.serial || INACTIVE_PLACEHOLDER}</span>;
     case "workerName":
       return <span>{board?.workerName || INACTIVE_PLACEHOLDER}</span>;
     case "issues":

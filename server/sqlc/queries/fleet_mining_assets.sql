@@ -22,8 +22,10 @@ WITH options AS (
    ARRAY(SELECT value::cidr FROM jsonb_array_elements_text(NULLIF(sqlc.arg('special_filters')::jsonb->'cidrs','null'::jsonb)))::cidr[] AS cidrs,
    NULLIF(sqlc.arg('special_filters')::jsonb->'zones','null'::jsonb) AS zones,
    NULLIF(sqlc.arg('special_filters')::jsonb->'ip_ranges','null'::jsonb) AS ip_ranges,
-   NULLIF(sqlc.arg('special_filters')::jsonb->'ranges','null'::jsonb) AS ranges,
-   COALESCE(sqlc.arg('special_filters')::jsonb->>'search','') AS search
+   NULLIF(sqlc.arg('special_filters')::jsonb->'ranges','null'::jsonb) AS ranges
+), search_terms AS (
+ SELECT lower(value->>'term') AS term, value->>'compact_mac' AS compact_mac
+ FROM jsonb_array_elements(sqlc.arg('special_filters')::jsonb->'search_terms')
 ), lookup_needs AS (
  SELECT sqlc.arg('sort_field')::int IN (2,3,4,5) OR cardinality(f.states)>0
      OR COALESCE(jsonb_array_length(sqlc.arg('ranges')::jsonb),0)>0
@@ -217,6 +219,7 @@ WITH options AS (
  ) dm ON TRUE
 ), filtered AS (
  SELECT r.kind, r.id, r.org_id, r.telemetry_allowed, r.worker_name_summary,
+   boards.installation_ids AS matching_hashboard_installation_ids,
    COALESCE(CASE sqlc.arg('sort_field')::int WHEN 1 THEN r.name
      WHEN 8 THEN r.model WHEN 9 THEN r.firmware_version WHEN 10 THEN encode(inet_send(r.ip_address_inet),'hex')
      WHEN 11 THEN r.mac_address WHEN 12 THEN r.worker_name WHEN 14 THEN lower(r.pool_configuration_name) ELSE '' END, '')::text AS sort_text,
@@ -231,6 +234,25 @@ WITH options AS (
      WHEN 14 THEN CASE WHEN r.pool_configuration_name IS NOT NULL THEN 0 END
      ELSE 0::double precision END AS sort_number
  FROM facts r CROSS JOIN options f
+ -- Check the board's organization separately from the module. The installation
+ -- records the original controller, which can change when a module moves.
+ LEFT JOIN LATERAL (
+   SELECT array_agg(DISTINCT i.id) AS installation_ids, array_agg(q.term) AS terms
+   FROM hashboard_installation i
+   JOIN hashboard_slot s ON s.module_id=i.module_id AND s.position=i.position AND s.hashboard_id=i.hashboard_id
+   JOIN hashboard h ON h.id=i.hashboard_id AND h.org_id=r.org_id
+   CROSS JOIN search_terms q
+   WHERE r.kind=6 AND EXISTS (SELECT 1 FROM search_terms)
+     AND i.module_id=r.id AND i.device_id=r.facility_id AND i.removed_at IS NULL
+     AND i.site_id IS NOT DISTINCT FROM r.site_id
+     AND s.occupancy='occupied' AND s.observed_at > now()-INTERVAL '2 minutes'
+     AND (
+       strpos(lower(i.metadata->>'serial'),q.term)>0
+       OR strpos(lower(i.metadata->>'macAddress'),q.term)>0
+       -- Ingestion preserves compact and nonstandard MAC formats.
+       OR (q.compact_mac IS NOT NULL AND translate(lower(i.metadata->>'macAddress'),':-.','')=q.compact_mac)
+     )
+ ) boards ON TRUE
  WHERE NOT EXISTS (
      SELECT 1 FROM jsonb_to_recordset(sqlc.arg('authority')::jsonb) AS a(org_wide boolean, sites bigint[], telemetry_only boolean)
      WHERE NOT (CASE WHEN a.org_wide THEN r.site_id IS NULL OR NOT (r.site_id = ANY(a.sites))
@@ -238,7 +260,11 @@ WITH options AS (
    )
    AND ((cardinality(sqlc.arg('site_ids')::bigint[]) = 0 AND NOT sqlc.arg('include_unassigned')::boolean)
         OR r.site_id = ANY(sqlc.arg('site_ids')::bigint[]) OR (sqlc.arg('include_unassigned')::boolean AND r.site_id IS NULL))
-   AND (sqlc.arg('search_query')::text = '' OR strpos(lower(r.search_text), lower(sqlc.arg('search_query'))) > 0)
+   -- Each term must match the asset itself or one of its current boards.
+   AND NOT EXISTS (
+     SELECT 1 FROM search_terms q
+     WHERE strpos(lower(r.search_text),q.term)=0 AND array_position(boards.terms,q.term) IS NULL
+   )
    AND ((NOT f.no_facility AND NOT EXISTS (
      SELECT 1 FROM jsonb_to_recordset(sqlc.arg('ancestors')::jsonb) AS p(kind int, id bigint) WHERE p.kind IN (1,2)
    )) OR (f.no_facility AND r.kind=5 AND ((r.group_id IS NOT NULL AND r.rack_building_id IS NULL)
@@ -259,7 +285,6 @@ WITH options AS (
    AND (COALESCE(cardinality(f.models),0)=0 OR r.model=ANY(f.models))
    AND (COALESCE(cardinality(f.firmware),0)=0 OR r.firmware_version=ANY(f.firmware))
    AND (COALESCE(cardinality(f.pairing),0)=0 OR r.pairing_status=ANY(f.pairing))
-   AND (COALESCE(f.search,'')='' OR strpos(lower(r.search_text),lower(f.search))>0)
    AND ((COALESCE(cardinality(f.sites),0)=0 AND NOT f.unassigned) OR r.site_id=ANY(f.sites) OR (f.unassigned AND r.site_id IS NULL))
    AND (COALESCE(cardinality(f.groups),0)=0 OR EXISTS (
      SELECT 1 FROM device_set_membership ms WHERE ms.org_id=r.org_id AND ms.device_id=r.id
@@ -338,6 +363,7 @@ SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
  'position',a.position,'reported_id',a.reported_id,'state',a.state,
  'facility_kind',a.facility_kind,'facility_id',a.facility_id,'group_kind',a.group_kind,'group_id',a.group_id,
  'telemetry_allowed',p.telemetry_allowed,'worker_name_summary',p.worker_name_summary,
+ 'matching_hashboard_installation_ids',p.matching_hashboard_installation_ids,
  'sort_number',p.sort_number,'sort_text',p.sort_text,'asset_count',1,
  'observed_at',CASE WHEN p.telemetry_allowed THEN a.observed_at END,
  'hashrate_ths',CASE WHEN p.telemetry_allowed THEN a.hashrate_hs / 1e12 END,

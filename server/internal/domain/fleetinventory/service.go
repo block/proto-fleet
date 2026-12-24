@@ -146,6 +146,8 @@ func encodeCursor(c pageCursor) (string, error) {
 }
 
 type listRow struct {
+	MatchingHashboardInstallationIDs []int64 `json:"matching_hashboard_installation_ids"`
+
 	MiningGroups              json.RawMessage            `json:"mining_groups"`
 	WorkerNameSummary         string                     `json:"worker_name_summary"`
 	Coverage                  *sdk.ContainerRollup       `json:"coverage"`
@@ -214,6 +216,7 @@ func (r listRow) item() *pb.InventoryItem {
 		item.ObservedAt = timestamppb.New(*r.ObservedAt)
 	}
 	item.WorkerNameSummary = r.WorkerNameSummary
+	item.MatchingHashboardInstallationIds = r.MatchingHashboardInstallationIDs
 	item.MiningGroups = containers.ProjectMiningGroupObservation(r.MiningGroups)
 	item.ModuleIssues = projectModuleIssues(r.ModuleIssues, r.ModuleIssuesLastSeenAt, time.Now())
 	return item

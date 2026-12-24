@@ -20,6 +20,7 @@ import {
   psuReadingNotice,
   psuThermalNotice,
 } from "@/protoOS/store/utils/psuFreshness";
+import { variants } from "@/shared/components/Button";
 import EfficiencyValue from "@/shared/components/EfficiencyValue";
 import HashRateValue from "@/shared/components/HashRateValue";
 import PowerValue from "@/shared/components/PowerValue";
@@ -30,6 +31,19 @@ import type {
   ComponentType,
   ErrorData,
 } from "@/shared/components/StatusModal/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { getComponentTitle } from "@/shared/constants/componentVocabulary";
+
+export function componentStatusTitle(type: ComponentType, label: string) {
+  return `${getComponentTitle(type)} · ${label}`;
+}
+
+export function getStatusButtons(done: { onClick: () => void; dismissModalOnClick?: boolean }, onWake?: () => void) {
+  return [
+    ...(onWake ? [{ text: "Wake miner", variant: variants.secondary, onClick: onWake }] : []),
+    { text: "Done", variant: variants.primary, ...done },
+  ];
+}
 
 /**
  * Get component metrics from telemetry data
@@ -45,7 +59,7 @@ function getComponentMetrics(type: ComponentType, telemetry: ComponentTelemetry,
 
         metrics.push({
           label: pwm == null ? "PWM unavailable" : `${pwm}% PWM`,
-          value: rpm == null ? "—" : `${rpm} RPM`,
+          value: rpm == null ? INACTIVE_PLACEHOLDER : `${rpm} RPM`,
         });
       }
       break;
@@ -145,9 +159,17 @@ function getComponentMetrics(type: ComponentType, telemetry: ComponentTelemetry,
   return metrics;
 }
 
-/**
- * Get component metadata from hardware data
- */
+export function hashboardIdentityMetadata(board: HashboardHardware): ComponentMetadata {
+  if (board.identity.kind === "mac") {
+    return {
+      macAddress: { label: "MAC address", value: board.identity.value },
+      serialNumber: { label: "Serial number", value: board.serialNumber?.trim() || undefined },
+    };
+  }
+  return { serialNumber: { label: "Serial Number", value: board.identity.value } };
+}
+
+/** Get component metadata from hardware data. */
 function getComponentMetadata(type: ComponentType, hardware: ComponentHardware): ComponentMetadata {
   const metadata: ComponentMetadata = {};
 
@@ -178,10 +200,7 @@ function getComponentMetadata(type: ComponentType, hardware: ComponentHardware):
       break;
 
     case "hashboard":
-      metadata.serialNumber = {
-        label: (hardware as HashboardHardware).identity.kind === "mac" ? "MAC Address" : "Serial Number",
-        value: (hardware as HashboardHardware).identity.value,
-      };
+      Object.assign(metadata, hashboardIdentityMetadata(hardware as HashboardHardware));
       metadata.model = {
         label: "Model",
         value: (hardware as HashboardHardware).boardModel,

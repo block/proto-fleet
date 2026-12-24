@@ -26,12 +26,9 @@ const MaxNameLength = 100
 // only while the container is still at that site, so a concurrent move cannot
 // carry the rename to a site the caller did not authorize.
 func (s *Service) Rename(ctx context.Context, orgID int64, identifier, name string, site *int64) (string, error) {
-	name = strings.TrimSpace(name)
-	if utf8.RuneCountInString(name) > MaxNameLength {
-		return "", fleeterror.NewInvalidArgumentErrorf("container name exceeds %d characters", MaxNameLength)
-	}
-	if strings.ContainsFunc(name, unicode.IsControl) {
-		return "", fleeterror.NewInvalidArgumentError("container name contains control characters")
+	name, err := cleanName("container", name)
+	if err != nil {
+		return "", err
 	}
 	params := sqlc.RenameContainerParams{OrgID: orgID, DeviceIdentifier: identifier, Name: name}
 	if site != nil {
@@ -55,4 +52,66 @@ func (s *Service) Rename(ctx context.Context, orgID int64, identifier, name stri
 	activity.StampActor(ctx, &event)
 	s.activity.Log(ctx, event)
 	return shown, nil
+}
+
+// ModuleSite returns the current site of one module in service. The caller
+// authorizes the rename at this site.
+func (s *Service) ModuleSite(ctx context.Context, orgID, moduleID int64) (*int64, error) {
+	site, err := s.store.GetContainerModuleSite(ctx, sqlc.GetContainerModuleSiteParams{OrgID: orgID, ModuleID: moduleID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fleeterror.NewNotFoundError("module not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !site.Valid {
+		return nil, nil
+	}
+	return &site.Int64, nil
+}
+
+// RenameModule sets the Fleet name on the module record. Only an identified
+// module keeps its name when it moves. An empty name restores the default.
+// The write locks the device and checks the authorized site before it updates
+// the module at that device.
+func (s *Service) RenameModule(ctx context.Context, orgID, moduleID int64, name string, site *int64) error {
+	name, err := cleanName("module", name)
+	if err != nil {
+		return err
+	}
+	params := sqlc.RenameContainerModuleParams{OrgID: orgID, ModuleID: moduleID, Name: name}
+	if site != nil {
+		params.SiteID = sql.NullInt64{Int64: *site, Valid: true}
+	}
+	renamed, err := s.store.RenameContainerModule(ctx, params)
+	if err != nil {
+		return err
+	}
+	if renamed == 0 {
+		return fleeterror.NewNotFoundError("module not found")
+	}
+	event := activitymodels.Event{
+		Category:       activitymodels.CategoryFleetManagement,
+		Type:           "module.renamed",
+		OrganizationID: &orgID,
+		SiteID:         site,
+		Description:    "Rename module",
+		Metadata:       map[string]any{"module_id": moduleID, "name": name, "custom_name_cleared": name == ""},
+	}
+	activity.StampActor(ctx, &event)
+	s.activity.Log(ctx, event)
+	return nil
+}
+
+// cleanName trims a display name and applies the rules that container and
+// module names share.
+func cleanName(subject, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) > MaxNameLength {
+		return "", fleeterror.NewInvalidArgumentErrorf("%s name exceeds %d characters", subject, MaxNameLength)
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return "", fleeterror.NewInvalidArgumentErrorf("%s name contains control characters", subject)
+	}
+	return name, nil
 }

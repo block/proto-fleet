@@ -3,7 +3,7 @@ import { useComponentHardware, useComponentTelemetry } from "./hooks";
 import { miningStatusLabels } from "./scopeHealth";
 import type { ProtoOSStatusModalProps } from "./types";
 import { useScopeHealth } from "./useScopeHealth";
-import { buildComponentStatusProps, transformErrorsForModal } from "./utils";
+import { buildComponentStatusProps, componentStatusTitle, getStatusButtons, transformErrorsForModal } from "./utils";
 import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 import { useErrors } from "@/protoOS/api/hooks/useErrors";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
@@ -25,7 +25,7 @@ import ErrorRow from "@/shared/components/StatusModal/ErrorRow";
 import StatusModalLayout from "@/shared/components/StatusModal/StatusModalLayout";
 import type { ErrorData } from "@/shared/components/StatusModal/types";
 import { formatReportedTimestamp } from "@/shared/components/StatusModal/utils";
-import { getComponentTitle } from "@/shared/constants/componentVocabulary";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 const ContainerHealthModal = ({
@@ -110,9 +110,7 @@ const ContainerHealthModal = ({
   const dismiss = back ?? onClose;
   const componentType = supplyNotice ? "psu" : detail?.componentType;
   const dialogLabel =
-    componentType && label
-      ? `${getComponentTitle(componentType)} · ${label}`
-      : `${summary?.label ?? "Container"} status`;
+    componentType && label ? componentStatusTitle(componentType, label) : `${summary?.label ?? "Container"} status`;
   const rows = summary
     ? [
         ...transformErrorsForModal(summary.errors, name, setComponent, now).map((row) => ({
@@ -136,19 +134,22 @@ const ContainerHealthModal = ({
   const power = rollup?.power?.latest?.value;
   const temperatureText =
     temperature == null || !Number.isFinite(temperature)
-      ? "—"
+      ? INACTIVE_PLACEHOLDER
       : `${(temperatureUnit === "F" ? convertCtoF(temperature) : temperature).toFixed(1)}°${temperatureUnit}`;
   const metrics = [
     {
       label: "Online hashboards",
       value:
         rollup?.boardCount === undefined || rollup.onlineBoardCount === undefined
-          ? "—"
+          ? INACTIVE_PLACEHOLDER
           : `${rollup.onlineBoardCount}/${rollup.boardCount}`,
     },
-    { label: "Components needing attention", value: summary?.affectedComponents ?? "—" },
+    { label: "Components needing attention", value: summary?.affectedComponents ?? INACTIVE_PLACEHOLDER },
     { label: "Temperature", value: temperatureText },
-    { label: "Power", value: power == null || !Number.isFinite(power) ? "—" : `${(power / 1_000).toFixed(1)} kW` },
+    {
+      label: "Power",
+      value: power == null || !Number.isFinite(power) ? INACTIVE_PLACEHOLDER : `${(power / 1_000).toFixed(1)} kW`,
+    },
   ];
   return (
     <Modal
@@ -161,12 +162,10 @@ const ContainerHealthModal = ({
       iconAriaLabel={back ? `Back to ${summary?.label ?? "container"}` : "Close dialog"}
       onIconClick={back}
       onDismiss={dismiss}
-      buttons={[
-        ...(!component && scope.kind === "container" && onWake
-          ? [{ text: "Wake miner", variant: "secondary" as const, onClick: onWake }]
-          : []),
-        { text: "Done", variant: "primary", onClick: dismiss, dismissModalOnClick: false },
-      ]}
+      buttons={getStatusButtons(
+        { onClick: dismiss, dismissModalOnClick: false },
+        !component && scope.kind === "container" ? onWake : undefined,
+      )}
     >
       {refresh.error || readings.error ? (
         <p role="alert">Could not refresh component health. Displayed readings and issues may be out of date.</p>

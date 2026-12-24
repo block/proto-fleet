@@ -5,6 +5,7 @@ import type { PoolBoardAssignment } from "@/protoOS/api/adapters/poolConfigurati
 
 const boards: PoolBoardAssignment[] = Array.from({ length: 60 }, (_, index) => ({
   mac: `AA:BB:CC:00:00:${index.toString(16).padStart(2, "0")}`,
+  serialNumber: `HB-${index}`,
   location: `Tank 1 · Module ${Math.floor(index / 3) + 1} · Board ${(index % 3) + 1}`,
 })).reverse();
 
@@ -36,7 +37,7 @@ test("searches all pages by MAC or location and resets pagination when the searc
   render(<PoolHashboards boards={boards} title="Client A hashboards" />);
   const dialog = openBoards();
   fireEvent.click(within(dialog).getByRole("button", { name: "Next page" }));
-  const search = within(dialog).getByLabelText("Search MAC or location");
+  const search = within(dialog).getByLabelText("Search MAC, serial number or location");
   fireEvent.change(search, { target: { value: "aa:bb:cc:00:00:3b" } });
   expect(within(dialog).getAllByRole("row")).toHaveLength(2);
   expect(within(dialog).getByText("Tank 1 · Module 20 · Board 3")).toBeInTheDocument();
@@ -47,6 +48,19 @@ test("searches all pages by MAC or location and resets pagination when the searc
   expect(within(dialog).getByText("No matching hashboards.")).toBeInTheDocument();
   fireEvent.change(search, { target: { value: "" } });
   expect(within(dialog).getByRole("status")).toHaveTextContent("Showing 1–25 of 60 hashboards");
+});
+
+test("searches all pages by serial and keeps the MAC as the pool target", () => {
+  const onEditPool = vi.fn();
+  render(<PoolHashboards boards={boards} title="Client A hashboards" onEditPool={onEditPool} />);
+  const dialog = within(openBoards());
+  expect(dialog.getByRole("columnheader", { name: "Serial number" })).toBeInTheDocument();
+  fireEvent.change(dialog.getByLabelText("Search MAC, serial number or location"), { target: { value: " hb-59 " } });
+  expect(dialog.getByRole("cell", { name: "HB-59" })).toBeInTheDocument();
+  expect(dialog.getByRole("status")).toHaveTextContent("Showing 1–1 of 1 hashboard");
+  fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Edit pool configuration" }));
+  expect(onEditPool).toHaveBeenCalledWith([boards[0].mac]);
 });
 
 test("keeps unknown locations last, searchable, and ordered by MAC without changing the input", () => {
@@ -65,8 +79,9 @@ test("keeps unknown locations last, searchable, and ordered by MAC without chang
     "AA:AA:AA:AA:AA:AA",
     "FF:FF:FF:FF:FF:FF",
   ]);
+  expect(within(rows[0]).getByTestId("serialNumber")).toHaveTextContent("—");
   expect(assignments[0].mac).toBe("FF:FF:FF:FF:FF:FF");
-  fireEvent.change(within(dialog).getByLabelText("Search MAC or location"), {
+  fireEvent.change(within(dialog).getByLabelText("Search MAC, serial number or location"), {
     target: { value: "location unavailable" },
   });
   expect(within(dialog).getAllByRole("row")).toHaveLength(3);

@@ -181,6 +181,9 @@ message InventoryItem {
   bool embedded_web_view_available = 32;
   // Module: the controller tank number of its tank. Zero for other kinds.
   int32 tank_position = 33;
+  // Module only. The current installations whose serial number or MAC address
+  // matches a search term. Compare these IDs with HashboardReading.installation_id.
+  repeated int64 matching_hashboard_installation_ids = 34;
 }
 
 message ListInventoryResponse {

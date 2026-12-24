@@ -3,6 +3,7 @@ package containers
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -22,6 +23,8 @@ type Store interface {
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]sqlc.ListContainerPlacementsRow, error)
 	ListContainers(ctx context.Context, params sqlc.ListContainersParams) ([]sqlc.ListContainersRow, error)
 	RenameContainer(ctx context.Context, params sqlc.RenameContainerParams) (string, error)
+	GetContainerModuleSite(ctx context.Context, params sqlc.GetContainerModuleSiteParams) (sql.NullInt64, error)
+	RenameContainerModule(ctx context.Context, params sqlc.RenameContainerModuleParams) (int64, error)
 }
 type Service struct {
 	store      Store

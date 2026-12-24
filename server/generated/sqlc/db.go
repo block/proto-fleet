@@ -1083,6 +1083,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getContainerModuleScopeStmt, err = db.PrepareContext(ctx, getContainerModuleScope); err != nil {
 		return nil, fmt.Errorf("error preparing query GetContainerModuleScope: %w", err)
 	}
+	if q.getContainerModuleSiteStmt, err = db.PrepareContext(ctx, getContainerModuleSite); err != nil {
+		return nil, fmt.Errorf("error preparing query GetContainerModuleSite: %w", err)
+	}
 	if q.getContainerPollHistoryStmt, err = db.PrepareContext(ctx, getContainerPollHistory); err != nil {
 		return nil, fmt.Errorf("error preparing query GetContainerPollHistory: %w", err)
 	}
@@ -3452,6 +3455,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.renameContainerStmt, err = db.PrepareContext(ctx, renameContainer); err != nil {
 		return nil, fmt.Errorf("error preparing query RenameContainer: %w", err)
+	}
+	if q.renameContainerModuleStmt, err = db.PrepareContext(ctx, renameContainerModule); err != nil {
+		return nil, fmt.Errorf("error preparing query RenameContainerModule: %w", err)
 	}
 	if q.renameHostedAccountStmt, err = db.PrepareContext(ctx, renameHostedAccount); err != nil {
 		return nil, fmt.Errorf("error preparing query RenameHostedAccount: %w", err)
@@ -5965,6 +5971,11 @@ func (q *Queries) Close() error {
 	if q.getContainerModuleScopeStmt != nil {
 		if cerr := q.getContainerModuleScopeStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getContainerModuleScopeStmt: %w", cerr)
+		}
+	}
+	if q.getContainerModuleSiteStmt != nil {
+		if cerr := q.getContainerModuleSiteStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getContainerModuleSiteStmt: %w", cerr)
 		}
 	}
 	if q.getContainerPollHistoryStmt != nil {
@@ -9917,6 +9928,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing renameContainerStmt: %w", cerr)
 		}
 	}
+	if q.renameContainerModuleStmt != nil {
+		if cerr := q.renameContainerModuleStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing renameContainerModuleStmt: %w", cerr)
+		}
+	}
 	if q.renameHostedAccountStmt != nil {
 		if cerr := q.renameHostedAccountStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing renameHostedAccountStmt: %w", cerr)
@@ -11549,6 +11565,7 @@ type Queries struct {
 	getContainerMiningTargetStmt                                *sql.Stmt
 	getContainerModuleIdentitiesStmt                            *sql.Stmt
 	getContainerModuleScopeStmt                                 *sql.Stmt
+	getContainerModuleSiteStmt                                  *sql.Stmt
 	getContainerPollHistoryStmt                                 *sql.Stmt
 	getContainerRollupContextStmt                               *sql.Stmt
 	getContainerRollupWatermarksStmt                            *sql.Stmt
@@ -12339,6 +12356,7 @@ type Queries struct {
 	removeDevicesFromAnyRackStmt                                *sql.Stmt
 	removeDevicesFromDeviceSetStmt                              *sql.Stmt
 	renameContainerStmt                                         *sql.Stmt
+	renameContainerModuleStmt                                   *sql.Stmt
 	renameHostedAccountStmt                                     *sql.Stmt
 	renewCurtailmentAutomationScheduleRevisionStmt              *sql.Stmt
 	renewFleetRuntimeLeaseStmt                                  *sql.Stmt
@@ -12946,6 +12964,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getContainerMiningTargetStmt:                                q.getContainerMiningTargetStmt,
 		getContainerModuleIdentitiesStmt:                            q.getContainerModuleIdentitiesStmt,
 		getContainerModuleScopeStmt:                                 q.getContainerModuleScopeStmt,
+		getContainerModuleSiteStmt:                                  q.getContainerModuleSiteStmt,
 		getContainerPollHistoryStmt:                                 q.getContainerPollHistoryStmt,
 		getContainerRollupContextStmt:                               q.getContainerRollupContextStmt,
 		getContainerRollupWatermarksStmt:                            q.getContainerRollupWatermarksStmt,
@@ -13736,6 +13755,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		removeDevicesFromAnyRackStmt:                                q.removeDevicesFromAnyRackStmt,
 		removeDevicesFromDeviceSetStmt:                              q.removeDevicesFromDeviceSetStmt,
 		renameContainerStmt:                                         q.renameContainerStmt,
+		renameContainerModuleStmt:                                   q.renameContainerModuleStmt,
 		renameHostedAccountStmt:                                     q.renameHostedAccountStmt,
 		renewCurtailmentAutomationScheduleRevisionStmt:              q.renewCurtailmentAutomationScheduleRevisionStmt,
 		renewFleetRuntimeLeaseStmt:                                  q.renewFleetRuntimeLeaseStmt,

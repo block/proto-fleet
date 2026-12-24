@@ -11,9 +11,10 @@ import { toFanReversalReadback, useDryCoolerHold } from "@/protoOS/features/cont
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import Stat from "@/shared/components/Stat";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
 export type ControlSection = "breaker" | "pump" | "cooler" | "fanReversal" | "airConditioners" | "lights";
@@ -186,27 +187,24 @@ function ContainerSystemControlCards({
     return `${setpointLabel(item.name)}${suffix ? ` (${suffix})` : ""}`;
   };
   const confirmation = powerConfirmation ? (
-    <Dialog
+    <ConfirmDialog
       title={powerConfirmation.title}
       subtitle={powerConfirmation.subtitle}
       manageFocus
       preventScroll
+      confirmText={powerConfirmation.action}
+      confirmVariant={
+        powerConfirmation.name === MAIN_BREAKER && !powerConfirmation.value ? variants.danger : variants.primary
+      }
+      confirmDisabled={controlPending || (coolerLocked && powerConfirmation.name.startsWith("dry_cooler"))}
+      whileBusy="dismissible"
       onDismiss={() => setPowerConfirmation(undefined)}
-      buttons={[
-        { text: "Cancel", variant: variants.secondary, onClick: () => setPowerConfirmation(undefined) },
-        {
-          text: powerConfirmation.action,
-          variant:
-            powerConfirmation.name === MAIN_BREAKER && !powerConfirmation.value ? variants.danger : variants.primary,
-          disabled: controlPending || (coolerLocked && powerConfirmation.name.startsWith("dry_cooler")),
-          onClick: () => {
-            setPowerConfirmation(undefined);
-            if (useMinerStore.getState().connectionGeneration === powerConfirmation.generation) {
-              saveControl(powerConfirmation.name, powerConfirmation.value, powerConfirmation.label);
-            }
-          },
-        },
-      ]}
+      onConfirm={() => {
+        setPowerConfirmation(undefined);
+        if (useMinerStore.getState().connectionGeneration === powerConfirmation.generation) {
+          saveControl(powerConfirmation.name, powerConfirmation.value, powerConfirmation.label);
+        }
+      }}
     />
   ) : null;
 
@@ -216,7 +214,7 @@ function ContainerSystemControlCards({
     if (!item) return undefined;
     const text = values[item.name];
     const suffix = suffixFor(item);
-    if (!text) return "—";
+    if (!text) return INACTIVE_PLACEHOLDER;
     return !suffix ? text : /^[°%]/.test(suffix) ? `${text}${suffix}` : `${text} ${suffix}`;
   };
   const clearError = (name: string) => setErrors((previous) => ({ ...previous, [name]: undefined }));
@@ -245,7 +243,7 @@ function ContainerSystemControlCards({
               size="small"
               headingLevel={4}
               label={body.setting.label}
-              value={body.setting.value ?? "—"}
+              value={body.setting.value ?? INACTIVE_PLACEHOLDER}
               preformatted
               valueClassName="tabular-nums"
             />
@@ -280,7 +278,7 @@ function ContainerSystemControlCards({
   const modeText =
     automatic === undefined
       ? hasControl("dry_cooler_auto")
-        ? "—"
+        ? INACTIVE_PLACEHOLDER
         : undefined
       : [automatic ? "Auto" : "Manual", settingText(coolerTarget)].filter(Boolean).join(" · ");
   const coolerManageable = (hasControl("dry_cooler_auto") || coolerSetpoint) && automatic !== undefined;

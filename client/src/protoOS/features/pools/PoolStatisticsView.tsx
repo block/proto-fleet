@@ -9,21 +9,22 @@ import { Circle, Triangle } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import DurationSelector from "@/shared/components/DurationSelector";
 import Stat from "@/shared/components/Stat";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatControllerTime } from "@/shared/features/controllerLogs/coverage";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-const format = (value: number | undefined) => (value === undefined ? "—" : compact.format(value));
+const format = (value: number | undefined) => (value === undefined ? INACTIVE_PLACEHOLDER : compact.format(value));
 const formatAssignedDifficulty = (value: string | undefined) => {
-  if (value === undefined) return "—";
+  if (value === undefined) return INACTIVE_PLACEHOLDER;
   try {
     return compact.format(BigInt(value));
   } catch {
-    return "—";
+    return INACTIVE_PLACEHOLDER;
   }
 };
 const formatResultTime = (value: number | undefined) =>
   value === undefined || !Number.isFinite(value)
-    ? "—"
+    ? INACTIVE_PLACEHOLDER
     : new Date(value).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 const resultOutcome = {
   accepted: "Accepted",
@@ -113,7 +114,7 @@ function PoolSection({
       <div>
         <h2 className="text-heading-300">{title}</h2>
         <div className="flex items-start justify-between gap-4">
-          <p className="min-w-0 text-400 break-all">{pool.url || "—"}</p>
+          <p className="min-w-0 text-400 break-all">{pool.url || INACTIVE_PLACEHOLDER}</p>
           <span className={clsx("flex shrink-0 items-center gap-1 text-400", !active && "text-text-primary-50")}>
             <span aria-hidden="true">
               <Circle
@@ -131,7 +132,7 @@ function PoolSection({
           </span>
         </div>
         <p className="mt-2 text-300 break-all text-text-primary-50">
-          {usernameLabel}: {pool.username || "—"}
+          {usernameLabel}: {pool.username || INACTIVE_PLACEHOLDER}
         </p>
       </div>
       <div className={clsx(active && "rounded-xl bg-core-primary-5 p-4 tablet:p-10")}>
@@ -139,7 +140,11 @@ function PoolSection({
           <Stat
             preformatted
             label="Acceptance rate"
-            value={statistics?.acceptanceRate === undefined ? "—" : `${(statistics.acceptanceRate * 100).toFixed(1)}%`}
+            value={
+              statistics?.acceptanceRate === undefined
+                ? INACTIVE_PLACEHOLDER
+                : `${(statistics.acceptanceRate * 100).toFixed(1)}%`
+            }
             size={active ? "large" : "small"}
           />
           <Stat preformatted label="Accepted" value={format(statistics?.accepted)} size={active ? "large" : "small"} />
@@ -162,8 +167,8 @@ function PoolSection({
           value={formatAssignedDifficulty(pool.lastAssignedDifficulty)}
           size="small"
         />
-        <Stat preformatted label="Best share" value="—" size="small" />
-        <Stat preformatted label="Blocks" value="—" size="small" />
+        <Stat preformatted label="Best share" value={INACTIVE_PLACEHOLDER} size="small" />
+        <Stat preformatted label="Blocks" value={INACTIVE_PLACEHOLDER} size="small" />
       </div>
       {pool.lastSwitchAway ? (
         <Stat

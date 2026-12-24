@@ -182,6 +182,22 @@ describe("ModuleVoltageSection", () => {
     expect(mocks.adapter.clearModuleFixedVoltage).toHaveBeenCalledOnce();
   });
 
+  test.each([
+    { action: "Change fixed voltage", title: "Set a fixed module voltage?" },
+    { action: "Use automatic voltage", title: "Return to automatic voltage?" },
+  ])("cancel closes $title without a write", async ({ action, title }) => {
+    mocks.adapter.listModuleVoltageSettings.mockResolvedValue([setting({ fixedMillivolts: 28_000 })]);
+    render(<ModuleVoltageSection module={module()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: action }));
+    const dialog = screen.getByRole("dialog", { name: title });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(dialog).not.toBeInTheDocument();
+    expect(mocks.adapter.setModuleFixedVoltage).not.toHaveBeenCalled();
+    expect(mocks.adapter.clearModuleFixedVoltage).not.toHaveBeenCalled();
+  });
+
   test("reports boards that have not applied the saved setting", async () => {
     mocks.adapter.listModuleVoltageSettings
       .mockResolvedValueOnce([setting()])

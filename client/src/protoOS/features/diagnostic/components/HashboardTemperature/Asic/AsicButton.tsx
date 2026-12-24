@@ -3,6 +3,7 @@ import "./AsicButton.css";
 import clsx from "clsx";
 import { useHashboardLayout } from "@/protoOS/features/diagnostic/hashboardLayout";
 import type { AsicData } from "@/protoOS/store";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface AsicButtonProps {
   asic: AsicData;
@@ -53,7 +54,7 @@ const AsicButton = memo(function AsicButton({
           <div className={clsx("flex flex-col items-center gap-1 px-1", layout.cell.content)}>
             <div className="asic-cell-label text-text-primary-50">{name}</div>
             <div className="asic-cell-metric text-mono-text-100 font-mono text-text-primary">
-              {metricValue === "—" ? "--" : metricValue}
+              {metricValue === INACTIVE_PLACEHOLDER ? "--" : metricValue}
             </div>
           </div>
         </div>

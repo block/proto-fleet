@@ -80,7 +80,7 @@ test("CT1 shows five ordered stats with live calculated or reported efficiency",
 
 test("offers performance tests for one physical board and hides them if another MAC reports the same serial", () => {
   const mac = "02:00:00:00:00:01";
-  const inventory = (neighborSerial: string) =>
+  const inventory = (neighborSerial: string, serial = "HB-1") =>
     toCanonicalContainer(
       {
         containerMap: {
@@ -91,7 +91,7 @@ test("offers performance tests for one physical board and hides them if another 
                 {
                   id: 1,
                   slots: [
-                    { occupied: true, hashboard: { macAddress: mac, serial: "HB-1" } },
+                    { occupied: true, hashboard: { macAddress: mac, serial } },
                     { occupied: true, hashboard: { macAddress: "02:00:00:00:00:02", serial: neighborSerial } },
                   ],
                 },
@@ -123,11 +123,16 @@ test("offers performance tests for one physical board and hides them if another 
       </MinerHostingContext.Provider>
     </MemoryRouter>,
   );
+  expect(screen.getByText(mac)).toHaveTextContent(`${mac} · S/N HB-1`);
   expect(screen.getByText("Performance tests")).toBeVisible();
   act(() => useMinerStore.getState().hardware.batchAddHashboards([{ serial: mac }]));
   expect(screen.getByText("Performance tests")).toBeVisible();
   act(() => seedHardware(inventory(" hb-1 ")));
   expect(screen.queryByText("Performance tests")).toBeNull();
+  expect(screen.getByText(mac)).toHaveTextContent(`${mac} · S/N HB-1`);
+  act(() => seedHardware(inventory("HB-2", "")));
+  expect(screen.getByText(mac)).toBeVisible();
+  expect(screen.queryByText(/S\/N HB-1/)).toBeNull();
 });
 
 test("switches boards within the module route using replace, and returns to the module", async () => {
