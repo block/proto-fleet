@@ -231,6 +231,11 @@ its end and moves its start. Errors are aggregated per cause within the window,
 episode captured recovery evidence. Snapshots are kept for 30 days and at most
 ten per board, newest first. A JSON payload carries `sources`, `omitted` and
 stack dropout `cleared_at` times. Every seventh episode's snapshot is truncated.
+Like the controller software, the simulator keeps snapshots by MAC address. A
+board that a [reconciliation scenario](#hashboard-reconciliation-scenarios)
+removes or moves keeps its snapshots, and a new board starts with none. A MAC
+address without snapshots gives an empty list. A serial number that is not in
+the container gives NotFound.
 Board history includes recovery events from retained snapshots and firmware
 update results from the board's simulated jobs.
 Set `CT1_BOARD_HISTORY_SCENARIO=events-unavailable` or `evidence-unavailable`

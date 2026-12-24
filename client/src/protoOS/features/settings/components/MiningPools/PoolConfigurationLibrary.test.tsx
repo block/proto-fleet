@@ -318,7 +318,9 @@ test("assigns only eligible matches through the pool picker and reloads membersh
   expect(boardsDialog.getByText("Verify this hashboard's power feed before assigning it.")).toBeInTheDocument();
   expect(boardsDialog.getByRole("checkbox", { name: `Select ${unassignedBoards[4].mac}` })).toBeDisabled();
   expect(boardsDialog.getByText("Remove isolation before assigning this hashboard.")).toBeInTheDocument();
-  fireEvent.change(boardsDialog.getByLabelText("Search MAC or location"), { target: { value: "Tank 1" } });
+  fireEvent.change(boardsDialog.getByLabelText("Search MAC, serial number or location"), {
+    target: { value: "Tank 1" },
+  });
   fireEvent.click(boardsDialog.getByRole("button", { name: "Select all" }));
   fireEvent.click(boardsDialog.getByRole("button", { name: "Edit pool configuration" }));
 

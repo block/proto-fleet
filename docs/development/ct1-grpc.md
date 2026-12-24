@@ -1041,3 +1041,94 @@ The caller needs `miner:download_logs` plus `site:read`, `fleet:read` and
 `miner:read` at the container's current site. The audit trail also needs
 `activity:read` there, as Fleet's own activity log does; without it Fleet shows
 only the logs.
+
+## Hashboard recovery snapshots
+
+The CT1 controller software captures a snapshot of a hashboard before, or
+instead of, an automatic recovery. `ContainerService.ListBoardRecoveryEvidence`
+lists the snapshots of one board. `GetBoardRecoveryEvidence` returns one snapshot
+with its JSON document. Fleet reads them on demand, on the same path as the
+controller logs. It does not poll, store or log them.
+
+The plugin calls `HashboardService.ListRecoveryEvidence` and
+`GetRecoveryEvidence`. The controller keeps at most ten snapshots per board, for
+30 days, and selects them by MAC address only. A board that left the container
+thus keeps its snapshots. Both controllers of an HA pair use one snapshot store,
+so Fleet reads the controller that it prefers for reads.
+
+### Access
+
+A request names a container and a Fleet hashboard ID. The caller needs the
+controller log permissions at the site where the container was when the controller
+captured the snapshot. The container's current site does not give access to
+earlier snapshots.
+
+Fleet knows that site while its polls saw the container there. A poll shows this
+when it finds at least one board in a slot. Fleet thus also knows the site at a
+time when it could not read the requested board, or had no record of it. After the
+last poll, the site is known until it changes.
+
+Fleet does not know the site in these cases:
+
+- The snapshot is from before Fleet's first poll of the container.
+- The container had no site in Fleet. A new container has none until an operator
+  assigns it.
+- The container changed sites. The snapshot is from after the last poll at the old
+  site and before the first poll at the new one.
+
+A snapshot from an unknown site can be from any site, also from one where Fleet
+never saw the container. The caller then needs the permissions in the
+organization. A smaller role at any site removes that access.
+
+- The list leaves out snapshots from sites that the caller cannot read, and does
+  not count them. `unknown_site_count` is the number of snapshots that it leaves
+  out because Fleet does not know their site.
+- A caller that can read none of the board's recorded sites is refused before the
+  controller is read. A refusal does not contain the site.
+- `installation_id` is the board's installation at capture time, which can have
+  ended. It is not set when Fleet has no record of the board at that time.
+
+These limits apply:
+
+- Fleet cannot see a stay at a site where it did not poll the container. If the
+  container then returns, a snapshot from the stay gets the site of the polls
+  before and after it.
+- Fleet treats a container that is paired again as a new container. It does not
+  know the site of earlier snapshots, and it does not find a board that left
+  before.
+- Fleet uses the capture time that the controller reports. A wrong controller
+  clock can give a snapshot the wrong site.
+
+A board that moved between containers has separate snapshots on each controller.
+Send one request for each container. Fleet needs exactly one MAC address for the
+board, as for board identification.
+
+### Results
+
+| Result | Code |
+| --- | --- |
+| The controller has no snapshots of the board | OK, with an empty list |
+| The controller has no snapshot of this board with this ID, or the ID is another board's | `NOT_FOUND` |
+| The controller, its Fleet Node or its snapshot store did not answer | `UNAVAILABLE` |
+| Another operation, such as a firmware update, kept the container busy | `UNAVAILABLE` |
+| The Fleet Node, the Proto plugin or the controller software is too old | `UNIMPLEMENTED`; the message names the part to update |
+| The snapshot is from a site that the caller cannot read | `PERMISSION_DENIED` |
+| Fleet does not know the snapshot's site, and the caller cannot read every site | `PERMISSION_DENIED` |
+| The snapshot's document is larger than 1 MiB | `FAILED_PRECONDITION` |
+| A list held another board's snapshot, a detail read returned another evidence ID, or the answer was not valid | `INTERNAL` |
+
+The plugin classifies the controller's answer and returns it as an outcome in the
+result. Plugin and Fleet Node error codes cannot do this. For example, a plugin
+also reports `NOT_FOUND` for a device handle that it lost. A rejected controller
+token is `FAILED_PRECONDITION`, because `UNAUTHENTICATED` ends the operator's own
+session in the browser.
+
+Fleet returns the controller's JSON document byte for byte. The document crosses
+the plugin and the Fleet Node as base64. The controller software stores at most
+256 KiB. Fleet refuses a larger document than its own limit and never cuts one.
+`truncated` means that the controller left data out when it captured the
+snapshot. The document names the omitted parts and the status of each source.
+
+Direct containers need a Proto plugin with the `recovery_evidence` capability.
+Fleet Node routing also requires command protocol V23. Log and audit reads still
+require only V11.

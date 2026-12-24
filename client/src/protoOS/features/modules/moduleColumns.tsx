@@ -5,6 +5,8 @@ import type { ModuleStatus } from "@/protoOS/features/tanks/tankView";
 import type { ColConfig, ColTitles } from "@/shared/components/List/types";
 import StatusCircle from "@/shared/components/StatusCircle";
 import type { StatusCircleStatus } from "@/shared/components/StatusCircle/constants";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { pluralize } from "@/shared/utils/countLabel";
 import {
   convertWtoKW,
   formatEfficiencyOrDash,
@@ -48,8 +50,8 @@ export const moduleColConfig: ColConfig<ModuleListItem, string, ModuleColumn> = 
       row.issueCount === null
         ? "Unknown"
         : row.issueCount === 0
-          ? "—"
-          : `${row.issueCount}${row.issuesComplete ? "" : "+"} ${row.issueCount === 1 ? "issue" : "issues"}`,
+          ? INACTIVE_PLACEHOLDER
+          : `${row.issueCount}${row.issuesComplete ? "" : "+"} ${pluralize(row.issueCount, "issue")}`,
   },
   hashrate: {
     width: "w-[150px]",

@@ -27,7 +27,7 @@ const FrigateUpdateUpgradeReason = "The Fleet Node that manages this container d
 // ProtoOSUpdateCommandProtocolVersion is the oldest command protocol whose
 // nodes stage the ProtoOS package. An older node ignores the manifest's package
 // selector and would stage the package as controller software.
-const ProtoOSUpdateCommandProtocolVersion = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23
+const ProtoOSUpdateCommandProtocolVersion = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V24
 
 // ProtoOSUpdateUpgradeReason tells the operator why a node older than
 // ProtoOSUpdateCommandProtocolVersion is refused.

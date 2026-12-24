@@ -5,13 +5,14 @@ import GroupMiningDialog from "./GroupMiningDialog";
 import MiningDialog from "./MiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import PoolActionReadiness from "./PoolActionReadiness";
+import RenameDialog from "./RenameDialog";
 import { isPermanentMenuError, useMenuRefresh } from "./useMenuRefresh";
 import { containersClient } from "@/protoFleet/api/clients";
 import type { GetModuleMiningOptionsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
-import { ChevronDown, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
+import { ChevronDown, Edit, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import { variants } from "@/shared/components/Button";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
@@ -36,7 +37,7 @@ export default function MiningActionsMenu({
 }) {
   const permissions = usePermissions();
   const [workersOpen, setWorkersOpen] = useState(false);
-  const canRename =
+  const canUpdateWorkerNames =
     kind === "module" &&
     hasMiningGroupPermissions(permissions, "pools") &&
     permissions.includes("miner:update_worker_names") &&
@@ -49,6 +50,13 @@ export default function MiningActionsMenu({
   const canEditPools =
     kind === "module" && hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = kind === "module" && permissions.includes("miner:blink_led");
+  // Fleet checks the same permissions at the module's site before the write.
+  const canRenameModule =
+    kind === "module" &&
+    items.length === 1 &&
+    permissions.includes("miner:read") &&
+    permissions.includes("miner:rename");
+  const [renameOpen, setRenameOpen] = useState(false);
   const [result, setResult] = useState<{
     key: string;
     options?: Pick<GetModuleMiningOptionsResponse, "canStart" | "canStop" | "unavailableReason">;
@@ -70,7 +78,8 @@ export default function MiningActionsMenu({
     ? allGroupsEnabled && (permissions.includes("miner:stop_mining") || (options?.canStop ?? false))
     : (options?.canStop ?? false);
   const poolsApplicable = items.every((item) => item.miningGroups?.supported && item.miningGroups.enabled);
-  const hasIndependentAction = canIdentify || ((canEditPools || canRename) && poolsApplicable);
+  const hasIndependentAction =
+    canIdentify || canRenameModule || ((canEditPools || canUpdateWorkerNames) && poolsApplicable);
   useMenuRefresh(`${kind}:${key}:${open}:${unavailable}:${hasIndependentAction}`, !!key, async (signal) => {
     // Org-only permissions omit site-scoped grants. The server decides access.
     const ids = key.split(",").map(BigInt);
@@ -153,11 +162,36 @@ export default function MiningActionsMenu({
             label: "Update worker names",
             testId: `${kind}-${key}-update-workers`,
             icon: <MiningPools />,
-            hidden: !canRename || !poolsApplicable,
+            hidden: !canUpdateWorkerNames || !poolsApplicable,
+            showGroupDivider: canRenameModule,
             onClick: () => setWorkersOpen(true),
+          },
+          {
+            label: "Rename",
+            icon: <Edit />,
+            hidden: !canRenameModule,
+            onClick: () => setRenameOpen(true),
           },
         ]}
       />
+      {renameOpen ? (
+        <RenameDialog
+          key={key}
+          subject="module"
+          currentName={items[0].name}
+          hint={
+            items[0].reportedId
+              ? "The name stays with the module when it moves. Leave the field empty to use the default name."
+              : "This module has no reported identity. It keeps the name until it moves or reports an identity. Leave the field empty to use the default name."
+          }
+          rename={(name) => containersClient.renameModule({ moduleId: items[0].ref!.id, name })}
+          onRenamed={onRefresh}
+          onClose={() => {
+            setRenameOpen(false);
+            containerRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+          }}
+        />
+      ) : null}
       {workersOpen ? (
         <PoolActionReadiness
           deviceIdentifiers={items.map((item) => item.deviceIdentifier)}

@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import HashboardStatusCard from "./HashboardStatusCard";
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
-import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { toCanonicalContainer, toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
 import { seedHardware, seedHashboards } from "@/protoOS/tests/seedMinerStore";
@@ -39,6 +39,27 @@ const setReadings = (power?: number, hashrate?: number, efficiency?: number | nu
 
 const efficiencyText = () => screen.getByText("Efficiency").parentElement;
 
+test("shows the board MAC and clears the serial when the controller stops reporting it", () => {
+  const macAddress = "02:00:00:00:00:01";
+  const inventory = (serial?: string) => {
+    const slots = [{ occupied: true, hashboard: { macAddress, serial, location: { hashboardPosition: 1 } } }];
+    const tanks = [{ id: 1, modules: [{ id: 1, slots }] }];
+    return toCanonicalContainer({ containerMap: { tanks } }, {}, {}, "ct1", Date.now()).hardware;
+  };
+  seedHardware(inventory("HB-123"));
+  render(
+    <MemoryRouter>
+      <HashboardStatusCard identifier={macAddress} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("MAC address").parentElement).toHaveTextContent(macAddress);
+  expect(screen.getByText("Serial number").parentElement).toHaveTextContent("HB-123");
+  act(() => seedHardware(inventory()));
+  expect(screen.getByText(macAddress)).toBeVisible();
+  expect(screen.queryByText("Serial number")).toBeNull();
+  expect(screen.queryByText("HB-123")).toBeNull();
+});
+
 test.each([undefined, null])("calculates card efficiency when the stored value is %s", (efficiency) => {
   setReadings(1500, 100, efficiency);
   renderCard();
@@ -71,7 +92,7 @@ test.each([
   expect(efficiencyText()).toHaveTextContent("—");
 });
 
-test("keeps the full CU1 preview when the outer rows have no readings", () => {
+test("shows a serial-only CU1 board and keeps its full preview when the outer rows have no readings", () => {
   const fixture = moduleFixture();
   const board = fixture.hardware.topology!.hashboards.get(getHashboardId("T1-M1-HB1"))!;
   board.asicIds = board.asicIds.slice(52, 286);
@@ -83,6 +104,8 @@ test("keeps the full CU1 preview when the outer rows have no readings", () => {
     </MemoryRouter>,
   );
   expect(screen.getAllByTestId(/^asic-/)).toHaveLength(312);
+  expect(screen.getByText("Serial Number").parentElement).toHaveTextContent("T1-M1-HB1");
+  expect(screen.queryByText("MAC address")).not.toBeInTheDocument();
   expect(screen.getByTestId("asic-0-0")).not.toHaveAttribute("data-value");
   expect(screen.getByTestId("asic-2-0")).toHaveAttribute("data-value", "32");
   expect(screen.getByTestId("asic-11-25")).not.toHaveAttribute("data-value");

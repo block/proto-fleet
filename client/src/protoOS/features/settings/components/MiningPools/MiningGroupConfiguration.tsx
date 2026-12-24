@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CONTAINER_MINING_PAUSED } from "./constants";
 import MiningGroupOperations from "./MiningGroupOperations";
 import PoolHashboards, { UnassignedHashboards } from "./PoolHashboards";
 import type { ContainerPoolConfiguration, MiningGroupPoolSettings } from "@/protoOS/api/adapters/poolConfiguration";
@@ -17,6 +18,14 @@ interface GroupProps {
   group: ContainerPoolConfiguration["groups"][number];
 }
 
+function GroupPoolsError({ title }: { title: string }) {
+  return (
+    <div role="alert">
+      <Callout intent={intents.danger} prefixIcon={<Alert />} title={title} subtitle="Reload pools to try again." />
+    </div>
+  );
+}
+
 function GroupPools({ adapter, group }: GroupProps) {
   const [pools, setPools] = useState<MiningGroupPoolSettings[]>();
   const [failed, setFailed] = useState(false);
@@ -33,17 +42,7 @@ function GroupPools({ adapter, group }: GroupProps) {
     return () => controller.abort();
   }, [adapter, group.id, group.revision]);
 
-  if (failed)
-    return (
-      <div role="alert">
-        <Callout
-          intent={intents.danger}
-          prefixIcon={<Alert />}
-          title="Could not load group pools."
-          subtitle="Reload pools to try again."
-        />
-      </div>
-    );
+  if (failed) return <GroupPoolsError title="Could not load group pools." />;
   if (!pools) return <ProgressCircular indeterminate />;
   if (!pools.length) return <p className="text-300 text-text-primary-70">No pools configured for this group.</p>;
   return (
@@ -102,14 +101,7 @@ function Group({ adapter, group }: GroupProps) {
           {group.revision && adapter.getMiningGroupPoolSettings ? (
             <GroupPools adapter={adapter} group={group} />
           ) : (
-            <div role="alert">
-              <Callout
-                intent={intents.danger}
-                prefixIcon={<Alert />}
-                title="Group details are unavailable."
-                subtitle="Reload pools to try again."
-              />
-            </div>
+            <GroupPoolsError title="Group details are unavailable." />
           )}
         </section>
       ) : null}
@@ -129,7 +121,7 @@ export default function MiningGroupConfiguration({
     <div className="space-y-6">
       {configuration.suspended ? (
         <div role="status">
-          <Callout intent={intents.warning} prefixIcon={<Alert />} title="Container mining is paused." />
+          <Callout intent={intents.warning} prefixIcon={<Alert />} title={CONTAINER_MINING_PAUSED} />
         </div>
       ) : null}
       {!configuration.locationsAvailable ? (

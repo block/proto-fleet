@@ -267,6 +267,7 @@ test("confirms whole-container scope and writes only the dedicated breaker comma
   const dialog = await screen.findByRole("dialog", { name: "Open the main circuit breaker?" });
   expect(within(dialog).getByText(/whole container, not a single tank or module/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(dialog).not.toBeInTheDocument();
   expect(mocks.adapter.setMainCircuitBreakerState).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByLabelText("Main circuit breaker closed"));

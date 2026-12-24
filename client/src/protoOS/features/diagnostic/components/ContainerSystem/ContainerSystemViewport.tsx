@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { MAX_ZOOM, minimumScale, SCHEMATIC_HEIGHT, SCHEMATIC_WIDTH } from "./systemDiagramView";
 import { useSchematicViewport } from "./useSchematicViewport";
 import Button from "@/shared/components/Button";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export default function ContainerSystemViewport({ children, className }: { children: ReactNode; className?: string }) {
   const { view, size, dragging, viewportRef, fit, zoomIn, zoomOut } = useSchematicViewport();
@@ -26,7 +27,7 @@ export default function ContainerSystemViewport({ children, className }: { child
             onClick={zoomOut}
           />
           <output aria-label="Diagram zoom level" aria-live="off" className="w-14 text-center text-200 tabular-nums">
-            {ready ? `${Math.round(view.scale * 100)}%` : "—"}
+            {ready ? `${Math.round(view.scale * 100)}%` : INACTIVE_PLACEHOLDER}
           </output>
           <Button
             variant="secondary"

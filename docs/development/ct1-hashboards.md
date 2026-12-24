@@ -120,6 +120,18 @@ is known.
 
 ## Miners list
 
+Enter a hashboard serial number or MAC address in the miner search field.
+Fleet searches the authorized inventory before pagination and applies the active filters.
+Search accepts partial identifiers and ignores case. For a full MAC address,
+you can omit the separators or use colons, hyphens, or periods.
+
+Only occupied slots with observations less than two minutes old can match.
+Each matching module appears once. Fleet expands the module and highlights
+each matching installation. A replacement in the same slot does not inherit
+the highlight. Search does not select any assets for bulk actions.
+You can collapse a result during a search. Clear the search to remove
+the highlights and automatic expansion.
+
 CT1 module rows expand with a keyboard-accessible button into three read-only
 slot rows. Only expanded modules on the current page are polled. Collapse or
 navigation cancels requests. Collapse evicts that module's data while retaining
@@ -127,7 +139,9 @@ other expanded modules; navigation clears all retained data. Normal polling
 preserves expansion. Errors expose a retry and clear readings. Board rows have no asset
 selection or actions and do not enter parent pagination, counts, sorting, or
 CSV exports. Unavailable and inapplicable values render as such, without
-inheriting module values. Names use one line: `Hashboard N - serial` (MAC fallback).
+inheriting module values. By default, the Serial number column follows the
+MAC address column. Use Manage columns to hide or move either column
+independently. The Name column shows the slot number.
 Module and board issue cells use the existing miner issue summaries and icons,
 with details in a modal. With no current reported causes, the issue cell is blank;
 it does not assert healthy or invent a cause from missing evidence. Partial-report

@@ -10,7 +10,11 @@ import {
   moduleFixture,
   partialModuleFixture,
 } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
-import { toCanonicalSystemInfo, toErrorObservations } from "@/protoOS/api/adapters/mdkV2/normalize";
+import {
+  toCanonicalContainer,
+  toCanonicalSystemInfo,
+  toErrorObservations,
+} from "@/protoOS/api/adapters/mdkV2/normalize";
 import ModuleModal from "@/protoOS/features/tanks/components/ModuleModal/ModuleModal";
 import { type ContainerTopology, type MinerError, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import { useDetailedErrors, useHasIssues } from "@/protoOS/store/hooks/useMinerStatus";
@@ -163,6 +167,29 @@ test("module info opens the exact board and PSU, traps focus, and restores the m
   expect(psuDetails).not.toHaveTextContent("Selected PSU warning");
   fireEvent.click(within(psuDetails).getAllByRole("button", { name: "Done" })[0]);
   expect(psuOpener).toHaveFocus();
+});
+
+test("shows the CT1 board MAC and clears the serial when the controller stops reporting it", () => {
+  const macAddress = "02:00:00:00:00:01";
+  const serialNumber = "HB-123";
+  const inventory = (serial?: string) => {
+    const slots = [{ occupied: true, hashboard: { macAddress, serial, location: { hashboardPosition: 1 } } }];
+    const tanks = [{ id: 1, modules: [{ id: 1, slots }] }];
+    return toCanonicalContainer({ containerMap: { tanks } }, {}, {}, "ct1", Date.now()).hardware;
+  };
+  useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1", product: "CT1" } }));
+  const hardware = inventory(serialNumber);
+  const board = hardware.hashboards.get(getHashboardId(macAddress))!;
+  seedHardware(hardware);
+  render(<StatusModal componentAddress={board.ref} onClose={() => {}} />);
+  const details = within(screen.getByRole("dialog", { name: /Hashboard status/ }));
+  expect(details.getByText("MAC address").parentElement).toHaveTextContent(macAddress);
+  expect(details.getByText("Serial number").parentElement).toHaveTextContent(serialNumber);
+
+  act(() => seedHardware(inventory()));
+  expect(details.getByText("MAC address").parentElement).toHaveTextContent(macAddress);
+  expect(details.queryByText("Serial number")).not.toBeInTheDocument();
+  expect(details.queryByText(serialNumber)).not.toBeInTheDocument();
 });
 
 test("resolves rig error navigation to canonical IDs and preserves hardware and readings", () => {

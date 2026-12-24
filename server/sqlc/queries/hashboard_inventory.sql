@@ -96,3 +96,30 @@ SELECT EXISTS (
   WHERE NOT (CASE WHEN a.org_wide THEN i.site_id IS NULL OR NOT (i.site_id=ANY(a.sites)) ELSE COALESCE(i.site_id=ANY(a.sites),FALSE) END)
  )
 )::boolean AS allowed;
+
+-- Every installation of one board in one container, including ended ones, with
+-- the site recorded for each.
+
+-- name: ListContainerHashboardInstallations :many
+SELECT i.id, i.site_id, i.installed_at, i.removed_at,
+ COALESCE((SELECT array_agg(hi.value ORDER BY hi.value) FROM hashboard_identity hi
+  WHERE hi.org_id=h.org_id AND hi.hashboard_id=h.id AND hi.kind='mac'),'{}')::text[] AS mac_addresses
+FROM hashboard_installation i JOIN hashboard h ON h.id=i.hashboard_id
+WHERE h.org_id=sqlc.arg('org_id') AND i.hashboard_id=sqlc.arg('hashboard_id') AND i.device_id=sqlc.arg('device_id')
+ORDER BY i.installed_at, i.id;
+
+-- When polls saw one container at each site, from the installations of all its
+-- boards, also of those in modules that later moved or retired. A poll at another
+-- site ends an installation, so the container was at site_id from seen_from until
+-- seen_until. at_current_site extends that to now. A retired module can keep an
+-- open installation from an earlier site, so it does not extend the time.
+-- No index covers device_id. The scan is acceptable for an operator's request,
+-- but not in a poll.
+
+-- name: ListContainerSitePeriods :many
+SELECT seen.site_id, seen.installed_at AS seen_from, max(seen.last_seen_at)::timestamptz AS seen_until,
+ bool_or(seen.removed_at IS NULL AND m.retired_at IS NULL AND seen.site_id IS NOT DISTINCT FROM d.site_id)::boolean AS at_current_site
+FROM hashboard_installation seen JOIN container_module m ON m.id=seen.module_id JOIN device d ON d.id=seen.device_id
+WHERE seen.device_id=sqlc.arg('device_id')
+GROUP BY seen.site_id, seen.installed_at
+ORDER BY seen.installed_at;

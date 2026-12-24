@@ -21,6 +21,7 @@ import { PoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/
 import { getMinerBuildingLabel, getMinerRackLabel, getMinerSiteLabel } from "@/protoFleet/utils/minerPlacement";
 import { type ColConfig } from "@/shared/components/List/types";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 type CreateMinerColConfigParams = {
   onOpenStatusFlow: (deviceIdentifier: string) => void;
@@ -99,6 +100,10 @@ const createMinerColConfig = ({
   [minerCols.macAddress]: {
     component: (device: DeviceListItem) => <MinerMacAddress miner={device.miner} />,
     width: "w-[160px]",
+  },
+  [minerCols.serialNumber]: {
+    component: (device: DeviceListItem) => <span>{device.miner.serialNumber || INACTIVE_PLACEHOLDER}</span>,
+    width: "w-[176px]",
   },
   [minerCols.ipAddress]: {
     component: (device: DeviceListItem) => <MinerIpAddress miner={device.miner} />,

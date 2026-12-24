@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -171,5 +172,93 @@ func TestRecoveryEvidenceIsRetainedAndReadable(t *testing.T) {
 	}
 	if sources := history.Msg.GetEventSources(); sources.GetRecoveryComplete() || !sources.GetFirmwareFlashesComplete() {
 		t.Fatalf("expected only recovery history to be incomplete: %v", sources)
+	}
+}
+
+// The controller software stores snapshots by board address and never checks
+// that the board is present, so they outlive its removal and its moves.
+func TestRemovedAndMovedBoardsKeepTheirRecoveryEvidence(t *testing.T) {
+	srv, state := newConnectTestServer(t)
+	client := mdkv2connect.NewHashboardServiceClient(http.DefaultClient, srv.URL, connect.WithGRPCWeb())
+	now := state.StartTime
+	state.now = func() time.Time { return now }
+	list := func(identifier string) []*mdk.RecoveryEvidenceSummary {
+		t.Helper()
+		response, err := client.ListRecoveryEvidence(t.Context(), connect.NewRequest(&mdk.ListRecoveryEvidenceRequest{Identifier: identifier}))
+		if err != nil {
+			t.Fatalf("list %s: %v", identifier, err)
+		}
+		return response.Msg.GetEvidence()
+	}
+	document := func(id string) string {
+		t.Helper()
+		response, err := client.GetRecoveryEvidence(t.Context(), connect.NewRequest(&mdk.GetRecoveryEvidenceRequest{EvidenceId: id}))
+		if err != nil {
+			t.Fatalf("get %s: %v", id, err)
+		}
+		return response.Msg.GetEvidenceJson()
+	}
+	ids := func(evidence []*mdk.RecoveryEvidenceSummary) []string {
+		out := make([]string, 0, len(evidence))
+		for _, summary := range evidence {
+			out = append(out, summary.GetEvidenceId())
+		}
+		return out
+	}
+	scenario := func(tank, module, position int, request debugBoardScenarioRequest) {
+		t.Helper()
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		if err := state.applyBoardScenario(tank, module, position, request); err != nil {
+			t.Fatalf("%s: %v", request.Op, err)
+		}
+	}
+
+	replaced := boardAt(t, state, 1, 1, 1)
+	before := ids(list(replaced.MAC))
+	if len(before) == 0 {
+		t.Fatal("the board has no snapshots to keep")
+	}
+	payload := document(before[0])
+	scenario(1, 1, 1, debugBoardScenarioRequest{Op: "replace"})
+	if after := ids(list(replaced.MAC)); !slices.Equal(after, before) {
+		t.Fatalf("removed board's snapshots = %v, want %v", after, before)
+	}
+	if document(before[0]) != payload {
+		t.Fatal("a removed board's document changed")
+	}
+	if fresh := list(boardAt(t, state, 1, 1, 1).MAC); len(fresh) != 0 {
+		t.Fatalf("a new board inherited %d snapshots", len(fresh))
+	}
+	if unknown := list("02:00:00:00:00:99"); len(unknown) != 0 {
+		t.Fatalf("an unknown address returned %d snapshots", len(unknown))
+	}
+	_, err := client.ListRecoveryEvidence(t.Context(), connect.NewRequest(&mdk.ListRecoveryEvidenceRequest{Identifier: replaced.Serial}))
+	if connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("serial number of a removed board: got %v, want NotFound", err)
+	}
+
+	// A moved board keeps the snapshots from its old slot and adds new ones.
+	moved := boardAt(t, state, 1, 1, 2)
+	before = ids(list(moved.MAC))
+	scenario(1, 1, 3, debugBoardScenarioRequest{Op: "remove"})
+	scenario(1, 1, 2, debugBoardScenarioRequest{Op: "relocate", ToTank: 1, ToModule: 1, ToPosition: 3})
+	if after := ids(list(moved.MAC)); !slices.Equal(after, before) {
+		t.Fatalf("moved board's snapshots = %v, want %v", after, before)
+	}
+	now = now.Add(4 * 3 * boardEpisodeInterval)
+	after := ids(list(moved.MAC))
+	if len(after) != evidencePerBoard || slices.Equal(after, before) || !slices.Contains(after, before[0]) {
+		t.Fatalf("snapshots after the move = %v, want new ones and the newest of %v", after, before)
+	}
+	slices.Sort(after)
+	if len(slices.Compact(after)) != evidencePerBoard {
+		t.Fatal("two snapshots share an ID")
+	}
+
+	// Retention still applies to a board that is gone.
+	now = now.Add(evidenceRetention + 24*time.Hour)
+	if expired := list(replaced.MAC); len(expired) != 0 {
+		t.Fatalf("%d snapshots are older than the retention period", len(expired))
 	}
 }

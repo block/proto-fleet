@@ -196,6 +196,17 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 			return
 		}
 	}
+	if recoveryEvidenceRead(mc) {
+		caps := ct1Capabilities(cmdCtx, driver)
+		if caps == nil {
+			reject(pb.AckCode_ACK_CODE_INTERNAL, "Fleet Node could not check recovery evidence support", sdk.WriteStageCapability, sdk.WriteReasonReadFailed)
+			return
+		}
+		if !caps[sdk.CapabilityRecoveryEvidence] {
+			reject(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "update the Proto plugin on this Fleet Node to read recovery evidence", sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
+			return
+		}
+	}
 	if mc.GetStreamBoardAsicReadings() != nil {
 		end, ok := r.boardASICStreams.start()
 		if !ok {
@@ -302,6 +313,15 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 		payload, err = runMinerAction(cmdCtx, client, commandID, r.firmwareTempRootForDownloads(), caps, dev, mc)
 	}
 	r.ackMinerAction(stream, commandID, mc, payload, err, logger)
+}
+
+func recoveryEvidenceRead(mc *pb.MinerCommand) bool {
+	records := mc.GetControllerRecords()
+	if records == nil {
+		return false
+	}
+	req, err := sdk.DecodeControllerRecordsRequest(records.GetRequest())
+	return err == nil && req.Evidence != nil
 }
 
 func (r *RunCmd) ackMinerAction(stream acker, commandID string, mc *pb.MinerCommand, payload []byte, err error, logger *slog.Logger) {

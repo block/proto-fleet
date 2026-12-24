@@ -17,7 +17,10 @@ const configuration: ContainerPoolConfiguration = {
       id: "client-a",
       name: "Client A",
       revision: "2",
-      boards: [{ mac: "AA:BB:CC:00:00:02", location: "Tank 1 · Module 2 · Board 2" }, { mac: "AA:BB:CC:00:00:03" }],
+      boards: [
+        { mac: "AA:BB:CC:00:00:02", serialNumber: "CT1HB00000000002", location: "Tank 1 · Module 2 · Board 2" },
+        { mac: "AA:BB:CC:00:00:03" },
+      ],
     },
   ],
   unassignedBoards: [{ mac: "AA:BB:CC:00:00:04", location: "Tank 1 · Module 2 · Board 3" }],
@@ -48,6 +51,7 @@ const adapter = { getMiningGroupPoolSettings: async () => pools };
 
 export const Groups = () => <MiningGroupConfiguration configuration={configuration} adapter={adapter} />;
 const manyBoards = Array.from({ length: 3000 }, (_, index) => ({
+  serialNumber: `CT1HB${String(index + 1).padStart(11, "0")}`,
   mac: `02:00:${index.toString(16).padStart(8, "0").match(/../g)!.join(":")}`,
   location:
     index === 2999

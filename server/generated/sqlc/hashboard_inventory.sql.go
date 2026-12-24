@@ -97,6 +97,113 @@ func (q *Queries) GetModuleHashboards(ctx context.Context, arg GetModuleHashboar
 	return modules, err
 }
 
+const listContainerHashboardInstallations = `-- name: ListContainerHashboardInstallations :many
+
+SELECT i.id, i.site_id, i.installed_at, i.removed_at,
+ COALESCE((SELECT array_agg(hi.value ORDER BY hi.value) FROM hashboard_identity hi
+  WHERE hi.org_id=h.org_id AND hi.hashboard_id=h.id AND hi.kind='mac'),'{}')::text[] AS mac_addresses
+FROM hashboard_installation i JOIN hashboard h ON h.id=i.hashboard_id
+WHERE h.org_id=$1 AND i.hashboard_id=$2 AND i.device_id=$3
+ORDER BY i.installed_at, i.id
+`
+
+type ListContainerHashboardInstallationsParams struct {
+	OrgID       int64
+	HashboardID int64
+	DeviceID    int64
+}
+
+type ListContainerHashboardInstallationsRow struct {
+	ID           int64
+	SiteID       sql.NullInt64
+	InstalledAt  time.Time
+	RemovedAt    sql.NullTime
+	MacAddresses []string
+}
+
+// Every installation of one board in one container, including ended ones, with
+// the site recorded for each.
+func (q *Queries) ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error) {
+	rows, err := q.query(ctx, q.listContainerHashboardInstallationsStmt, listContainerHashboardInstallations, arg.OrgID, arg.HashboardID, arg.DeviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContainerHashboardInstallationsRow
+	for rows.Next() {
+		var i ListContainerHashboardInstallationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SiteID,
+			&i.InstalledAt,
+			&i.RemovedAt,
+			pq.Array(&i.MacAddresses),
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listContainerSitePeriods = `-- name: ListContainerSitePeriods :many
+
+SELECT seen.site_id, seen.installed_at AS seen_from, max(seen.last_seen_at)::timestamptz AS seen_until,
+ bool_or(seen.removed_at IS NULL AND m.retired_at IS NULL AND seen.site_id IS NOT DISTINCT FROM d.site_id)::boolean AS at_current_site
+FROM hashboard_installation seen JOIN container_module m ON m.id=seen.module_id JOIN device d ON d.id=seen.device_id
+WHERE seen.device_id=$1
+GROUP BY seen.site_id, seen.installed_at
+ORDER BY seen.installed_at
+`
+
+type ListContainerSitePeriodsRow struct {
+	SiteID        sql.NullInt64
+	SeenFrom      time.Time
+	SeenUntil     time.Time
+	AtCurrentSite bool
+}
+
+// When polls saw one container at each site, from the installations of all its
+// boards, also of those in modules that later moved or retired. A poll at another
+// site ends an installation, so the container was at site_id from seen_from until
+// seen_until. at_current_site extends that to now. A retired module can keep an
+// open installation from an earlier site, so it does not extend the time.
+// No index covers device_id. The scan is acceptable for an operator's request,
+// but not in a poll.
+func (q *Queries) ListContainerSitePeriods(ctx context.Context, deviceID int64) ([]ListContainerSitePeriodsRow, error) {
+	rows, err := q.query(ctx, q.listContainerSitePeriodsStmt, listContainerSitePeriods, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContainerSitePeriodsRow
+	for rows.Next() {
+		var i ListContainerSitePeriodsRow
+		if err := rows.Scan(
+			&i.SiteID,
+			&i.SeenFrom,
+			&i.SeenUntil,
+			&i.AtCurrentSite,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHashboardHistory = `-- name: ListHashboardHistory :many
 
 WITH settings AS (

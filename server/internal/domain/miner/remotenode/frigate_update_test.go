@@ -279,7 +279,7 @@ func protoOSTestManifest(instanceID string) sdk.FrigateManifest {
 	return m
 }
 
-func TestProtoOSStagingRequiresV22(t *testing.T) {
+func TestProtoOSStagingRequiresV24(t *testing.T) {
 	pkg := interfaces.FrigatePackageRef{ID: frigateTestPackage, Filename: sdk.ProtoOSAssetName("v0.6.2"), SizeBytes: 4096, SHA256: frigateTestDigest}
 	stage := func(m sdk.FrigateManifest) []interfaces.FrigateStageTarget {
 		return []interfaces.FrigateStageTarget{{InstanceID: "a", Manifest: m, ManifestSHA256: frigateTestFingerprint}}
@@ -316,12 +316,13 @@ func TestProtoOSStagingRequiresV22(t *testing.T) {
 			require.NotNil(t, sender.cmd, name)
 			require.Equal(t, tc.want, sender.minimumCommandProtocolVersion, name)
 		}
-		require.Equal(t, gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23, ProtoOSUpdateCommandProtocolVersion)
+		require.Equal(t, gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V24, ProtoOSUpdateCommandProtocolVersion)
 	})
 
 	for _, version := range []gatewaypb.CommandProtocolVersion{
 		gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20,
 		gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22,
+		gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23,
 	} {
 		t.Run(version.String()+" refuses ProtoOS before dispatch", func(t *testing.T) {
 			registry := control.NewRegistry()
@@ -363,9 +364,9 @@ func TestProtoOSStagingRequiresV22(t *testing.T) {
 		})
 	}
 
-	t.Run("a V23 node runs the ProtoOS stage", func(t *testing.T) {
+	t.Run("a V24 node runs the ProtoOS stage", func(t *testing.T) {
 		registry := control.NewRegistry()
-		stream, err := registry.RegisterAuthenticated(7, "v23", ProtoOSUpdateCommandProtocolVersion)
+		stream, err := registry.RegisterAuthenticated(7, "v24", ProtoOSUpdateCommandProtocolVersion)
 		require.NoError(t, err)
 		defer stream.Unregister()
 		require.NoError(t, newTestMiner(t, registry).CheckProtoOSUpdates(t.Context()))

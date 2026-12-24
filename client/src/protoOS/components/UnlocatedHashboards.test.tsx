@@ -30,6 +30,9 @@ it("uses controller time for board readings and browser time for the last invent
   render(<ContainerUnlocatedHashboards />);
   expect(screen.getByText("These hashboards have no reported physical location.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "View hashboards" }));
+  const row = screen.getByRole("button", { name: "View hashboard unlocated" }).closest("tr")!;
+  expect(within(row).getByTestId("mac")).toHaveTextContent("—");
+  expect(within(row).getByTestId("serial")).toHaveTextContent("unlocated");
   expect(screen.getByText("32.0 °C")).toBeInTheDocument();
   act(() => vi.advanceTimersByTime(121_000));
   expect(

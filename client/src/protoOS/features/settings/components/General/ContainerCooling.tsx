@@ -13,6 +13,7 @@ import { controlLabels, plantControlState, plantSettingLabel, setpointLabels } f
 import Button from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { convertCtoF, convertFtoC, isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
 const unavailableControls = Object.keys(controlLabels).map((name) => ({ name }));
@@ -128,7 +129,9 @@ const ContainerCooling = () => {
         {controls.map((setting) => (
           <SettingsRow key={setting.name} label={plantSettingLabel(setting.name)}>
             <span>
-              {unavailable || setting.enabled === undefined ? "—" : plantControlState(setting.name, setting.enabled)}
+              {unavailable || setting.enabled === undefined
+                ? INACTIVE_PLACEHOLDER
+                : plantControlState(setting.name, setting.enabled)}
             </span>
             {canEditControls ? (
               <Button
@@ -145,7 +148,7 @@ const ContainerCooling = () => {
           <SettingsRow key={setting.name} label={plantSettingLabel(setting.name)}>
             <span>
               {unavailable || setting.value === undefined
-                ? "—"
+                ? INACTIVE_PLACEHOLDER
                 : `${displayValue(setting.value, setting.unit)} ${displayUnit(setting.unit) ?? ""}`}
             </span>
             {canEditSetpoints ? (

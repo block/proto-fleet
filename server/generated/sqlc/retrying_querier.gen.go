@@ -3782,6 +3782,18 @@ func (q *retryingQuerier) GetContainerModuleScope(ctx context.Context, arg GetCo
 	return result, err
 }
 
+func (q *retryingQuerier) GetContainerModuleSite(ctx context.Context, arg GetContainerModuleSiteParams) (sql.NullInt64, error) {
+	var result sql.NullInt64
+	err := q.retrier.RetryQuery(ctx, "GetContainerModuleSite", func() error {
+		callResult, callErr := q.next.GetContainerModuleSite(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetContainerPollHistory(ctx context.Context, arg GetContainerPollHistoryParams) ([]GetContainerPollHistoryRow, error) {
 	var result []GetContainerPollHistoryRow
 	err := q.retrier.RetryQuery(ctx, "GetContainerPollHistory", func() error {
@@ -8060,6 +8072,18 @@ func (q *retryingQuerier) ListCompletedTickets(ctx context.Context, arg ListComp
 	return result, err
 }
 
+func (q *retryingQuerier) ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error) {
+	var result []ListContainerHashboardInstallationsRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerHashboardInstallations", func() error {
+		callResult, callErr := q.next.ListContainerHashboardInstallations(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error) {
 	var result []ListContainerMeterReportingHoursRow
 	err := q.retrier.RetryQuery(ctx, "ListContainerMeterReportingHours", func() error {
@@ -8088,6 +8112,18 @@ func (q *retryingQuerier) ListContainerPlacements(ctx context.Context, orgID int
 	var result []ListContainerPlacementsRow
 	err := q.retrier.RetryQuery(ctx, "ListContainerPlacements", func() error {
 		callResult, callErr := q.next.ListContainerPlacements(ctx, orgID)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListContainerSitePeriods(ctx context.Context, deviceID int64) ([]ListContainerSitePeriodsRow, error) {
+	var result []ListContainerSitePeriodsRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerSitePeriods", func() error {
+		callResult, callErr := q.next.ListContainerSitePeriods(ctx, deviceID)
 		if callErr == nil {
 			result = callResult
 		}
@@ -12672,6 +12708,18 @@ func (q *retryingQuerier) RenameContainer(ctx context.Context, arg RenameContain
 	var result string
 	err := q.retrier.RetryQuery(ctx, "RenameContainer", func() error {
 		callResult, callErr := q.next.RenameContainer(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "RenameContainerModule", func() error {
+		callResult, callErr := q.next.RenameContainerModule(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

@@ -4,6 +4,7 @@ import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { countLabel } from "@/shared/utils/countLabel";
 
 // The batch of outlet writes in progress, and the result of the last one. It is
 // kept outside the component because the Power panel unmounts when another tab
@@ -79,7 +80,7 @@ export const usePowerFeeds = () => {
         }
       }
       if (failed > 0) {
-        error = `Could not switch ${failed} of ${powerFeedIds.length} ${powerFeedIds.length === 1 ? "outlet" : "outlets"}. Check PDU status before trying again.`;
+        error = `Could not switch ${failed} of ${countLabel(powerFeedIds.length, "outlet")}. Check PDU status before trying again.`;
       } else if (!refreshed) {
         error = "Command sent. Could not refresh PDU status; waiting for the next update.";
       }

@@ -220,3 +220,29 @@ WHERE dd.id = d.discovered_device_id AND dd.org_id = d.org_id
   AND d.site_id IS NOT DISTINCT FROM sqlc.narg('site_id')::bigint
   AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.device_class = 2
 RETURNING COALESCE(NULLIF(d.custom_name, ''), 'Container ' || COALESCE(d.serial_number, ''))::text AS name;
+
+-- name: GetContainerModuleSite :one
+SELECT d.site_id
+FROM container_module m JOIN container_tank t ON t.id = m.tank_id AND t.present
+JOIN device d ON d.id = t.device_id
+JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+WHERE m.id = sqlc.arg('module_id') AND m.retired_at IS NULL
+  AND d.org_id = sqlc.arg('org_id') AND d.deleted_at IS NULL AND dd.deleted_at IS NULL;
+
+-- name: RenameContainerModule :execrows
+-- Lock the device before updating the module. If a site move is in progress,
+-- PostgreSQL waits for it and checks the authorized site against the locked row.
+WITH authorized_tank AS (
+    SELECT t.id
+    FROM device d
+    JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+    JOIN container_tank t ON t.device_id = d.id AND t.present
+    JOIN container_module m ON m.tank_id = t.id AND m.retired_at IS NULL
+    WHERE m.id = sqlc.arg('module_id') AND d.org_id = sqlc.arg('org_id')
+      AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
+      AND d.site_id IS NOT DISTINCT FROM sqlc.narg('site_id')::bigint
+    FOR SHARE OF d
+)
+UPDATE container_module m SET custom_name = sqlc.arg('name')
+FROM authorized_tank t
+WHERE m.id = sqlc.arg('module_id') AND m.tank_id = t.id AND m.retired_at IS NULL;

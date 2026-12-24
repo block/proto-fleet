@@ -76,6 +76,19 @@ describe("container summary", () => {
     });
   });
 
+  it("keeps PSU capitalization and uses location for other component kinds", () => {
+    const fault = { code: "fault", message: "Fault", owner: moduleOwner, severity: "critical" } as const;
+    const summary = buildIssueSummary(
+      (["psu", "psu", "controlBoard"] as const).map((kind, index) => ({
+        ...fault,
+        id: String(index),
+        component: { kind, id: String(index) as ComponentId, owner: moduleOwner },
+      })),
+    );
+
+    expect(summary.groups.map((group) => group.affected)).toEqual(["2 PSUs", "1 location"]);
+  });
+
   it("uses reported tank and module positions without closing gaps", () => {
     const { hardware, telemetry } = toCanonicalContainer(
       {

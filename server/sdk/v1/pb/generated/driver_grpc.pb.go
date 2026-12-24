@@ -111,8 +111,10 @@ type DriverClient interface {
 	StreamBoardASICReadings(ctx context.Context, in *StreamBoardASICReadingsRequest, opts ...grpc.CallOption) (Driver_StreamBoardASICReadingsClient, error)
 	SetContainerControl(ctx context.Context, in *SetContainerControlRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// Optional controller-only bounded read of the controller's own logs or
-	// audit events (capability "controller_records"). The payloads are the
-	// JSON-encoded sdk.ControllerRecordsRequest and sdk.ControllerRecordsResult.
+	// audit events (capability "controller_records"), or of the recovery
+	// snapshots it retained for one hashboard (capability "recovery_evidence").
+	// The payloads are the JSON-encoded sdk.ControllerRecordsRequest and
+	// sdk.ControllerRecordsResult.
 	ControllerRecords(ctx context.Context, in *ControllerRecordsRequest, opts ...grpc.CallOption) (*ControllerRecordsResponse, error)
 	// Optional controller-only plant alarm pulse (mute or reset). Success
 	// acknowledges the pulse; only a later plant observation confirms its effect.
@@ -688,8 +690,10 @@ type DriverServer interface {
 	StreamBoardASICReadings(*StreamBoardASICReadingsRequest, Driver_StreamBoardASICReadingsServer) error
 	SetContainerControl(context.Context, *SetContainerControlRequest) (*emptypb.Empty, error)
 	// Optional controller-only bounded read of the controller's own logs or
-	// audit events (capability "controller_records"). The payloads are the
-	// JSON-encoded sdk.ControllerRecordsRequest and sdk.ControllerRecordsResult.
+	// audit events (capability "controller_records"), or of the recovery
+	// snapshots it retained for one hashboard (capability "recovery_evidence").
+	// The payloads are the JSON-encoded sdk.ControllerRecordsRequest and
+	// sdk.ControllerRecordsResult.
 	ControllerRecords(context.Context, *ControllerRecordsRequest) (*ControllerRecordsResponse, error)
 	// Optional controller-only plant alarm pulse (mute or reset). Success
 	// acknowledges the pulse; only a later plant observation confirms its effect.

@@ -5,6 +5,7 @@ import RunInForm from "@/protoOS/features/runIn/RunInForm";
 import { useRunInDefaults } from "@/protoOS/features/runIn/useRunInDefaults";
 import Button from "@/shared/components/Button";
 import Modal from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const ContainerRunInDefaults = () => {
   const { defaults, save, deviceId } = useRunInDefaults();
@@ -29,11 +30,11 @@ const ContainerRunInDefaults = () => {
   };
 
   const rows = [
-    ["Duration", defaults ? `${defaults.durationMinutes} min` : "—"],
-    ["Sample interval", defaults ? `${defaults.sampleIntervalSeconds} s` : "—"],
-    ["Cooldown", defaults ? `${defaults.cooldownMinutes} min` : "—"],
-    ["Power target per hashboard", defaults ? `${defaults.boardPowerTargetWatts} W` : "—"],
-    ["Stop mining when finished", defaults ? (defaults.stopMiningOnFinish ? "On" : "Off") : "—"],
+    ["Duration", defaults ? `${defaults.durationMinutes} min` : INACTIVE_PLACEHOLDER],
+    ["Sample interval", defaults ? `${defaults.sampleIntervalSeconds} s` : INACTIVE_PLACEHOLDER],
+    ["Cooldown", defaults ? `${defaults.cooldownMinutes} min` : INACTIVE_PLACEHOLDER],
+    ["Power target per hashboard", defaults ? `${defaults.boardPowerTargetWatts} W` : INACTIVE_PLACEHOLDER],
+    ["Stop mining when finished", defaults ? (defaults.stopMiningOnFinish ? "On" : "Off") : INACTIVE_PLACEHOLDER],
   ];
   return (
     <section className="mb-10" aria-label="Run-in defaults">

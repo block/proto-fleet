@@ -1,4 +1,5 @@
 import { useState } from "react";
+import StopTrackingDialog from "./StopTrackingDialog";
 import type {
   ControllerRollout,
   ControllerRolloutPhase,
@@ -15,6 +16,7 @@ import Button from "@/shared/components/Button";
 import { ButtonProps } from "@/shared/components/ButtonGroup/types";
 import Callout from "@/shared/components/Callout";
 import Dialog from "@/shared/components/Dialog";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import ReleaseFilePicker from "@/shared/features/frigateUpdate/ReleaseFilePicker";
 import { RELEASE_PACKAGE_FILE_KINDS } from "@/shared/features/frigateUpdate/releaseFiles";
 
@@ -113,7 +115,8 @@ function RolloutProgress({ state }: { state: UpdateState }) {
   return (
     <>
       <p>
-        Controller software {rollout?.fromVersion || "—"} → {rollout?.targetVersion || record?.targetVersion || "—"}
+        Controller software {rollout?.fromVersion || INACTIVE_PLACEHOLDER} →{" "}
+        {rollout?.targetVersion || record?.targetVersion || INACTIVE_PLACEHOLDER}
       </p>
       <p role="status">{progressText(state) ?? (rollout ? phaseText[rollout.phase] : waiting)}</p>
       {state.servedByMaintenance ? (
@@ -217,7 +220,7 @@ function ReleaseChoice({ state }: { state: UpdateState }) {
             <li key={controller.instanceId} className="flex justify-between gap-4">
               <span>{controller.instanceId}</span>
               <span className="text-text-primary-70">
-                Version {controller.runningVersion || "—"}
+                Version {controller.runningVersion || INACTIVE_PLACEHOLDER}
                 {pkg ? ` → ${pkg.version}` : ""}
               </span>
             </li>
@@ -314,27 +317,14 @@ export default function ControllerSoftwareUpdate({
         </Dialog>
       ) : null}
       {open && releasing ? (
-        <Dialog
-          title="Stop tracking this update?"
+        <StopTrackingDialog
           subtitle={
             tracking
               ? "This browser will no longer show it. Nothing changes on the controllers."
               : "This browser will no longer show it. The uploaded package may stay on the controllers. You cannot discard it here later."
           }
-          subtitleSize="text-300"
-          manageFocus
+          onStop={state.release}
           onDismiss={() => setConfirmingRelease(false)}
-          buttons={[
-            { text: "Keep tracking", variant: "secondary", onClick: () => setConfirmingRelease(false) },
-            {
-              text: "Stop tracking",
-              variant: "primary",
-              onClick: () => {
-                state.release();
-                setConfirmingRelease(false);
-              },
-            },
-          ]}
         />
       ) : null}
     </div>

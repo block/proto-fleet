@@ -104,6 +104,27 @@ func (q *Queries) GetContainerMiningTarget(ctx context.Context, arg GetContainer
 	return i, err
 }
 
+const getContainerModuleSite = `-- name: GetContainerModuleSite :one
+SELECT d.site_id
+FROM container_module m JOIN container_tank t ON t.id = m.tank_id AND t.present
+JOIN device d ON d.id = t.device_id
+JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+WHERE m.id = $1 AND m.retired_at IS NULL
+  AND d.org_id = $2 AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
+`
+
+type GetContainerModuleSiteParams struct {
+	ModuleID int64
+	OrgID    int64
+}
+
+func (q *Queries) GetContainerModuleSite(ctx context.Context, arg GetContainerModuleSiteParams) (sql.NullInt64, error) {
+	row := q.queryRow(ctx, q.getContainerModuleSiteStmt, getContainerModuleSite, arg.ModuleID, arg.OrgID)
+	var site_id sql.NullInt64
+	err := row.Scan(&site_id)
+	return site_id, err
+}
+
 const hasPendingContainerCommand = `-- name: HasPendingContainerCommand :one
 SELECT EXISTS (
  SELECT 1 FROM queue_message
@@ -692,4 +713,43 @@ func (q *Queries) RenameContainer(ctx context.Context, arg RenameContainerParams
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const renameContainerModule = `-- name: RenameContainerModule :execrows
+WITH authorized_tank AS (
+    SELECT t.id
+    FROM device d
+    JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+    JOIN container_tank t ON t.device_id = d.id AND t.present
+    JOIN container_module m ON m.tank_id = t.id AND m.retired_at IS NULL
+    WHERE m.id = $2 AND d.org_id = $3
+      AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
+      AND d.site_id IS NOT DISTINCT FROM $4::bigint
+    FOR SHARE OF d
+)
+UPDATE container_module m SET custom_name = $1
+FROM authorized_tank t
+WHERE m.id = $2 AND m.tank_id = t.id AND m.retired_at IS NULL
+`
+
+type RenameContainerModuleParams struct {
+	Name     string
+	ModuleID int64
+	OrgID    int64
+	SiteID   sql.NullInt64
+}
+
+// Lock the device before updating the module. If a site move is in progress,
+// PostgreSQL waits for it and checks the authorized site against the locked row.
+func (q *Queries) RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error) {
+	result, err := q.exec(ctx, q.renameContainerModuleStmt, renameContainerModule,
+		arg.Name,
+		arg.ModuleID,
+		arg.OrgID,
+		arg.SiteID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

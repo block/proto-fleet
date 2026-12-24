@@ -17,6 +17,7 @@ import {
   fanReversalAwaitsReading,
   isFanReversalActive,
 } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export const FAN_REVERSAL_DURATIONS = Array.from(
   { length: FAN_REVERSAL_MAX_MINUTES - FAN_REVERSAL_MIN_MINUTES + 1 },
@@ -27,8 +28,6 @@ export const DEFAULT_FAN_REVERSAL_MINUTES = 5;
 // Fleet adds one minute for plugin and node delivery. Allow another 45 seconds for admission and the reply.
 export const fanReversalDeadlineMs = (durationMinutes: number, isFleetHosted = false) =>
   15_000 + Math.min(durationMinutes + 2, 12) * 60_000 + 30_000 + (isFleetHosted ? 105_000 : 0);
-
-const minutes = (count: number) => `${count} minute${count === 1 ? "" : "s"}`;
 
 export const FAN_REVERSAL_STATE_LABELS: Record<DryCoolerFanReversalStatus["state"], string> = {
   stopped: "Stopped",
@@ -123,7 +122,7 @@ export const fanReversalOutcome = ({
     return { phase: "unknown", message, settledAtMs: nowMs };
   }
   const ran = result.durationMinutes ?? durationMinutes;
-  const finished = `Fan reversal finished after ${minutes(ran)}.`;
+  const finished = `Fan reversal finished after ${countLabel(ran, "minute")}.`;
   if (modeBefore === undefined) return { phase: "completed", message: finished, tone: "neutral" };
   if (modeAfter === null)
     return {

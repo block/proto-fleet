@@ -863,6 +863,7 @@ type Querier interface {
 	GetContainerMiningTarget(ctx context.Context, arg GetContainerMiningTargetParams) (GetContainerMiningTargetRow, error)
 	GetContainerModuleIdentities(ctx context.Context, arg GetContainerModuleIdentitiesParams) ([]GetContainerModuleIdentitiesRow, error)
 	GetContainerModuleScope(ctx context.Context, arg GetContainerModuleScopeParams) (GetContainerModuleScopeRow, error)
+	GetContainerModuleSite(ctx context.Context, arg GetContainerModuleSiteParams) (sql.NullInt64, error)
 	GetContainerPollHistory(ctx context.Context, arg GetContainerPollHistoryParams) ([]GetContainerPollHistoryRow, error)
 	GetContainerRollupContext(ctx context.Context, deviceID int64) (GetContainerRollupContextRow, error)
 	GetContainerRollupWatermarks(ctx context.Context, deviceID int64) (json.RawMessage, error)
@@ -1599,6 +1600,9 @@ type Querier interface {
 	ListClearedBoardPoolIntents(ctx context.Context, arg ListClearedBoardPoolIntentsParams) ([]ListClearedBoardPoolIntentsRow, error)
 	ListCompletedTicketAssignees(ctx context.Context, arg ListCompletedTicketAssigneesParams) ([]ListCompletedTicketAssigneesRow, error)
 	ListCompletedTickets(ctx context.Context, arg ListCompletedTicketsParams) ([]ListCompletedTicketsRow, error)
+	// Every installation of one board in one container, including ended ones, with
+	// the site recorded for each.
+	ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error)
 	// Each closed hour that the hold captured at or before the evidence cutoff.
 	// Rows are append-only, so one cutoff gives one result.
 	ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error)
@@ -1608,6 +1612,14 @@ type Querier interface {
 	ListContainerModuleHistory(ctx context.Context, arg ListContainerModuleHistoryParams) ([]ListContainerModuleHistoryRow, error)
 	// Membership lists need identity and topology counts, never telemetry.
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]ListContainerPlacementsRow, error)
+	// When polls saw one container at each site, from the installations of all its
+	// boards, also of those in modules that later moved or retired. A poll at another
+	// site ends an installation, so the container was at site_id from seen_from until
+	// seen_until. at_current_site extends that to now. A retired module can keep an
+	// open installation from an earlier site, so it does not extend the time.
+	// No index covers device_id. The scan is acceptable for an operator's request,
+	// but not in a poll.
+	ListContainerSitePeriods(ctx context.Context, deviceID int64) ([]ListContainerSitePeriodsRow, error)
 	// Match the unified Miners list: count observed modules, not controllers as miners.
 	// Keep the state buckets in step with CountContainerModulesByState.
 	ListContainerSiteStats(ctx context.Context, arg ListContainerSiteStatsParams) ([]ListContainerSiteStatsRow, error)
@@ -2750,6 +2762,9 @@ type Querier interface {
 	// Fleet owns the container display name. An empty name restores the generated
 	// name. The site condition binds the write to the site that was authorized.
 	RenameContainer(ctx context.Context, arg RenameContainerParams) (string, error)
+	// Lock the device before updating the module. If a site move is in progress,
+	// PostgreSQL waits for it and checks the authorized site against the locked row.
+	RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error)
 	RenameHostedAccount(ctx context.Context, arg RenameHostedAccountParams) error
 	RenewCurtailmentAutomationScheduleRevision(ctx context.Context, ruleID int64) error
 	RenewFleetRuntimeLease(ctx context.Context, arg RenewFleetRuntimeLeaseParams) (RenewFleetRuntimeLeaseRow, error)

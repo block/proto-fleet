@@ -97,9 +97,18 @@ const (
 	// ContainerServiceListControllerAuditEventsProcedure is the fully-qualified name of the
 	// ContainerService's ListControllerAuditEvents RPC.
 	ContainerServiceListControllerAuditEventsProcedure = "/containers.v1.ContainerService/ListControllerAuditEvents"
+	// ContainerServiceListBoardRecoveryEvidenceProcedure is the fully-qualified name of the
+	// ContainerService's ListBoardRecoveryEvidence RPC.
+	ContainerServiceListBoardRecoveryEvidenceProcedure = "/containers.v1.ContainerService/ListBoardRecoveryEvidence"
+	// ContainerServiceGetBoardRecoveryEvidenceProcedure is the fully-qualified name of the
+	// ContainerService's GetBoardRecoveryEvidence RPC.
+	ContainerServiceGetBoardRecoveryEvidenceProcedure = "/containers.v1.ContainerService/GetBoardRecoveryEvidence"
 	// ContainerServiceRenameContainerProcedure is the fully-qualified name of the ContainerService's
 	// RenameContainer RPC.
 	ContainerServiceRenameContainerProcedure = "/containers.v1.ContainerService/RenameContainer"
+	// ContainerServiceRenameModuleProcedure is the fully-qualified name of the ContainerService's
+	// RenameModule RPC.
+	ContainerServiceRenameModuleProcedure = "/containers.v1.ContainerService/RenameModule"
 	// ContainerServiceRunDryCoolerFanReversalProcedure is the fully-qualified name of the
 	// ContainerService's RunDryCoolerFanReversal RPC.
 	ContainerServiceRunDryCoolerFanReversalProcedure = "/containers.v1.ContainerService/RunDryCoolerFanReversal"
@@ -136,10 +145,36 @@ type ContainerServiceClient interface {
 	// Requires miner:download_logs at the container's site.
 	GetControllerLogs(context.Context, *connect.Request[v1.GetControllerLogsRequest]) (*connect.Response[v1.GetControllerLogsResponse], error)
 	ListControllerAuditEvents(context.Context, *connect.Request[v1.ListControllerAuditEventsRequest]) (*connect.Response[v1.ListControllerAuditEventsResponse], error)
+	// On-demand reads of the recovery snapshots that one container's controller
+	// retained for one hashboard, on the same path as the controller logs. Fleet
+	// does not store or log either result.
+	//
+	// Requires miner:download_logs at the site where the container was when the
+	// controller captured the snapshot, not at its current site. The server knows
+	// that site only while its polls saw the container there. It does not know it
+	// before the first poll, between the last poll at one site and the first poll
+	// at the next, or while the container has no site. Such a snapshot requires
+	// miner:download_logs in the organization, and no smaller role at any site.
+	//
+	// UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
+	// another operation kept the container busy.
+	// UNIMPLEMENTED: the Fleet Node, the Proto plugin or the controller software
+	// is too old. The message names the part to update.
+	// A list without snapshots is a successful read.
+	ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error)
+	// NOT_FOUND: the controller has no snapshot of this board with this ID.
+	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays. Fleet never
+	// returns part of a snapshot.
+	GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error)
 	// Sets the Fleet display name of one container. The name is stored in Fleet
 	// only; the controller does not receive it. Requires miner:rename at the
 	// container's current site.
 	RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error)
+	// Set or clear the module name in Fleet only. The name follows an identified
+	// module when it moves. A module without a reported identity keeps the name
+	// only until it moves or reports an identity. Requires miner:rename at the
+	// module's current site.
+	RenameModule(context.Context, *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error)
 	// Start the controller's fan reversal procedure and wait for the result.
 	RunDryCoolerFanReversal(context.Context, *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error)
 }
@@ -259,9 +294,24 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			baseURL+ContainerServiceListControllerAuditEventsProcedure,
 			opts...,
 		),
+		listBoardRecoveryEvidence: connect.NewClient[v1.ListBoardRecoveryEvidenceRequest, v1.ListBoardRecoveryEvidenceResponse](
+			httpClient,
+			baseURL+ContainerServiceListBoardRecoveryEvidenceProcedure,
+			opts...,
+		),
+		getBoardRecoveryEvidence: connect.NewClient[v1.GetBoardRecoveryEvidenceRequest, v1.GetBoardRecoveryEvidenceResponse](
+			httpClient,
+			baseURL+ContainerServiceGetBoardRecoveryEvidenceProcedure,
+			opts...,
+		),
 		renameContainer: connect.NewClient[v1.RenameContainerRequest, v1.RenameContainerResponse](
 			httpClient,
 			baseURL+ContainerServiceRenameContainerProcedure,
+			opts...,
+		),
+		renameModule: connect.NewClient[v1.RenameModuleRequest, v1.RenameModuleResponse](
+			httpClient,
+			baseURL+ContainerServiceRenameModuleProcedure,
 			opts...,
 		),
 		runDryCoolerFanReversal: connect.NewClient[v1.RunDryCoolerFanReversalRequest, v1.RunDryCoolerFanReversalResponse](
@@ -295,7 +345,10 @@ type containerServiceClient struct {
 	listContainerPlacements   *connect.Client[v1.ListContainerPlacementsRequest, v1.ListContainerPlacementsResponse]
 	getControllerLogs         *connect.Client[v1.GetControllerLogsRequest, v1.GetControllerLogsResponse]
 	listControllerAuditEvents *connect.Client[v1.ListControllerAuditEventsRequest, v1.ListControllerAuditEventsResponse]
+	listBoardRecoveryEvidence *connect.Client[v1.ListBoardRecoveryEvidenceRequest, v1.ListBoardRecoveryEvidenceResponse]
+	getBoardRecoveryEvidence  *connect.Client[v1.GetBoardRecoveryEvidenceRequest, v1.GetBoardRecoveryEvidenceResponse]
 	renameContainer           *connect.Client[v1.RenameContainerRequest, v1.RenameContainerResponse]
+	renameModule              *connect.Client[v1.RenameModuleRequest, v1.RenameModuleResponse]
 	runDryCoolerFanReversal   *connect.Client[v1.RunDryCoolerFanReversalRequest, v1.RunDryCoolerFanReversalResponse]
 }
 
@@ -404,9 +457,24 @@ func (c *containerServiceClient) ListControllerAuditEvents(ctx context.Context, 
 	return c.listControllerAuditEvents.CallUnary(ctx, req)
 }
 
+// ListBoardRecoveryEvidence calls containers.v1.ContainerService.ListBoardRecoveryEvidence.
+func (c *containerServiceClient) ListBoardRecoveryEvidence(ctx context.Context, req *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error) {
+	return c.listBoardRecoveryEvidence.CallUnary(ctx, req)
+}
+
+// GetBoardRecoveryEvidence calls containers.v1.ContainerService.GetBoardRecoveryEvidence.
+func (c *containerServiceClient) GetBoardRecoveryEvidence(ctx context.Context, req *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error) {
+	return c.getBoardRecoveryEvidence.CallUnary(ctx, req)
+}
+
 // RenameContainer calls containers.v1.ContainerService.RenameContainer.
 func (c *containerServiceClient) RenameContainer(ctx context.Context, req *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error) {
 	return c.renameContainer.CallUnary(ctx, req)
+}
+
+// RenameModule calls containers.v1.ContainerService.RenameModule.
+func (c *containerServiceClient) RenameModule(ctx context.Context, req *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error) {
+	return c.renameModule.CallUnary(ctx, req)
 }
 
 // RunDryCoolerFanReversal calls containers.v1.ContainerService.RunDryCoolerFanReversal.
@@ -445,10 +513,36 @@ type ContainerServiceHandler interface {
 	// Requires miner:download_logs at the container's site.
 	GetControllerLogs(context.Context, *connect.Request[v1.GetControllerLogsRequest]) (*connect.Response[v1.GetControllerLogsResponse], error)
 	ListControllerAuditEvents(context.Context, *connect.Request[v1.ListControllerAuditEventsRequest]) (*connect.Response[v1.ListControllerAuditEventsResponse], error)
+	// On-demand reads of the recovery snapshots that one container's controller
+	// retained for one hashboard, on the same path as the controller logs. Fleet
+	// does not store or log either result.
+	//
+	// Requires miner:download_logs at the site where the container was when the
+	// controller captured the snapshot, not at its current site. The server knows
+	// that site only while its polls saw the container there. It does not know it
+	// before the first poll, between the last poll at one site and the first poll
+	// at the next, or while the container has no site. Such a snapshot requires
+	// miner:download_logs in the organization, and no smaller role at any site.
+	//
+	// UNAVAILABLE: the controller did not answer or cannot read its snapshots, or
+	// another operation kept the container busy.
+	// UNIMPLEMENTED: the Fleet Node, the Proto plugin or the controller software
+	// is too old. The message names the part to update.
+	// A list without snapshots is a successful read.
+	ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error)
+	// NOT_FOUND: the controller has no snapshot of this board with this ID.
+	// FAILED_PRECONDITION: the snapshot is larger than Fleet relays. Fleet never
+	// returns part of a snapshot.
+	GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error)
 	// Sets the Fleet display name of one container. The name is stored in Fleet
 	// only; the controller does not receive it. Requires miner:rename at the
 	// container's current site.
 	RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error)
+	// Set or clear the module name in Fleet only. The name follows an identified
+	// module when it moves. A module without a reported identity keeps the name
+	// only until it moves or reports an identity. Requires miner:rename at the
+	// module's current site.
+	RenameModule(context.Context, *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error)
 	// Start the controller's fan reversal procedure and wait for the result.
 	RunDryCoolerFanReversal(context.Context, *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error)
 }
@@ -564,9 +658,24 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 		svc.ListControllerAuditEvents,
 		opts...,
 	)
+	containerServiceListBoardRecoveryEvidenceHandler := connect.NewUnaryHandler(
+		ContainerServiceListBoardRecoveryEvidenceProcedure,
+		svc.ListBoardRecoveryEvidence,
+		opts...,
+	)
+	containerServiceGetBoardRecoveryEvidenceHandler := connect.NewUnaryHandler(
+		ContainerServiceGetBoardRecoveryEvidenceProcedure,
+		svc.GetBoardRecoveryEvidence,
+		opts...,
+	)
 	containerServiceRenameContainerHandler := connect.NewUnaryHandler(
 		ContainerServiceRenameContainerProcedure,
 		svc.RenameContainer,
+		opts...,
+	)
+	containerServiceRenameModuleHandler := connect.NewUnaryHandler(
+		ContainerServiceRenameModuleProcedure,
+		svc.RenameModule,
 		opts...,
 	)
 	containerServiceRunDryCoolerFanReversalHandler := connect.NewUnaryHandler(
@@ -618,8 +727,14 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceGetControllerLogsHandler.ServeHTTP(w, r)
 		case ContainerServiceListControllerAuditEventsProcedure:
 			containerServiceListControllerAuditEventsHandler.ServeHTTP(w, r)
+		case ContainerServiceListBoardRecoveryEvidenceProcedure:
+			containerServiceListBoardRecoveryEvidenceHandler.ServeHTTP(w, r)
+		case ContainerServiceGetBoardRecoveryEvidenceProcedure:
+			containerServiceGetBoardRecoveryEvidenceHandler.ServeHTTP(w, r)
 		case ContainerServiceRenameContainerProcedure:
 			containerServiceRenameContainerHandler.ServeHTTP(w, r)
+		case ContainerServiceRenameModuleProcedure:
+			containerServiceRenameModuleHandler.ServeHTTP(w, r)
 		case ContainerServiceRunDryCoolerFanReversalProcedure:
 			containerServiceRunDryCoolerFanReversalHandler.ServeHTTP(w, r)
 		default:
@@ -715,8 +830,20 @@ func (UnimplementedContainerServiceHandler) ListControllerAuditEvents(context.Co
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.ListControllerAuditEvents is not implemented"))
 }
 
+func (UnimplementedContainerServiceHandler) ListBoardRecoveryEvidence(context.Context, *connect.Request[v1.ListBoardRecoveryEvidenceRequest]) (*connect.Response[v1.ListBoardRecoveryEvidenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.ListBoardRecoveryEvidence is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) GetBoardRecoveryEvidence(context.Context, *connect.Request[v1.GetBoardRecoveryEvidenceRequest]) (*connect.Response[v1.GetBoardRecoveryEvidenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.GetBoardRecoveryEvidence is not implemented"))
+}
+
 func (UnimplementedContainerServiceHandler) RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.RenameContainer is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) RenameModule(context.Context, *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.RenameModule is not implemented"))
 }
 
 func (UnimplementedContainerServiceHandler) RunDryCoolerFanReversal(context.Context, *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error) {

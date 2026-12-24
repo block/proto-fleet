@@ -308,6 +308,7 @@ export const toCanonicalPools = (wire: Pool[]): PoolInfo[] =>
       name: pool.name,
       url: pool.url,
       username: pool.user,
+      v2AuthorityPubkey: pool.v2_authority_pubkey,
       priority: pool.priority ?? index,
       status: pool.status,
       acceptedShares: pool.accepted,

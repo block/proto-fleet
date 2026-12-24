@@ -342,8 +342,10 @@ enum CommandProtocolVersion {
     COMMAND_PROTOCOL_VERSION_V21 = 21;
     // V22 sends a single dry-cooler fan reversal and waits for the controller.
     COMMAND_PROTOCOL_VERSION_V22 = 22;
-    // V23 stages ProtoOS packages on CT1 controllers.
+    // V23 adds on-demand reads of a CT1 hashboard's recovery snapshots.
     COMMAND_PROTOCOL_VERSION_V23 = 23;
+    // V24 stages ProtoOS packages on CT1 controllers.
+    COMMAND_PROTOCOL_VERSION_V24 = 24;
 }
 
 message ControlHello {
@@ -954,10 +956,11 @@ message MiningGroupsAction {
  NodeEncryptedPayload encrypted_pools = 2;
 }
 
-// One bounded controller log or audit read, encoded as sdk.ControllerRecordsRequest.
-// The ack payload is the encoded sdk.ControllerRecordsResult. Nodes reject
-// unknown request fields, so a new request field needs a new protocol version;
-// servers ignore unknown result fields.
+// One bounded read of a controller's logs, audit events or recovery snapshots,
+// encoded as sdk.ControllerRecordsRequest. The ack payload is the encoded
+// sdk.ControllerRecordsResult. Nodes reject unknown request fields, so a new
+// request field needs a new protocol version; servers ignore unknown result
+// fields. Log and audit reads require V11, recovery snapshot reads V23.
 message ControllerRecordsAction {
   bytes request = 1 [(buf.validate.field).bytes = {min_len: 1, max_len: 4096}];
 }
@@ -983,7 +986,7 @@ message ContainerPowerFeedAction {
 // node must obey, needs a new command protocol version. The server must require
 // that version before it sends such a request. Servers ignore unknown response
 // fields. A stage begin or a stage whose manifest selects the ProtoOS package
-// needs V23, because an older node ignores the package selector.
+// needs V24, because an older node ignores the package selector.
 message FrigateUpdateAction {
   oneof call {
     option (buf.validate.oneof).required = true;

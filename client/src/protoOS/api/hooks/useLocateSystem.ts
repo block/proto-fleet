@@ -1,32 +1,17 @@
-import { useCallback, useState } from "react";
-import type { ErrorProps } from "@/protoOS/api/apiResponseTypes";
-import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext/useMinerHosting";
-import { useAuthRetry } from "@/protoOS/store";
+import { useCallback } from "react";
+import { type CommandCallbacks, useMinerCommand } from "./useMinerCommand";
 
-interface UseLocateSystemParams {
+interface UseLocateSystemParams extends CommandCallbacks {
   enable?: boolean;
   ledOnTime?: number;
-  onError?: (error: ErrorProps) => void;
-  onSuccess?: () => void;
 }
 
 export const useLocateSystem = () => {
-  const { adapter } = useMinerHosting();
-  const [pending, setPending] = useState(false);
-  const authRetry = useAuthRetry();
-
+  const { pending, run } = useMinerCommand();
   const locateSystem = useCallback(
-    ({ enable, ledOnTime, onError, onSuccess }: UseLocateSystemParams) => {
-      if (!adapter) return;
-
-      setPending(true);
-      authRetry({
-        request: (header) => adapter.locateSystem({ enable, ledOnTime }, header),
-        onSuccess,
-        onError,
-      }).finally(() => setPending(false));
-    },
-    [adapter, authRetry],
+    ({ enable, ledOnTime, onError, onSuccess }: UseLocateSystemParams) =>
+      run((adapter, params) => adapter.locateSystem({ enable, ledOnTime }, params), { onError, onSuccess }),
+    [run],
   );
 
   return { pending, locateSystem };
