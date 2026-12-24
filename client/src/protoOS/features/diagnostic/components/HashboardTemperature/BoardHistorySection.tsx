@@ -29,11 +29,12 @@ const BoardHistorySection = ({ mac }: { mac: string }) => {
     };
   }, [adapter, authRetry, controllerRecords, isFleetHosted, mac]);
   // Keyed by board: another board starts from its own live window, and a read
-  // still in flight for the previous board cannot land under this one.
+  // still in flight for the previous board cannot land under this one. The
+  // evidence reads are also bound to one container, so a new source starts over.
   return (
     <Fragment key={mac}>
       {adapter?.getContainerHistory ? <BoardPerformanceHistory mac={mac} /> : null}
-      {source ? <BoardHistory {...source} boardMac={mac} /> : null}
+      {source ? <BoardHistory key={controllerRecords?.sourceId} {...source} boardMac={mac} /> : null}
     </Fragment>
   );
 };

@@ -188,6 +188,7 @@ const RecoveryEvidenceModal = ({ listEvidence, boardMac, onDismiss }: RecoveryEv
           text: "Download record (JSON)",
           variant: "primary" as const,
           disabled: !record,
+          dismissModalOnClick: false,
           onClick: () =>
             record &&
             downloadBlob(

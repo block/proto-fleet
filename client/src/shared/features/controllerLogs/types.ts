@@ -111,6 +111,8 @@ export type ControllerRecordsRead<Query, Data> = (query: Query, signal: AbortSig
 
 /** How an app reads a controller's records. Transport stays with the app. */
 export interface ControllerRecordsSource {
+  /** Changes when the source reads another container. Key a view by it to discard the previous results. */
+  sourceId?: string;
   readLogs?: ControllerRecordsRead<ControllerLogQuery, ControllerLogSnapshot>;
   listAuditEvents?: ControllerRecordsRead<AuditEventQuery, AuditEventPage>;
   /** On-demand recovery snapshots for one CT1 board, selected by MAC address. */

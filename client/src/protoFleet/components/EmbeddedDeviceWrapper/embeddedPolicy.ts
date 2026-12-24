@@ -160,6 +160,8 @@ export function useEmbeddedContainerAccess(identifier: string) {
     if (!containerId || !canReadLogs) return undefined;
     const source = fleetControllerRecords(identifier, handleAuthErrors);
     return {
+      // Pairing a device again can keep its identifier but give it a new container ID.
+      sourceId: containerId.toString(),
       readLogs: source.readLogs,
       listAuditEvents: canReadAudit ? source.listAuditEvents : undefined,
       listBoardEvidence: fleetBoardEvidence(containerId, identifier, handleAuthErrors),

@@ -9,6 +9,7 @@ import type { MinerAdapter } from "@/protoOS/api/adapters/types";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import type {
   BoardEventPage,
+  RecoveryEvidencePage,
   RecoveryEvidenceRecord,
   RecoveryEvidenceSummary,
 } from "@/shared/features/boardHistory/types";
@@ -119,6 +120,59 @@ describe("Board history section", () => {
     await act(async () => pending.resolve({ summary, json: "{}" }));
     expect(screen.queryByText(summary.id)).not.toBeInTheDocument();
     expect(screen.queryByText("Download record (JSON)")).not.toBeInTheDocument();
+  });
+
+  it("clears an open snapshot list when the same board gets a new container ID", async () => {
+    mocks.isFleetHosted = true;
+    const readEvidence = vi.fn();
+    mocks.controllerRecords = {
+      sourceId: "7",
+      listBoardEvidence: async () => ({ snapshots: [summary], readEvidence }),
+    };
+    const view = render(<BoardHistorySection mac={MAC} />);
+    await userEvent.click(screen.getByRole("button", { name: "View evidence" }));
+    expect(await screen.findByText("Power recovery")).toBeVisible();
+
+    // A permission change replaces the callbacks for the same container.
+    mocks.controllerRecords = { ...mocks.controllerRecords, listAuditEvents: vi.fn() };
+    view.rerender(<BoardHistorySection mac={MAC} />);
+    expect(screen.getByText("Power recovery")).toBeVisible();
+
+    const listBoardEvidence = vi.fn().mockResolvedValue({ snapshots: [], readEvidence });
+    mocks.controllerRecords = { sourceId: "8", listBoardEvidence };
+    view.rerender(<BoardHistorySection mac={MAC} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "View evidence" }));
+    expect(await screen.findByText("No snapshots available to view")).toBeVisible();
+    expect(listBoardEvidence).toHaveBeenCalledWith(MAC, expect.any(AbortSignal));
+  });
+
+  it("cancels a pending snapshot when the same board gets a new container ID", async () => {
+    mocks.isFleetHosted = true;
+    const pending = createDeferred<RecoveryEvidenceRecord>();
+    const readEvidence = vi.fn<RecoveryEvidencePage["readEvidence"]>(() => pending.promise);
+    const listBoardEvidence = async () => ({ snapshots: [summary], readEvidence });
+    mocks.controllerRecords = { sourceId: "7", listBoardEvidence };
+    const view = render(<BoardHistorySection mac={MAC} />);
+    await userEvent.click(screen.getByRole("button", { name: "View evidence" }));
+    await userEvent.click(await screen.findByText("Power recovery"));
+    expect(readEvidence).toHaveBeenCalledTimes(1);
+
+    mocks.controllerRecords = { sourceId: "8", listBoardEvidence };
+    view.rerender(<BoardHistorySection mac={MAC} />);
+    expect(readEvidence.mock.calls[0][1].aborted).toBe(true);
+    await act(async () => pending.resolve({ summary, json: "{}" }));
+    expect(screen.queryByText(summary.id)).not.toBeInTheDocument();
+    expect(screen.queryByText("Download record (JSON)")).not.toBeInTheDocument();
+  });
+
+  it("shows a failed list read as unavailable, not as an empty list", async () => {
+    mocks.isFleetHosted = true;
+    mocks.controllerRecords = { listBoardEvidence: vi.fn().mockRejectedValue(new Error("controller offline")) };
+    render(<BoardHistorySection mac={MAC} />);
+    await userEvent.click(screen.getByRole("button", { name: "View evidence" }));
+    expect(await screen.findByTestId("recovery-evidence-unavailable")).toHaveTextContent("controller offline");
+    expect(screen.queryByText("No snapshots available to view")).not.toBeInTheDocument();
   });
 
   it("does not offer the previous download if a snapshot disappears on a second read", async () => {
@@ -497,5 +551,7 @@ describe("Board history section", () => {
     expect(await blob.text()).toBe(json);
     expect(filename).toMatch(/^recovery-evidence-02000000000a-evidence-1.*\.json$/);
     expect(filename).not.toContain(":");
+    // The operator can go back and download another snapshot.
+    expect(dialog).toBeInTheDocument();
   });
 });

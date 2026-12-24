@@ -43,6 +43,7 @@ const HostedClose = () => {
       {closeButton}
       <span data-testid="records">{records}</span>
       <span data-testid="evidence">{controllerRecords?.listBoardEvidence ? "available" : "none"}</span>
+      <span data-testid="records-source">{controllerRecords?.sourceId}</span>
       <span data-testid="policy">{adapterPolicy ? [...adapterPolicy.allowed].join(",") || "read-only" : "none"}</span>
     </>
   );
@@ -199,6 +200,19 @@ describe("EmbeddedDeviceWrapper policy", () => {
     await vi.waitFor(() => expect(screen.getByText("CT")).toBeInTheDocument());
     expect(screen.getByTestId("records")).toHaveTextContent(expected);
     expect(screen.getByTestId("evidence")).toHaveTextContent(expected === "none" ? "none" : "available");
+  });
+
+  it("changes the controller records source when the same device gets a new container ID", async () => {
+    stubProbe("ct1");
+    const container = { name: "CT", embeddedCapabilities: [], canReadControllerLogs: true };
+    mocks.getContainer
+      .mockResolvedValueOnce({ container: { ...container, id: 7n } })
+      .mockResolvedValue({ container: { ...container, id: 8n } });
+    renderEmbedded({ pathname: "/miners/ct-11/home", state: { kind: "container" } });
+    await vi.waitFor(() => expect(screen.getByTestId("records-source")).toHaveTextContent("7"));
+    // Returning to the tab looks up the container again.
+    fireEvent(document, new Event("visibilitychange"));
+    await vi.waitFor(() => expect(screen.getByTestId("records-source")).toHaveTextContent("8"));
   });
 
   it("shows a retry screen when the lookup fails for a CT1", async () => {

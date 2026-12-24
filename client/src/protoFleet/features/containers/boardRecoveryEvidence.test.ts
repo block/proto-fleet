@@ -127,9 +127,21 @@ it("rejects a mismatched snapshot and only reports missing details as no longer 
   await expect(page.readEvidence("e-1", signal)).rejects.toThrow("offline");
 });
 
-it("passes a failed list read to the Fleet session handler instead of returning an empty list", async () => {
-  const error = new ConnectError("Session expired", Code.Unauthenticated);
-  containers.listBoardRecoveryEvidence.mockRejectedValue(error);
-  await expect(list(mac, signal)).rejects.toBe(error);
-  expect(handleAuthErrors).toHaveBeenCalledWith({ error });
+const sessionExpired = new ConnectError("Session expired", Code.Unauthenticated);
+
+it.each([
+  ["inventory search", inventory.listInventory],
+  ["hashboard read", inventory.getModuleHashboards],
+  ["snapshot list", containers.listBoardRecoveryEvidence],
+])("passes a failed %s to the Fleet session handler instead of returning an empty list", async (_, read) => {
+  read.mockRejectedValue(sessionExpired);
+  await expect(list(mac, signal)).rejects.toBe(sessionExpired);
+  expect(handleAuthErrors).toHaveBeenCalledExactlyOnceWith({ error: sessionExpired });
+});
+
+it("passes a failed snapshot read to the Fleet session handler", async () => {
+  const page = await list(mac, signal);
+  containers.getBoardRecoveryEvidence.mockRejectedValue(sessionExpired);
+  await expect(page.readEvidence("e-1", signal)).rejects.toBe(sessionExpired);
+  expect(handleAuthErrors).toHaveBeenCalledExactlyOnceWith({ error: sessionExpired });
 });
