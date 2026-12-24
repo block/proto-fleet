@@ -144,7 +144,7 @@ type MinerListProps = {
   minerIds: string[];
   miners: Record<string, MinerStateSnapshot>;
   errorsByDevice: Record<string, ErrorMessage[]>;
-  errorsLoaded: boolean;
+  errorsLoaded: boolean | "unavailable";
   getActiveBatches: (deviceId: string) => BatchOperation[];
   /** Monotonic counter — changes when batch state mutates, used to invalidate deviceItems memo. */
   batchStateVersion?: number;

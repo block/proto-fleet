@@ -82,6 +82,22 @@ it.each(grants)("does not use organization defaults to fill a missing %s at the 
   expect(screen.queryByRole("button", { name: "Actions for North T1 M2" })).not.toBeInTheDocument();
 });
 
+it("does not reopen Rename when polling restores the module to its original site", async () => {
+  mocks.permissions = [];
+  useFleetStore.getState().auth.setPermissions([], {
+    "7": { permissions: grants },
+    "8": { permissions: grants.filter((key) => key !== "miner:rename") },
+  });
+  const menu = (siteId: bigint) => <MiningActionsMenu kind="module" items={[{ ...modules[0], siteId }]} />;
+  const { rerender } = render(menu(7n));
+  await openRename();
+  rerender(menu(8n));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  rerender(menu(7n));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(mocks.rename).not.toHaveBeenCalled();
+});
+
 it("renames one module and refreshes the list", async () => {
   const refresh = vi.fn();
   render(<MiningActionsMenu kind="module" items={[modules[0]]} onRefresh={refresh} />);

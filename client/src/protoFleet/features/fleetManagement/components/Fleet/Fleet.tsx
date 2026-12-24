@@ -40,7 +40,7 @@ import { inventoryAncestorsFromURL } from "@/protoFleet/features/fleetManagement
 import { encodeSortToURL, parseSortFromURL } from "@/protoFleet/features/fleetManagement/utils/sortUrlParams";
 import Miners from "@/protoFleet/features/onboarding/components/Miners";
 import { usePoolConfigurationFilterOptions } from "@/protoFleet/features/poolConfigurations/usePoolConfigurationFilterOptions";
-import { useCanReadInventory } from "@/protoFleet/hooks/useInventoryPermissions";
+import { useInventoryPermissions } from "@/protoFleet/hooks/useInventoryPermissions";
 import { intersectSiteFilters, isMatchNoneSiteFilter, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { isPathScopable } from "@/protoFleet/routing/siteScope";
 import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
@@ -120,7 +120,8 @@ const Fleet = () => {
     [siteCatalogAccessGranted, sites],
   );
   const { activeSite } = useActiveSite({ knownSiteIds });
-  const useInventory = useCanReadInventory(activeSite);
+  const { canReadHere, siteDenied } = useInventoryPermissions(activeSite);
+  const useInventory = canReadHere || siteDenied;
   const availablePoolConfigurations = usePoolConfigurationFilterOptions(useInventory);
   const { siteIds: activeSiteIds, includeUnassigned: activeIncludeUnassigned } = useMemo(
     () => siteFilterFromActive(activeSite),
@@ -179,7 +180,10 @@ const Fleet = () => {
   const canUsePoolConfigurations = availablePoolConfigurations !== undefined;
   const unavailablePoolFilter = !canUsePoolConfigurations && searchParams.has(URL_PARAMS.POOL_CONFIGURATION);
   const siteScopeMatchesNoRows =
-    currentScopedFilter.matchNone || (!useInventory && inventoryAncestors.length > 0) || unavailablePoolFilter;
+    siteDenied ||
+    currentScopedFilter.matchNone ||
+    (!useInventory && inventoryAncestors.length > 0) ||
+    unavailablePoolFilter;
   const currentSortConfig = useMemo(() => {
     const sort = parseSortFromURL(searchParams) ?? DEFAULT_SORT_CONFIG;
     return !canUsePoolConfigurations && sort.field === SortField.POOL_CONFIGURATION ? DEFAULT_SORT_CONFIG : sort;
@@ -445,8 +449,8 @@ const Fleet = () => {
             title={insideFleetShell ? undefined : "Miners"}
             minerIds={siteScopeMatchesNoRows ? [] : minerIds}
             miners={siteScopeMatchesNoRows ? {} : miners}
-            errorsByDevice={siteScopeMatchesNoRows ? {} : errorsByDevice}
-            errorsLoaded={siteScopeMatchesNoRows ? true : errorsLoaded}
+            errorsByDevice={siteScopeMatchesNoRows || !canReadDeviceErrors ? {} : errorsByDevice}
+            errorsLoaded={canReadDeviceErrors ? siteScopeMatchesNoRows || errorsLoaded : "unavailable"}
             getActiveBatches={getActiveBatches}
             batchStateVersion={batchStateVersion}
             totalMiners={siteScopeMatchesNoRows ? 0 : totalMiners}

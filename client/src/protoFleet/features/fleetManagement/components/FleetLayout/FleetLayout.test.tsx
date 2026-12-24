@@ -471,6 +471,16 @@ describe("FleetLayout scoped-permission fallback", () => {
     expect(completeSetupMock).not.toHaveBeenCalled();
   });
 
+  test("does not mount the legacy list when a site removes the organization miner read", async () => {
+    activeSiteMock.current = { kind: "site", id: "1", slug: "austin" };
+    useFleetStore.getState().auth.setPermissions([], { "1": { permissions: ["site:read", "fleet:read"] } });
+    renderAt("/fleet/miners");
+    await waitFor(() => expect(screen.getByTestId("location-probe").textContent).not.toBe("/fleet/miners"));
+    expect(screen.queryByTestId("tab-content-miners")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("fleet-tab-miners-activate")).not.toBeInTheDocument();
+    expect(completeSetupMock).not.toHaveBeenCalled();
+  });
+
   test("does not combine reads across different sites", () => {
     hasPermissionMock.current = () => false;
     useFleetStore.getState().auth.setPermissions([], {

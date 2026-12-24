@@ -5,6 +5,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import MiningActionsMenu from "./MiningActionsMenu";
 import { MiningGroupObservationSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { useFleetStore } from "@/protoFleet/store/useFleetStore";
+import { createDeferred } from "@/tests/deferred";
 
 const mocks = vi.hoisted(() => ({
   options: vi.fn(),
@@ -51,6 +53,7 @@ const modules = [
 ];
 beforeEach(() => {
   vi.clearAllMocks();
+  useFleetStore.getState().auth.setPermissions([], {});
   mocks.permissions = [];
   mocks.groups.mockResolvedValue({ enabled: false, supported: true, status: "idle" });
   vi.spyOn(Math, "random").mockReturnValue(0.5);
@@ -114,6 +117,45 @@ it("hides mining operations that are not authorized", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Actions for North T1 M2" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Start mining" })).toBeEnabled());
   expect(screen.queryByRole("button", { name: "Stop mining" })).not.toBeInTheDocument();
+});
+
+it("refreshes mining actions when the same module moves between sites", async () => {
+  const reads = ["site:read", "fleet:read", "miner:read"];
+  useFleetStore.getState().auth.setPermissions([], {
+    "7": { permissions: [...reads, "miner:start_mining"] },
+    "8": { permissions: [...reads, "miner:stop_mining"] },
+  });
+  const menu = (siteId: bigint) => <MiningActionsMenu kind="module" items={[{ ...modules[0], siteId }]} />;
+  mocks.options.mockResolvedValue({ canStart: true, canStop: false });
+  const { rerender } = render(menu(7n));
+  const trigger = { name: "Actions for North T1 M2" };
+  fireEvent.click(await screen.findByRole("button", trigger));
+  expect(await screen.findByRole("button", { name: "Start mining" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", trigger));
+  const pending = createDeferred<{ canStart: boolean; canStop: boolean }>();
+  mocks.options.mockClear().mockReturnValue(pending.promise);
+  rerender(menu(8n));
+  await waitFor(() => expect(mocks.options).toHaveBeenCalledWith({ moduleIds: [11n] }, expect.anything()));
+  expect(screen.queryByRole("button", trigger)).not.toBeInTheDocument();
+  await act(async () => pending.resolve({ canStart: false, canStop: true }));
+  fireEvent.click(await screen.findByRole("button", trigger));
+  expect(await screen.findByRole("button", { name: "Stop mining" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Start mining" })).not.toBeInTheDocument();
+});
+
+it("requires a group mining grant at every selected module site", () => {
+  mocks.permissions = ["miner:start_mining"];
+  useFleetStore
+    .getState()
+    .auth.setPermissions(mocks.permissions, { "7": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+  const items = modules.map((item, i) => ({
+    ...item,
+    siteId: i === 0 ? 7n : 8n,
+    miningGroups: create(MiningGroupObservationSchema, { supported: true, enabled: true }),
+  }));
+  render(<MiningActionsMenu kind="module" items={items} />);
+  expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+  expect(mocks.options).not.toHaveBeenCalled();
 });
 
 it("retains an open confirmation but prevents submission when the module becomes unavailable", async () => {

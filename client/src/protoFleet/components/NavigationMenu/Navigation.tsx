@@ -11,7 +11,7 @@ import {
   secondaryNavItems,
 } from "@/protoFleet/config/navItems";
 import { useHostedAccounts } from "@/protoFleet/features/hostedAccounts/HostedAccountsContext";
-import { useCanReadInventory } from "@/protoFleet/hooks/useInventoryPermissions";
+import { useInventoryPermissions } from "@/protoFleet/hooks/useInventoryPermissions";
 import { useNavFeatureEnabled } from "@/protoFleet/hooks/useNavFeatureEnabled";
 import { scopedPath, unscopedScopablePath } from "@/protoFleet/routing/siteScope";
 import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
@@ -47,13 +47,13 @@ const Navigation = ({ items, className, closeMenu, isFloatingMenu = false, rail,
   const permissions = usePermissions();
   const featureEnabled = useNavFeatureEnabled();
   const { activeSite } = useActiveSite({});
-  const canReadInventory = useCanReadInventory(activeSite);
+  const { canReadAny, canReadHere } = useInventoryPermissions(activeSite);
   // Site-scoped links resolve the slug via ResolveSiteBySlug (site:read-gated),
   // which bounces a role without site:read. Such a role has no meaningful site
   // scope, so build unscoped links for it (e.g. Fleet reached via miner:read).
   const canScopeToSite = permissions.includes("site:read");
   const scopeLink = (item: Pick<NavItem, "path" | "scopable">) =>
-    item.scopable && (canScopeToSite || (item.path === "/fleet" && canReadInventory))
+    item.scopable && (item.path === "/fleet" && canReadAny ? canReadHere : canScopeToSite)
       ? scopedPath(item.path, activeSite)
       : item.path;
   const [settingsManuallyToggled, setSettingsManuallyToggled] = useState(false);
@@ -61,9 +61,9 @@ const Navigation = ({ items, className, closeMenu, isFloatingMenu = false, rail,
   const visibleItems = useMemo(
     () =>
       items.filter(
-        (item) => isNavItemAllowedByPermissions(item, permissions) || (item.path === "/fleet" && canReadInventory),
+        (item) => isNavItemAllowedByPermissions(item, permissions) || (item.path === "/fleet" && canReadAny),
       ),
-    [items, permissions, canReadInventory],
+    [items, permissions, canReadAny],
   );
   const [showSettingsHover, setShowSettingsHover] = useState(false);
 

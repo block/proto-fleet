@@ -322,6 +322,7 @@ describe("Fleet - Component Integration", () => {
     vi.clearAllMocks();
     useFleetStore.getState().auth.setPermissions([], {});
     mockMinerList.mockClear();
+    mockFleetOutletContext.siteCatalogAccessGranted = true;
     mockUseHasPermission.mockReturnValue(true);
   });
 
@@ -397,6 +398,27 @@ describe("Fleet - Component Integration", () => {
     expect(mockMinerList).toHaveBeenLastCalledWith(expect.objectContaining({ availableTanks: undefined }), undefined);
   });
 
+  it("disables both rows and counts when a site removes the default miner read", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    mockFleetOutletContext.siteCatalogAccessGranted = false;
+    useFleetStore.getState().auth.setPermissions([], { "7": { permissions: ["site:read", "fleet:read"] } });
+    render(
+      <MemoryRouter initialEntries={["/north/fleet/miners"]}>
+        <SiteScopeProvider value={{ kind: "site", id: "7", slug: "north" }}>
+          <Fleet />
+        </SiteScopeProvider>
+      </MemoryRouter>,
+    );
+    for (const pageSize of [1, 50]) {
+      expect(useFleet).toHaveBeenCalledWith(expect.objectContaining({ pageSize, inventory: true, enabled: false }));
+    }
+    expect(useAuthNeededMiners).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mockMinerList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ minerIds: [], totalMiners: 0, totalUnfilteredMiners: 0 }),
+      undefined,
+    );
+  });
+
   it("uses site inventory without organization reads, pairing or export", async () => {
     const { default: useFleet } = await import("@/protoFleet/api/useFleet");
     mockUseHasPermission.mockReturnValue(false);
@@ -407,7 +429,7 @@ describe("Fleet - Component Integration", () => {
     expect(useFleet).toHaveBeenLastCalledWith(expect.objectContaining({ inventory: true, enabled: true }));
     expect(useAuthNeededMiners).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
     expect(mockMinerList).toHaveBeenLastCalledWith(
-      expect.objectContaining({ onAddMiners: undefined, onExportCsv: undefined }),
+      expect.objectContaining({ onAddMiners: undefined, onExportCsv: undefined, errorsLoaded: "unavailable" }),
       undefined,
     );
   });

@@ -407,6 +407,19 @@ describe("Navigation Menu", () => {
       expect(screen.queryByRole("link", { name: "Groups" })).not.toBeInTheDocument();
     });
 
+    it("links back to All sites when the saved Unassigned scope is unavailable", () => {
+      activeSiteMock.current = { kind: "unassigned" };
+      useFleetStore
+        .getState()
+        .auth.setPermissions([], { "1": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+      render(
+        <MemoryRouter>
+          <NavigationMenu items={primaryNavItems} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/fleet");
+    });
+
     it("scopes the link to the active site when the role can read sites", () => {
       permissionsMock.current = ["site:read"];
       const { getByText } = render(
