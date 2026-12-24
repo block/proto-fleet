@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { containersClient } from "@/protoFleet/api/clients";
 import { EmbeddedCapability, FanReversalResult } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { fleetBoardEvidence } from "@/protoFleet/features/containers/boardRecoveryEvidence";
 import { fleetControllerRecords } from "@/protoFleet/features/containers/controllerRecords";
 import { isPermanentMenuError, useMenuRefresh } from "@/protoFleet/features/containers/useMenuRefresh";
 import { useAuthErrors } from "@/protoFleet/store";
@@ -70,7 +71,7 @@ export const fleetFanReversal =
 
 type Lookup = {
   identifier: string;
-  isContainer: boolean;
+  containerId?: bigint;
   name?: string;
   capabilities?: EmbeddedCapability[];
   canReadLogs?: boolean;
@@ -108,7 +109,7 @@ export function useEmbeddedContainerAccess(identifier: string) {
       );
       if (signal.aborted) return;
       if (!container || container.id <= 0n) {
-        setState({ status: "ready", lookup: { identifier, isContainer: false } });
+        setState({ status: "ready", lookup: { identifier } });
         return;
       }
       // Keep the adapter stable while the node checks its plugin. Fleet
@@ -120,7 +121,7 @@ export function useEmbeddedContainerAccess(identifier: string) {
         status: "ready",
         lookup: {
           identifier,
-          isContainer: true,
+          containerId: container.id,
           name: container.name || undefined,
           capabilities: unchanged ? previous : next,
           canReadLogs: container.canReadControllerLogs,
@@ -130,7 +131,7 @@ export function useEmbeddedContainerAccess(identifier: string) {
       if (recheckFanReversal) return "retry";
     } catch (error) {
       if (signal.aborted) return;
-      if (current?.isContainer && !isPermanentMenuError(error)) return "retry";
+      if (current?.containerId && !isPermanentMenuError(error)) return "retry";
       handleAuthErrors({ error, onError: () => setState({ status: "failed", identifier }) });
     }
   });
@@ -154,18 +155,24 @@ export function useEmbeddedContainerAccess(identifier: string) {
     if (policy.allowed.has("fanReversal")) policy.runFanReversal = fleetFanReversal(identifier, handleAuthErrors);
     return policy;
   }, [capabilities, identifier, handleAuthErrors]);
-  const { canReadLogs, canReadAudit } = current ?? {};
+  const { containerId, canReadLogs, canReadAudit } = current ?? {};
   const controllerRecords = useMemo<ControllerRecordsSource | undefined>(() => {
-    if (!canReadLogs) return undefined;
+    if (!containerId || !canReadLogs) return undefined;
     const source = fleetControllerRecords(identifier, handleAuthErrors);
-    return { readLogs: source.readLogs, listAuditEvents: canReadAudit ? source.listAuditEvents : undefined };
-  }, [identifier, handleAuthErrors, canReadLogs, canReadAudit]);
+    return {
+      // Pairing a device again can keep its identifier but give it a new container ID.
+      sourceId: containerId.toString(),
+      readLogs: source.readLogs,
+      listAuditEvents: canReadAudit ? source.listAuditEvents : undefined,
+      listBoardEvidence: fleetBoardEvidence(containerId, identifier, handleAuthErrors),
+    };
+  }, [containerId, identifier, handleAuthErrors, canReadLogs, canReadAudit]);
   return {
     name: current?.name,
     policy,
     controllerRecords,
     policyStatus,
     retryPolicy,
-    isContainer: current?.isContainer,
+    isContainer: !!containerId,
   };
 }

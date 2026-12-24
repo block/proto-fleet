@@ -671,6 +671,17 @@ npm run storybook
 - Auth, Batch, UI, Onboarding slices
 - Batch slice tracks in-progress bulk miner operations by batch and by device
 
+### CT1 hashboard recovery evidence
+
+In Fleet, open a CT1 hashboard and select **Board history → View evidence**.
+Select a snapshot to inspect its trigger, causes, and missing data.
+**Download record (JSON)** saves the exact document from the controller software.
+
+The embedded view offers this action to host operators with controller log access.
+It uses the selected board's MAC address to find its Fleet ID in the container's current inventory.
+Fleet checks access at the capture site for each snapshot. Client account views do not offer this action.
+Fleet does not save a copy. See [recovery snapshot access and limits](../docs/development/ct1-grpc.md#hashboard-recovery-snapshots).
+
 ### CT1 hashboard performance tests
 
 In standalone ProtoOS, open a hashboard and expand **Performance tests**. Enter the power targets in watts. Separate multiple targets with commas. Set the number of minutes for each power and temperature combination.

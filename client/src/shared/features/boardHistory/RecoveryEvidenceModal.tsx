@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { parseEvidenceDocument } from "./evidence";
 import { causeLabel, sourceLabel, stackLabel, triggerLabel } from "./labels";
@@ -6,10 +6,11 @@ import {
   type BoardHistorySource,
   RECOVERY_EVIDENCE_PER_BOARD,
   RECOVERY_EVIDENCE_RETENTION_DAYS,
+  type RecoveryEvidencePage,
   type RecoveryEvidenceRecord,
   type RecoveryEvidenceSummary,
 } from "./types";
-import { Alert } from "@/shared/assets/icons";
+import { Alert, ArrowRight } from "@/shared/assets/icons";
 import Callout from "@/shared/components/Callout";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles } from "@/shared/components/List/types";
@@ -18,7 +19,7 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 import { StatusLabel } from "@/shared/components/StatusCircle";
 import SummaryRow from "@/shared/components/SummaryRow";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
-import { formatControllerTime } from "@/shared/features/controllerLogs/coverage";
+import { type CoverageNotice, formatControllerTime } from "@/shared/features/controllerLogs/coverage";
 import ReadNotices from "@/shared/features/controllerLogs/ReadNotices";
 import { usePolledRead } from "@/shared/features/controllerLogs/usePolledRead";
 import { downloadBlob, getFileName } from "@/shared/utils/utility";
@@ -43,7 +44,8 @@ const colConfig: ColConfig<RecoveryEvidenceSummary, string, EvidenceColumn> = {
   causes: { width: "w-[220px]", component: (summary) => causesText(summary.causes) },
   complete: {
     width: "w-[120px]",
-    component: (summary) => (summary.truncated ? <StatusLabel status="warning">Truncated</StatusLabel> : "Complete"),
+    component: (summary) =>
+      summary.truncated ? <StatusLabel status="warning">Truncated</StatusLabel> : "Not truncated",
   },
 };
 const activeCols = Object.keys(colTitles) as EvidenceColumn[];
@@ -148,32 +150,50 @@ const EvidenceDetail = ({ record }: { record: RecoveryEvidenceRecord }) => {
   );
 };
 
-interface RecoveryEvidenceModalProps extends Required<Pick<BoardHistorySource, "listEvidence" | "readEvidence">> {
-  boardLabel: string;
+function evidenceCoverage({ unknownSiteCount = 0, limitReached }: RecoveryEvidencePage): CoverageNotice | undefined {
+  if (!unknownSiteCount && !limitReached) return;
+  return {
+    intent: "information",
+    title: "Some snapshots may be missing",
+    subtitle: [
+      unknownSiteCount > 0 &&
+        `Fleet hid ${unknownSiteCount} ${unknownSiteCount === 1 ? "snapshot" : "snapshots"} because the capture site is unknown.`,
+      limitReached && "The controller reached its list limit. Older snapshots may exist.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
+interface RecoveryEvidenceModalProps extends Required<Pick<BoardHistorySource, "listEvidence">> {
+  boardMac: string;
   onDismiss: () => void;
 }
 
 /** Lists one board's retained recovery evidence and opens a snapshot's summary. */
-const RecoveryEvidenceModal = ({ listEvidence, readEvidence, boardLabel, onDismiss }: RecoveryEvidenceModalProps) => {
-  const [selectedId, setSelectedId] = useState<string>();
-  // One list read per open, keyed by the board.
-  const readList = useCallback((_: string, signal: AbortSignal) => listEvidence(undefined, signal), [listEvidence]);
-  const list = usePolledRead(boardLabel, readList);
-  const detail = usePolledRead(selectedId ?? "", selectedId ? readEvidence : undefined);
+const RecoveryEvidenceModal = ({ listEvidence, boardMac, onDismiss }: RecoveryEvidenceModalProps) => {
+  const list = usePolledRead(boardMac, listEvidence);
+  const page = list.data;
+  // Reopening the same row must also wait for a fresh, authorized detail read.
+  const [selection, setSelection] = useState<{ id: string }>();
+  const detail = usePolledRead(
+    selection,
+    selection && page ? (_, signal) => page.readEvidence(selection.id, signal) : undefined,
+  );
   const record = detail.data;
 
-  const buttons = selectedId
+  const buttons = selection
     ? [
-        { text: "Back", variant: "secondary" as const, onClick: () => setSelectedId(undefined) },
         {
           text: "Download record (JSON)",
           variant: "primary" as const,
           disabled: !record,
+          dismissModalOnClick: false,
           onClick: () =>
             record &&
             downloadBlob(
               new Blob([record.json], { type: "application/json" }),
-              getFileName(`recovery-evidence-${boardLabel}-${record.summary.id}`.replaceAll(":", ""), "json"),
+              getFileName(`recovery-evidence-${boardMac}-${record.summary.id}`.replaceAll(":", ""), "json"),
             ),
         },
       ]
@@ -181,19 +201,23 @@ const RecoveryEvidenceModal = ({ listEvidence, readEvidence, boardLabel, onDismi
 
   return (
     <Modal
-      title={selectedId ? "Recovery evidence snapshot" : "Recovery evidence"}
+      title={selection ? "Recovery evidence snapshot" : "Recovery evidence"}
       dialogLabel="Recovery evidence"
       description={
-        selectedId
+        selection
           ? undefined
-          : `The controller keeps evidence for ${RECOVERY_EVIDENCE_RETENTION_DAYS} days, up to ${RECOVERY_EVIDENCE_PER_BOARD} snapshots per board. It is a record of past recoveries, not the board's current state.`
+          : `The controller keeps up to ${RECOVERY_EVIDENCE_PER_BOARD} snapshots per board for up to ${RECOVERY_EVIDENCE_RETENTION_DAYS} days. These snapshots do not show the board's current state.`
       }
       size="large"
       manageFocus
+      navigationKey={selection ? `snapshot:${selection.id}` : "list"}
+      icon={selection ? <ArrowRight className="rotate-180" /> : undefined}
+      iconAriaLabel={selection ? "Back" : "Close dialog"}
+      onIconClick={selection ? () => setSelection(undefined) : undefined}
       buttons={buttons}
       onDismiss={onDismiss}
     >
-      {selectedId ? (
+      {selection ? (
         <>
           <ReadNotices
             staleTitle="Snapshot unavailable"
@@ -210,26 +234,27 @@ const RecoveryEvidenceModal = ({ listEvidence, readEvidence, boardLabel, onDismi
             staleTitle="Recovery evidence unavailable"
             unavailableTitle="Recovery evidence unavailable"
             error={list.error}
+            coverage={page ? evidenceCoverage(page) : undefined}
             testIdPrefix="recovery-evidence"
             className="mb-3"
           />
           {list.loading ? (
             <Loading />
-          ) : list.data ? (
+          ) : page ? (
             <List
               activeCols={activeCols}
               colTitles={colTitles}
               colConfig={colConfig}
-              items={list.data}
+              items={page.snapshots}
               itemKey="id"
               itemName={{ singular: "snapshot", plural: "snapshots" }}
-              total={list.data.length}
+              total={page.snapshots.length}
               paddingLeft={listPadding}
               paddingRight={listPadding}
-              onRowClick={(summary) => setSelectedId(summary.id)}
+              onRowClick={(summary) => setSelection({ id: summary.id })}
               noDataElement={
                 <div className="flex h-[189px] w-full items-center justify-center rounded-2xl bg-core-primary-5">
-                  <div className="text-heading-100 text-text-primary-50">No retained recovery evidence</div>
+                  <div className="text-heading-100 text-text-primary-50">No snapshots available to view</div>
                 </div>
               }
             />

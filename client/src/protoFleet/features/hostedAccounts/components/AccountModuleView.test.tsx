@@ -129,6 +129,15 @@ describe("account module view", () => {
     expect(screen.queryByRole("button", { name: "Edit pool" })).not.toBeInTheDocument();
   });
 
+  it("keeps host recovery evidence out of the shared hashboard view", async () => {
+    const calls = renderModule((method) => (method === "GetAccountModuleView" ? json(moduleView(false)) : undefined));
+    const board = await screen.findByRole("article", { name: "Board 1" });
+    await userEvent.click(within(board).getByRole("button", { name: "View" }));
+    const dialog = await screen.findByRole("dialog", { name: "Hashboards" });
+    expect(within(dialog).queryByRole("button", { name: "View evidence" })).not.toBeInTheDocument();
+    expect(calls.some(({ method }) => method.endsWith("BoardRecoveryEvidence"))).toBe(false);
+  });
+
   it("reports a module that the account does not hold", async () => {
     renderModule((method) =>
       method === "GetAccountModuleView"
