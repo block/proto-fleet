@@ -1,6 +1,7 @@
 package fleetinventory_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -25,22 +26,28 @@ func TestMiningAssetHashboardSearch(t *testing.T) {
 	require.NoError(t, err)
 	devices := infra.DatabaseService.CreateTestMiners(org, 2, "https://192.0.2.1:80")
 	controller := devices[0]
-	_, err = db.ExecContext(ctx, `UPDATE discovered_device SET device_class=CASE WHEN device_identifier=$1 THEN 2 ELSE 1 END WHERE org_id=$2`, controller, org)
+	_, err = db.ExecContext(ctx, `UPDATE discovered_device SET device_class=CASE WHEN device_identifier=$1 THEN $2::integer ELSE $3::integer END WHERE org_id=$4`,
+		controller, sdk.DeviceClassContainer, sdk.DeviceClassRig, org)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `UPDATE device SET site_id=$1 WHERE org_id=$2`, site.ID, org)
 	require.NoError(t, err)
 	store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
 	require.NoError(t, err)
 	now := time.Now().UTC()
+	const (
+		serialOne  = "SN-001"
+		serialTwo  = "SN-002"
+		serialFour = "SN-004"
+	)
 	board := func(pos int32, serial, mac string) sdk.ContainerHashboard {
 		return sdk.ContainerHashboard{Position: pos, Occupancy: "occupied", Serial: serial, MACAddress: mac, ObservedAt: now}
 	}
 	modules := []sdk.ContainerModule{
 		{Position: 1, ReportedID: "psu-one", State: sdk.MinerStatusActive, ObservedAt: now, Hashboards: []sdk.ContainerHashboard{
-			board(1, "SN-001", "aa:bb:cc:dd:ee:01"), board(2, "SN-002", ""), board(3, "", "aa:bb:cc:dd:ee:03"),
+			board(1, serialOne, "aa:bb:cc:dd:ee:01"), board(2, serialTwo, ""), board(3, "", "aa:bb:cc:dd:ee:03"),
 		}},
 		{Position: 2, ReportedID: "psu-two", State: sdk.MinerStatusError, ObservedAt: now, Hashboards: []sdk.ContainerHashboard{
-			board(1, "SN-004", "aa:bb:cc:dd:ee:04"),
+			board(1, serialFour, "aa:bb:cc:dd:ee:04"),
 		}},
 	}
 	require.NoError(t, store.StoreDeviceMetrics(ctx, telemetry.DeviceMetrics{DeviceIdentifier: controller, Timestamp: now,
@@ -77,9 +84,11 @@ func TestMiningAssetHashboardSearch(t *testing.T) {
 	}
 
 	// Simulate duplicate labels in installed metadata without changing identity reconciliation.
-	_, err = db.ExecContext(ctx, `UPDATE hashboard_installation SET metadata=metadata || '{"serial":"SN-001"}'::jsonb WHERE metadata->>'serial' IN ('SN-002','SN-004')`)
+	_, err = db.ExecContext(ctx, `UPDATE hashboard_installation SET metadata=metadata || jsonb_build_object('serial', $1::text) WHERE metadata->>'serial' IN ($2, $3)`,
+		serialOne, serialTwo, serialFour)
 	require.NoError(t, err)
-	req := &pb.ListInventoryRequest{SearchQuery: "sn-001", PageSize: 1}
+	duplicateSearch := strings.ToLower(serialOne)
+	req := &pb.ListInventoryRequest{SearchQuery: duplicateSearch, PageSize: 1}
 	first := list(req)
 	require.EqualValues(t, 2, first.TotalCount)
 	require.Zero(t, first.MinerCount)
@@ -103,19 +112,21 @@ func TestMiningAssetHashboardSearch(t *testing.T) {
 	require.Equal(t, "psu-two", filtered.Items[0].ReportedId)
 	require.Len(t, filtered.Items[0].MatchingHashboardInstallationIds, 1)
 	require.Zero(t, list(&pb.ListInventoryRequest{SearchQuery: "psu-one", MinerFilter: filter}).TotalCount)
-	require.Zero(t, list(&pb.ListInventoryRequest{SearchQuery: "sn-001", IncludeUnassigned: true}).TotalCount)
-	denied, err := service.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, SearchQuery: "sn-001"},
+	require.Zero(t, list(&pb.ListInventoryRequest{SearchQuery: duplicateSearch, IncludeUnassigned: true}).TotalCount)
+	denied, err := service.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, SearchQuery: duplicateSearch},
 		[]fleetinventory.Scope{{OrgWide: true}, {OrgWide: true, Sites: []int64{site.ID}, TelemetryOnly: true}})
 	require.NoError(t, err)
 	require.Zero(t, denied.TotalCount)
 
-	_, err = db.ExecContext(ctx, `UPDATE hashboard_slot SET observed_at=now()-interval '3 minutes' WHERE module_id=$1 AND position=1`, moduleID)
+	_, err = db.ExecContext(ctx, `UPDATE hashboard_slot SET observed_at=$1 WHERE module_id=$2 AND position=$3`,
+		now.Add(-3*time.Minute), moduleID, slots[0].Position)
 	require.NoError(t, err)
 	require.Zero(t, search("aa:bb:cc:dd:ee:01").TotalCount)
-	_, err = db.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE id=$1`, slots[2].Board.InstallationId)
+	_, err = db.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=$1 WHERE id=$2`, now, slots[2].Board.InstallationId)
 	require.NoError(t, err)
 	require.Zero(t, search("aa:bb:cc:dd:ee:03").TotalCount)
-	_, err = db.ExecContext(ctx, `UPDATE hashboard_slot SET occupancy='unknown' WHERE module_id=$1 AND position=2`, moduleID)
+	_, err = db.ExecContext(ctx, `UPDATE hashboard_slot SET occupancy=$1 WHERE module_id=$2 AND position=$3`,
+		"unknown", moduleID, slots[1].Position)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, search("sn-001").TotalCount)
+	require.EqualValues(t, 1, search(duplicateSearch).TotalCount)
 }

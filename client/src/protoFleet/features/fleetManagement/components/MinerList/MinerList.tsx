@@ -26,6 +26,7 @@ import { ComponentType } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import type { ErrorMessage } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import {
   EntityKind,
+  type HashboardReading,
   HashboardSlotSchema,
   type InventoryItem,
 } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
@@ -111,6 +112,17 @@ import { classifySubnetLine, normalizeSubnetLine, validateSubnetLine } from "@/s
 type MiningListItem = { selectionKey: MiningSelectionKey } & (
   { kind: "miner"; row: DeviceListItem } | { kind: "module"; row: InventoryItem }
 );
+
+function matchesHashboardSearch(board: HashboardReading, query: string): boolean {
+  const mac = board.macAddress.toLowerCase();
+  const compactQuery = query.replace(/[:.-]/g, "");
+  // Use the literal substring and full MAC rules in fleet_mining_assets.sql.
+  return (
+    board.serial.toLowerCase().includes(query) ||
+    mac.includes(query) ||
+    (/^[0-9a-f]{12}$/.test(compactQuery) && mac.replace(/[:.-]/g, "") === compactQuery)
+  );
+}
 
 type MinerModalFlow =
   | { kind: "closed" }
@@ -274,6 +286,7 @@ type ScopedMinerListBodyProps = {
    * popover) keep their state across filter/page changes.
    */
   selectionScopeKey: string;
+  expansionScope: string;
   activeCols: MinerColumn[];
   deviceItems: DeviceListItem[];
   minerColConfig: ReturnType<typeof createMinerColConfig>;
@@ -326,6 +339,7 @@ const ScopedMinerListBody = ({
   inventoryItems,
   inventoryMinerCount,
   selectionScopeKey,
+  expansionScope,
   activeCols,
   deviceItems,
   minerColConfig,
@@ -395,9 +409,7 @@ const ScopedMinerListBody = ({
   );
 
   const { openModule } = useOpenEmbeddedView();
-  const location = useLocation();
-  // Polls can add or remove matches. An explicit toggle takes precedence until navigation.
-  const expansionScope = JSON.stringify([location.key, selectionScopeKey]);
+  // Polls can add or remove matches. An explicit toggle persists within the scope.
   const [expansion, setExpansion] = useState({
     scope: expansionScope,
     overrides: new Map<string, boolean>(),
@@ -405,16 +417,17 @@ const ScopedMinerListBody = ({
   if (expansion.scope !== expansionScope) {
     setExpansion({ scope: expansionScope, overrides: new Map() });
   }
+  const boardSearchQuery = searchQuery.trim().toLowerCase();
   const expanded = useMemo(() => {
     const ids = new Set<string>();
     for (const item of inventoryItems ?? []) {
       if (item.ref?.kind !== EntityKind.MODULE) continue;
       const id = String(item.ref.id);
-      const matches = Boolean(searchQuery.trim()) && item.matchingHashboardInstallationIds.length > 0;
+      const matches = Boolean(boardSearchQuery) && item.matchingHashboardInstallationIds.length > 0;
       if (expansion.overrides.get(id) ?? matches) ids.add(id);
     }
     return ids;
-  }, [expansion, inventoryItems, searchQuery]);
+  }, [expansion, inventoryItems, boardSearchQuery]);
   const toggleModule = useCallback(
     (id: string) => {
       setExpansion({ scope: expansionScope, overrides: new Map(expansion.overrides).set(id, !expanded.has(id)) });
@@ -644,12 +657,13 @@ const ScopedMinerListBody = ({
                   </button>
                 </div>
               );
-            // A replacement can occupy the same slot between the list and board requests.
+            // The slot can get a replacement or an identifier update between requests.
             const highlighted =
-              Boolean(searchQuery.trim()) &&
+              Boolean(boardSearchQuery) &&
               slot.occupancy === "occupied" &&
               slot.board !== undefined &&
-              item.row.matchingHashboardInstallationIds.includes(slot.board.installationId);
+              item.row.matchingHashboardInstallationIds.includes(slot.board.installationId) &&
+              matchesHashboardSearch(slot.board, boardSearchQuery);
             return {
               key: `module-${item.row.ref?.id}-hashboard-${position}`,
               label: `Hashboard ${position} in ${item.row.name}${highlighted ? ", search match" : ""}`,
@@ -886,6 +900,7 @@ const MinerList = ({
   onPairingCompleted,
 }: MinerListProps) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const username = useUsername();
   const directory = useHostedAccounts();
@@ -1065,12 +1080,12 @@ const MinerList = ({
     [navigate, searchParams],
   );
 
+  const searchQuery = searchParams.get(MINER_SEARCH_URL_PARAM) ?? currentFilter?.searchQuery ?? "";
   const selectionFilterKey = useMemo(() => {
     const encodedFilters = encodeActiveFiltersToURL(separateInventoryFilters(initialActiveFilters));
-    const searchQuery = searchParams.get(MINER_SEARCH_URL_PARAM)?.trim();
-    if (searchQuery) encodedFilters.set(MINER_SEARCH_URL_PARAM, searchQuery);
+    if (searchQuery.trim()) encodedFilters.set(MINER_SEARCH_URL_PARAM, searchQuery.trim());
     return encodedFilters.toString();
-  }, [initialActiveFilters, searchParams]);
+  }, [initialActiveFilters, searchQuery]);
   // The SitePicker scope lives in the store, not the URL, so it isn't in
   // selectionFilterKey. Fold the effective filter's site scope in too, so
   // switching the active site resets the selection — otherwise the bulk
@@ -1080,11 +1095,9 @@ const MinerList = ({
     () => `${(currentFilter?.siteIds ?? []).map(String).join(",")}|${currentFilter?.includeUnassigned ?? false}`,
     [currentFilter],
   );
-  const ancestorScopeKey = JSON.stringify([searchParams.getAll("container"), searchParams.getAll("tank")]);
-  const selectionScopeKey = useMemo(
-    () => `${selectionFilterKey}:${currentPage}:${siteScopeKey}:${ancestorScopeKey}`,
-    [currentPage, selectionFilterKey, siteScopeKey, ancestorScopeKey],
-  );
+  const filterScope = [selectionFilterKey, siteScopeKey, searchParams.getAll("container"), searchParams.getAll("tank")];
+  const selectionScopeKey = JSON.stringify([...filterScope, currentPage]);
+  const expansionScope = JSON.stringify([...filterScope, location.key]);
 
   const handleClearFilters = useCallback(() => {
     const nextSearchParams = new URLSearchParams(searchParams);
@@ -1573,13 +1586,14 @@ const MinerList = ({
           inventoryItems={inventoryItems}
           inventoryMinerCount={inventoryMinerCount}
           selectionScopeKey={selectionScopeKey}
+          expansionScope={expansionScope}
           activeCols={activeCols}
           deviceItems={deviceItems}
           minerColConfig={minerColConfig}
           filters={filters}
           handleServerFilter={handleServerFilter}
           initialActiveFilters={initialActiveFilters}
-          searchQuery={searchParams.get(MINER_SEARCH_URL_PARAM) ?? currentFilter?.searchQuery ?? ""}
+          searchQuery={searchQuery}
           onSearchQueryChange={handleSearchQueryChange}
           searchScopeKey={searchParams.get(VIEW_URL_PARAM) ?? ""}
           listClassName={listClassName}
