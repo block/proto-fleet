@@ -4,7 +4,7 @@
 # Usage:
 #   docker build --output=server/plugins -f plugin/asicrs/Dockerfile.build .
 
-FROM rustlang/rust:nightly-alpine AS builder
+FROM rustlang/rust:nightly-alpine@sha256:108e01e014eccf9dbd0cb17d1f1e19522217ce440b598f8808b62fd2d7c78dc5 AS builder
 
 RUN apk add --no-cache musl-dev protobuf-dev git
 
