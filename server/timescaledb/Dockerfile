@@ -25,14 +25,14 @@
 ############################
 # Build timescaledb-tune from source
 ############################
-FROM golang:1.26.12-alpine AS tools
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS tools
 
 RUN CGO_ENABLED=0 go install github.com/timescale/timescaledb-tune/cmd/timescaledb-tune@v0.18.1
 
 ############################
 # Main image
 ############################
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 ARG DEBIAN_FRONTEND=noninteractive
 

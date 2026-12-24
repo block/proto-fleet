@@ -1,6 +1,6 @@
 services:
   mqtt-sim-primary:
-    image: eclipse-mosquitto:2
+    image: eclipse-mosquitto:2@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
     restart: unless-stopped
     ports:
       - "127.0.0.1:1883:1883"
@@ -12,7 +12,7 @@ services:
         ipv4_address: 192.168.2.240
 
   mqtt-sim-secondary:
-    image: eclipse-mosquitto:2
+    image: eclipse-mosquitto:2@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
     restart: unless-stopped
     ports:
       - "127.0.0.1:1884:1883"
