@@ -123,3 +123,10 @@ FROM hashboard_installation seen JOIN container_module m ON m.id=seen.module_id 
 WHERE seen.device_id=sqlc.arg('device_id')
 GROUP BY seen.site_id, seen.installed_at
 ORDER BY seen.installed_at;
+
+-- When Fleet did not know the site of one container, because it changed. The
+-- periods above do not show a change that the container undid before a poll.
+
+-- name: ListContainerSiteChanges :many
+SELECT site_known_until, site_known_from FROM container_site_change
+WHERE device_id=sqlc.arg('device_id');

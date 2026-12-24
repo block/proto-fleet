@@ -909,6 +909,14 @@ type ContainerSetpointObservation struct {
 	Unit     string
 }
 
+type ContainerSiteChange struct {
+	ID             int64
+	DeviceID       int64
+	ChangedAt      time.Time
+	SiteKnownUntil time.Time
+	SiteKnownFrom  sql.NullTime
+}
+
 type ContainerTank struct {
 	ID          int64
 	DeviceID    int64

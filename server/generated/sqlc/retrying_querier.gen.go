@@ -1286,6 +1286,12 @@ func (q *retryingQuerier) ConfigureHostedAccount(ctx context.Context, arg Config
 	})
 }
 
+func (q *retryingQuerier) ConfirmContainerSite(ctx context.Context, arg ConfirmContainerSiteParams) error {
+	return q.retrier.RetryQuery(ctx, "ConfirmContainerSite", func() error {
+		return q.next.ConfirmContainerSite(ctx, arg)
+	})
+}
+
 func (q *retryingQuerier) ConfirmEnrollment(ctx context.Context, arg ConfirmEnrollmentParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "ConfirmEnrollment", func() error {
@@ -8112,6 +8118,18 @@ func (q *retryingQuerier) ListContainerPlacements(ctx context.Context, orgID int
 	var result []ListContainerPlacementsRow
 	err := q.retrier.RetryQuery(ctx, "ListContainerPlacements", func() error {
 		callResult, callErr := q.next.ListContainerPlacements(ctx, orgID)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListContainerSiteChanges(ctx context.Context, deviceID int64) ([]ListContainerSiteChangesRow, error) {
+	var result []ListContainerSiteChangesRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerSiteChanges", func() error {
+		callResult, callErr := q.next.ListContainerSiteChanges(ctx, deviceID)
 		if callErr == nil {
 			result = callResult
 		}

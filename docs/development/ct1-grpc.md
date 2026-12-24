@@ -1073,8 +1073,9 @@ Fleet does not know the site in these cases:
 - The snapshot is from before Fleet's first poll of the container.
 - The container had no site in Fleet. A new container has none until an operator
   assigns it.
-- The container changed sites. The snapshot is from after the last poll at the old
-  site and before the first poll at the new one.
+- The container changed sites. The snapshot is from after the last poll before the
+  change and before the first poll after it. This also applies when the container
+  returned to the first site before a poll found it at the other one.
 
 A snapshot from an unknown site can be from any site, also from one where Fleet
 never saw the container. The caller then needs the permissions in the
@@ -1090,9 +1091,10 @@ organization. A smaller role at any site removes that access.
 
 These limits apply:
 
-- Fleet cannot see a stay at a site where it did not poll the container. If the
-  container then returns, a snapshot from the stay gets the site of the polls
-  before and after it.
+- Fleet has no record of the site changes from before migration 1131. If no poll
+  found the container at the other site, a snapshot from that stay gets the site of
+  the polls before and after it. The controller deletes these snapshots after 30
+  days.
 - Fleet treats a container that is paired again as a new container. It does not
   know the site of earlier snapshots, and it does not find a board that left
   before.
