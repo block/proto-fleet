@@ -213,10 +213,15 @@ const CompleteSetup = ({
   // State for showing pool selection modal
   const [showPoolSelectionModal, setShowPoolSelectionModal] = useState(false);
 
-  // The pool count when the active polling cycle started. Null when no cycle is active.
-  const [poolCountAtPollingStart, setPoolCountAtPollingStart] = useState<number | null>(null);
-  const isAwaitingFirstReport = poolCountAtPollingStart === poolNeededCount;
-  const isPoolCountSettling = poolCountAtPollingStart !== null && !isAwaitingFirstReport;
+  // The active polling cycle. Null when no cycle is active. The first change of
+  // the pool count is the first report. `hasReport` stays true if the count
+  // then returns to its start value.
+  const [pollingCycle, setPollingCycle] = useState<{ startCount: number; hasReport: boolean } | null>(null);
+  if (pollingCycle && !pollingCycle.hasReport && pollingCycle.startCount !== poolNeededCount) {
+    setPollingCycle({ ...pollingCycle, hasReport: true });
+  }
+  const isAwaitingFirstReport = pollingCycle?.hasReport === false;
+  const isPoolCountSettling = pollingCycle?.hasReport === true;
 
   // Stops the active polling cycle
   const stopPollingRef = useRef<(() => void) | null>(null);
@@ -236,7 +241,7 @@ const CompleteSetup = ({
   // Returns a function that stops the polling.
   const pollForStatusUpdates = useCallback(() => {
     stopPollingRef.current?.();
-    setPoolCountAtPollingStart(poolNeededCountRef.current);
+    setPollingCycle({ startCount: poolNeededCountRef.current, hasReport: false });
     unchangedPollsRef.current = 0;
 
     let pollCount = 0;
@@ -247,7 +252,7 @@ const CompleteSetup = ({
       stopped = true;
       clearTimeout(timeout);
       stopPollingRef.current = null;
-      setPoolCountAtPollingStart(null);
+      setPollingCycle(null);
     };
 
     const poll = () => {

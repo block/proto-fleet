@@ -755,9 +755,16 @@ describe("CompleteSetup", () => {
       expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(1);
     });
 
-    // Starts the polling with no miners that need pools. Returns a function that
-    // simulates the next result from the server.
-    const startPollingAfterPairing = () => {
+    // Starts the polling with the given number of miners that need pools. Returns
+    // a function that simulates the next result from the server.
+    const startPollingAfterPairing = (initialCount = 0) => {
+      vi.mocked(usePoolNeededCount).mockReturnValue({
+        poolNeededCount: initialCount,
+        isLoading: false,
+        hasInitialLoadCompleted: true,
+        refetch: mockRefetchPoolNeededCount,
+      });
+
       const timestamp = Date.now();
       const ui = () => (
         <MemoryRouter>
@@ -805,6 +812,19 @@ describe("CompleteSetup", () => {
 
       // A poll that is in progress does not disable the button
       setPoolNeededCount(1, true);
+      expect(screen.getByRole("button", { name: /configure/i })).toBeEnabled();
+    });
+
+    it("keeps the configure button enabled when the pool count returns to its start value", async () => {
+      const setPoolNeededCount = startPollingAfterPairing(5);
+      expect(screen.getByRole("button", { name: /configure/i })).toBeDisabled();
+
+      await advanceTimers(1000);
+      setPoolNeededCount(4);
+      expect(screen.getByRole("button", { name: /configure/i })).toBeEnabled();
+
+      await advanceTimers(2000);
+      setPoolNeededCount(5);
       expect(screen.getByRole("button", { name: /configure/i })).toBeEnabled();
     });
 
