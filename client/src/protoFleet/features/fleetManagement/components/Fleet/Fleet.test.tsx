@@ -419,6 +419,18 @@ describe("Fleet - Component Integration", () => {
     );
   });
 
+  it("uses combined inventory for both All sites rows and counts with mixed grants", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    mockUseHasPermission.mockImplementation((key) => key === "fleet:read" || key === "miner:read");
+    useFleetStore
+      .getState()
+      .auth.setPermissions([], { "7": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+    renderFleet("/fleet/miners");
+    for (const pageSize of [1, 50]) {
+      expect(useFleet).toHaveBeenCalledWith(expect.objectContaining({ pageSize, inventory: true, enabled: true }));
+    }
+  });
+
   it("uses site inventory without organization reads, pairing or export", async () => {
     const { default: useFleet } = await import("@/protoFleet/api/useFleet");
     mockUseHasPermission.mockReturnValue(false);

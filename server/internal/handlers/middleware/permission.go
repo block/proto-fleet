@@ -232,6 +232,11 @@ func HasOrgWidePermission(ctx context.Context, key string) (bool, error) {
 	return eff.HasOrgWide(key), nil
 }
 
+// LegacyMinerScope returns the conventional miner exception for mixed inventory.
+func LegacyMinerScope(ctx context.Context) (bool, []int64) {
+	return effectivePermissionsFromContext(ctx).LegacyMinerScope()
+}
+
 // BindAuthorizedSiteScope projects key's current site coverage into the
 // request context so domain services can revalidate locked resources before a
 // write. Callers must perform their normal permission gate before binding.

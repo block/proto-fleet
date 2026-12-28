@@ -420,6 +420,30 @@ describe("Navigation Menu", () => {
       expect(screen.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/fleet");
     });
 
+    it("keeps the selected site for other Fleet tabs when only another site grants inventory", () => {
+      permissionsMock.current = ["site:read"];
+      useFleetStore
+        .getState()
+        .auth.setPermissions([], { "2": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+      render(
+        <MemoryRouter>
+          <NavigationMenu items={primaryNavItems} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/alpha/fleet");
+    });
+
+    it("drops a saved Fleet slug when a site assignment removes site:read", () => {
+      permissionsMock.current = ["site:read", "fleet:read", "miner:read"];
+      useFleetStore.getState().auth.setPermissions([], { "1": { permissions: ["fleet:read", "miner:read"] } });
+      render(
+        <MemoryRouter>
+          <NavigationMenu items={primaryNavItems} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/fleet");
+    });
+
     it("scopes the link to the active site when the role can read sites", () => {
       permissionsMock.current = ["site:read"];
       const { getByText } = render(

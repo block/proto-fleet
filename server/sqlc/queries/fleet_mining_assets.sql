@@ -101,8 +101,9 @@ WITH options AS (
  CROSS JOIN lookup_needs needs
  CROSS JOIN LATERAL (
    SELECT NOT EXISTS (
-     SELECT 1 FROM jsonb_to_recordset(sqlc.arg('authority')::jsonb) AS a(org_wide boolean, sites bigint[])
-     WHERE NOT (CASE WHEN a.org_wide THEN r.site_id IS NULL OR NOT (r.site_id = ANY(a.sites))
+     SELECT 1 FROM jsonb_to_recordset(sqlc.arg('authority')::jsonb) AS a(org_wide boolean, sites bigint[], module_only boolean)
+     WHERE NOT (r.kind=5 AND COALESCE(a.module_only,FALSE))
+       AND NOT (CASE WHEN a.org_wide THEN r.site_id IS NULL OR NOT (r.site_id = ANY(a.sites))
                     ELSE COALESCE(r.site_id = ANY(a.sites), FALSE) END)
    ) AS telemetry_allowed
  ) access
@@ -253,11 +254,7 @@ WITH options AS (
        OR (q.compact_mac IS NOT NULL AND translate(lower(i.metadata->>'macAddress'),':-.','')=q.compact_mac)
      )
  ) boards ON TRUE
- WHERE NOT EXISTS (
-     SELECT 1 FROM jsonb_to_recordset(sqlc.arg('authority')::jsonb) AS a(org_wide boolean, sites bigint[], telemetry_only boolean)
-     WHERE NOT (CASE WHEN a.org_wide THEN r.site_id IS NULL OR NOT (r.site_id = ANY(a.sites))
-                    ELSE COALESCE(r.site_id = ANY(a.sites), FALSE) END)
-   )
+ WHERE r.telemetry_allowed
    AND ((cardinality(sqlc.arg('site_ids')::bigint[]) = 0 AND NOT sqlc.arg('include_unassigned')::boolean)
         OR r.site_id = ANY(sqlc.arg('site_ids')::bigint[]) OR (sqlc.arg('include_unassigned')::boolean AND r.site_id IS NULL))
    -- Each term must match the asset itself or one of its current boards.

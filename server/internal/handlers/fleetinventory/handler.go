@@ -53,6 +53,10 @@ func (h *Handler) ListHashboardHistory(ctx context.Context, req *connect.Request
 }
 
 func readScopes(ctx context.Context) (int64, []fleetinventory.Scope, error) {
+	return readScopesForView(ctx, pb.InventoryView_INVENTORY_VIEW_UNSPECIFIED)
+}
+
+func readScopesForView(ctx context.Context, view pb.InventoryView) (int64, []fleetinventory.Scope, error) {
 	info, err := session.GetInfo(ctx)
 	if err != nil {
 		return 0, nil, err
@@ -63,13 +67,22 @@ func readScopes(ctx context.Context) (int64, []fleetinventory.Scope, error) {
 		if err != nil {
 			return 0, nil, err
 		}
-		scopes = append(scopes, fleetinventory.Scope{OrgWide: orgWide, Sites: sites, TelemetryOnly: permission != authz.PermSiteRead})
+		scope := fleetinventory.Scope{OrgWide: orgWide, Sites: sites, TelemetryOnly: permission != authz.PermSiteRead}
+		if view == pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS && permission == authz.PermSiteRead && !orgWide {
+			if mixed, denied := middleware.LegacyMinerScope(ctx); mixed {
+				// Only modules need a positive site grant. A restrictive site
+				// assignment still excludes both kinds of mining asset.
+				scope.ModuleOnly = true
+				scopes = append(scopes, fleetinventory.Scope{OrgWide: true, Sites: denied})
+			}
+		}
+		scopes = append(scopes, scope)
 	}
 	return info.OrganizationID, scopes, nil
 }
 
 func (h *Handler) ListInventory(ctx context.Context, req *connect.Request[pb.ListInventoryRequest]) (*connect.Response[pb.ListInventoryResponse], error) {
-	orgID, scopes, err := readScopes(ctx)
+	orgID, scopes, err := readScopesForView(ctx, req.Msg.View)
 	if err != nil {
 		return nil, err
 	}

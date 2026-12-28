@@ -14,9 +14,10 @@ export function useInventoryPermissions(scope: ActiveSite) {
   const override = scope.kind === "site" ? sites[scope.id] : undefined;
   const canReadAny =
     canReadInventory(defaults) || Object.values(sites).some((site) => canReadInventory(site.permissions));
-  const canReadHere = scope.kind === "all" ? canReadAny : canReadInventory(override?.permissions ?? defaults);
+  const here = override?.permissions ?? defaults;
+  const canReadHere = scope.kind === "all" ? canReadAny : canReadInventory(here);
   // A restrictive assignment must never fall back to organization-only snapshots.
-  return { canReadAny, canReadHere, siteDenied: !!override && !canReadHere };
+  return { canReadAny, canReadHere, canReadSite: here.includes("site:read"), siteDenied: !!override && !canReadHere };
 }
 
 export function useModulePermissions(items: InventoryItem[]) {

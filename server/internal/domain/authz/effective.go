@@ -152,6 +152,24 @@ func (e *EffectivePermissions) SiteScopeFor(key string) (orgWide bool, sites []i
 	return orgWide, sites
 }
 
+// LegacyMinerScope preserves the default miner list when a site grant adds
+// module access. Explicit assignments still require all three inventory reads.
+// The other two read scopes already exclude sites without fleet or miner read.
+func (e *EffectivePermissions) LegacyMinerScope() (enabled bool, denied []int64) {
+	if e == nil || e.orgScope[PermSiteRead] || !e.orgScope[PermFleetRead] || !e.orgScope[PermMinerRead] {
+		return false, nil
+	}
+	for id, keys := range e.bySite {
+		if !keys[PermSiteRead] {
+			denied = append(denied, id)
+		} else if keys[PermFleetRead] && keys[PermMinerRead] {
+			enabled = true
+		}
+	}
+	slices.Sort(denied)
+	return enabled, denied
+}
+
 // HasOrgWide reports whether key is held at org scope and remains effective at
 // every site where this user has a narrower site-scope assignment.
 func (e *EffectivePermissions) HasOrgWide(key string) bool {

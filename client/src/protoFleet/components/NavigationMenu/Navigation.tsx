@@ -47,13 +47,13 @@ const Navigation = ({ items, className, closeMenu, isFloatingMenu = false, rail,
   const permissions = usePermissions();
   const featureEnabled = useNavFeatureEnabled();
   const { activeSite } = useActiveSite({});
-  const { canReadAny, canReadHere } = useInventoryPermissions(activeSite);
-  // Site-scoped links resolve the slug via ResolveSiteBySlug (site:read-gated),
-  // which bounces a role without site:read. Such a role has no meaningful site
-  // scope, so build unscoped links for it (e.g. Fleet reached via miner:read).
+  const { canReadAny, canReadHere, canReadSite } = useInventoryPermissions(activeSite);
   const canScopeToSite = permissions.includes("site:read");
+  // Fleet can open another tab at a readable site even when Miners is unavailable.
+  // ResolveSiteBySlug still requires site:read at the selected site.
+  const canScopeFleet = canReadHere || (canScopeToSite && canReadSite);
   const scopeLink = (item: Pick<NavItem, "path" | "scopable">) =>
-    item.scopable && (item.path === "/fleet" && canReadAny ? canReadHere : canScopeToSite)
+    item.scopable && (item.path === "/fleet" ? canScopeFleet : canScopeToSite)
       ? scopedPath(item.path, activeSite)
       : item.path;
   const [settingsManuallyToggled, setSettingsManuallyToggled] = useState(false);
