@@ -130,7 +130,7 @@ services:
       - fleet-network
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.150.1
+    image: otel/opentelemetry-collector-contrib:0.150.1@sha256:a516c26968aa1feb5e5fc0562e3338ea13755cb4f373603226bcc4e276374ad0
     command: [ "--config", "/etc/otelcol-contrib/config.yaml" ]
     expose:
       - "4317" # OTLP gRPC ingest
@@ -143,7 +143,7 @@ services:
       - monitoring
 
   jaeger:
-    image: jaegertracing/all-in-one:1.76.0
+    image: jaegertracing/all-in-one:1.76.0@sha256:ab6f1a1f0fb49ea08bcd19f6b84f6081d0d44b364b6de148e1798eb5816bacac
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
     expose:
@@ -154,7 +154,7 @@ services:
       - monitoring
 
   grafana:
-    image: grafana/grafana:13.0
+    image: grafana/grafana:13.0@sha256:5cf32674cdaa0bea5946ed2cfa4aa99ed7dc14e1665f365d6b45828e1c3d6e29
     depends_on:
       timescaledb:
         condition: service_healthy
