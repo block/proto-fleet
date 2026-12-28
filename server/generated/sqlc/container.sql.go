@@ -684,6 +684,25 @@ func (q *Queries) LockContainerCommandTarget(ctx context.Context, arg LockContai
 	return i, err
 }
 
+const lockRenameSite = `-- name: LockRenameSite :one
+SELECT id FROM site
+WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL
+FOR KEY SHARE
+`
+
+type LockRenameSiteParams struct {
+	OrgID  int64
+	SiteID int64
+}
+
+// Take the activity event's site lock before the device lock.
+func (q *Queries) LockRenameSite(ctx context.Context, arg LockRenameSiteParams) (int64, error) {
+	row := q.queryRow(ctx, q.lockRenameSiteStmt, lockRenameSite, arg.OrgID, arg.SiteID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const renameContainer = `-- name: RenameContainer :one
 UPDATE device d SET custom_name = NULLIF($1::text, '')
 FROM discovered_device dd

@@ -50,7 +50,7 @@ func TestEquipmentObservationsDirectAndFleetNodeTransport(t *testing.T) {
 				}
 				require.NoError(t, store.StoreDeviceMetrics(ctx, metrics))
 			}
-			read := containers.NewService(sqlc.New(db))
+			read := containers.NewService(sqlstores.NewSQLContainerStore(db))
 			allow := func(*int64) (bool, error) { return true, nil }
 			write()
 			write() // transport retries are idempotent

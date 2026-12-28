@@ -3165,6 +3165,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.lockReleaseChannelScopesStmt, err = db.PrepareContext(ctx, lockReleaseChannelScopes); err != nil {
 		return nil, fmt.Errorf("error preparing query LockReleaseChannelScopes: %w", err)
 	}
+	if q.lockRenameSiteStmt, err = db.PrepareContext(ctx, lockRenameSite); err != nil {
+		return nil, fmt.Errorf("error preparing query LockRenameSite: %w", err)
+	}
 	if q.lockRepairTicketCommentCreateKeyStmt, err = db.PrepareContext(ctx, lockRepairTicketCommentCreateKey); err != nil {
 		return nil, fmt.Errorf("error preparing query LockRepairTicketCommentCreateKey: %w", err)
 	}
@@ -9455,6 +9458,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing lockReleaseChannelScopesStmt: %w", cerr)
 		}
 	}
+	if q.lockRenameSiteStmt != nil {
+		if cerr := q.lockRenameSiteStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockRenameSiteStmt: %w", cerr)
+		}
+	}
 	if q.lockRepairTicketCommentCreateKeyStmt != nil {
 		if cerr := q.lockRepairTicketCommentCreateKeyStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockRepairTicketCommentCreateKeyStmt: %w", cerr)
@@ -12291,6 +12299,7 @@ type Queries struct {
 	lockRackPlacementForWriteStmt                               *sql.Stmt
 	lockRacksForReparentStmt                                    *sql.Stmt
 	lockReleaseChannelScopesStmt                                *sql.Stmt
+	lockRenameSiteStmt                                          *sql.Stmt
 	lockRepairTicketCommentCreateKeyStmt                        *sql.Stmt
 	lockRepairTicketCreateKeyStmt                               *sql.Stmt
 	lockRepairTicketTargetAllocationStmt                        *sql.Stmt
@@ -13694,6 +13703,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockRackPlacementForWriteStmt:                               q.lockRackPlacementForWriteStmt,
 		lockRacksForReparentStmt:                                    q.lockRacksForReparentStmt,
 		lockReleaseChannelScopesStmt:                                q.lockReleaseChannelScopesStmt,
+		lockRenameSiteStmt:                                          q.lockRenameSiteStmt,
 		lockRepairTicketCommentCreateKeyStmt:                        q.lockRepairTicketCommentCreateKeyStmt,
 		lockRepairTicketCreateKeyStmt:                               q.lockRepairTicketCreateKeyStmt,
 		lockRepairTicketTargetAllocationStmt:                        q.lockRepairTicketTargetAllocationStmt,
