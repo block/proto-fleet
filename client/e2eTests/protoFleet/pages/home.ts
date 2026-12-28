@@ -1,4 +1,5 @@
 import { expect, type Locator } from "@playwright/test";
+import { testConfig } from "../config/test.config";
 import { BasePage } from "./base";
 
 export class HomePage extends BasePage {
@@ -15,6 +16,11 @@ export class HomePage extends BasePage {
 
   getCompleteSetupButton(label: string): Locator {
     return this.getCompleteSetupModule().getByRole("button", { name: label, exact: true });
+  }
+
+  async validateMinersNeedingPools(count: number) {
+    const card = this.getCompleteSetupCard("Configure pools");
+    await expect(card.getByText(`${count} miners`, { exact: true })).toBeVisible({ timeout: testConfig.testTimeout });
   }
 
   private getDurationButton(duration: string) {
