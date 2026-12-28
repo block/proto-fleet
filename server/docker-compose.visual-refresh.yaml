@@ -1,0 +1,22 @@
+# Overlay for client/scripts/update-protofleet-visual-snapshots-linux.sh. The
+# script runs it in its own Compose project, so a refresh can run while another
+# stack uses the default ports and subnet.
+services:
+  fleet-api:
+    ports: !override
+      - "127.0.0.1:${VISUAL_API_PORT:?Run the visual refresh script}:4000"
+  timescaledb:
+    ports: !reset []
+  proto-sim:
+    ports: !reset []
+  antminer-sim:
+    ports: !reset []
+  fake-ct1:
+    ports: !reset []
+
+networks:
+  # The script creates this network with a free /24 subnet. Fleet scans its
+  # whole subnet, and Docker's default /16 subnet makes that scan too slow.
+  fleet-network: !override
+    name: "${COMPOSE_PROJECT_NAME}"
+    external: true

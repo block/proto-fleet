@@ -170,6 +170,7 @@ changed-checks:
         - "scripts/check-changed.sh"
         - "scripts/check-changed_test.sh"
         - "scripts/test-db.sh"
+        - "client/scripts/update-protofleet-visual-snapshots-linux.sh"
         - "server/docker-compose*.yaml"
       run: just test-developer-workflows
 
