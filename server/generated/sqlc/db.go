@@ -813,6 +813,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteReportingFactStmt, err = db.PrepareContext(ctx, deleteReportingFact); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteReportingFact: %w", err)
 	}
+	if q.deleteSV2TranslatorRoutePortStmt, err = db.PrepareContext(ctx, deleteSV2TranslatorRoutePort); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteSV2TranslatorRoutePort: %w", err)
+	}
 	if q.deleteScheduleTargetsStmt, err = db.PrepareContext(ctx, deleteScheduleTargets); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteScheduleTargets: %w", err)
 	}
@@ -5563,6 +5566,11 @@ func (q *Queries) Close() error {
 	if q.deleteReportingFactStmt != nil {
 		if cerr := q.deleteReportingFactStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteReportingFactStmt: %w", cerr)
+		}
+	}
+	if q.deleteSV2TranslatorRoutePortStmt != nil {
+		if cerr := q.deleteSV2TranslatorRoutePortStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteSV2TranslatorRoutePortStmt: %w", cerr)
 		}
 	}
 	if q.deleteScheduleTargetsStmt != nil {
@@ -11587,6 +11595,7 @@ type Queries struct {
 	deleteReleasedFirmwareRolloutReservationsStmt               *sql.Stmt
 	deleteReplacedLegacyPoolIntentsStmt                         *sql.Stmt
 	deleteReportingFactStmt                                     *sql.Stmt
+	deleteSV2TranslatorRoutePortStmt                            *sql.Stmt
 	deleteScheduleTargetsStmt                                   *sql.Stmt
 	deleteUnappliedHashboardPoolIntentsStmt                     *sql.Stmt
 	deleteUndispatchedDirectAttemptStmt                         *sql.Stmt
@@ -13000,6 +13009,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteReleasedFirmwareRolloutReservationsStmt:               q.deleteReleasedFirmwareRolloutReservationsStmt,
 		deleteReplacedLegacyPoolIntentsStmt:                         q.deleteReplacedLegacyPoolIntentsStmt,
 		deleteReportingFactStmt:                                     q.deleteReportingFactStmt,
+		deleteSV2TranslatorRoutePortStmt:                            q.deleteSV2TranslatorRoutePortStmt,
 		deleteScheduleTargetsStmt:                                   q.deleteScheduleTargetsStmt,
 		deleteUnappliedHashboardPoolIntentsStmt:                     q.deleteUnappliedHashboardPoolIntentsStmt,
 		deleteUndispatchedDirectAttemptStmt:                         q.deleteUndispatchedDirectAttemptStmt,

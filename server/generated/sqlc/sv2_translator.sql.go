@@ -45,29 +45,29 @@ SELECT (
                 AND newer.target_id = prev.target_id
                 AND (
                     (
-                        (
-                            (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
-                            OR (newer_op.kind = 'clear' AND newer.state = 'completed')
-                        )
-                        AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
-                          > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+                        newer_op.kind = 'apply'
+                        AND newer.confirmed_at IS NOT NULL
+                        AND newer.assignment_version > prev.assignment_version
+                        AND newer.confirmed_at >= prev.applied_at
                     )
                     OR (
-                        newer_op.kind = 'apply'
-                        AND newer.assignment_version > prev.assignment_version
-                        AND EXISTS (
-                            SELECT 1
-                            FROM pool_configuration_observation obs
-                            WHERE obs.organization_id = newer.organization_id
-                              AND obs.target_kind = newer.target_kind
-                              AND obs.target_id = newer.target_id
-                              AND obs.assignment_version = newer.assignment_version
-                              AND (obs.state = 'verified' OR obs.last_verified_at IS NOT NULL)
-                              AND COALESCE(obs.last_verified_at, obs.observed_at)
-                                > COALESCE(prev.applied_at, prev.updated_at)
-                        )
+                        newer_op.kind = 'clear'
+                        AND newer.state = 'completed'
+                        AND (newer.assignment_version, newer.updated_at)
+                          > (prev.assignment_version, prev.applied_at)
                     )
                 )
+          )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM pool_lifecycle_transition l
+              WHERE l.organization_id = prev.organization_id
+                AND l.device_id = prev.target_id
+                AND l.target_kind = 'device'
+                AND l.configuration_id IS NULL
+                AND l.state = 'completed'
+                AND l.physical_attempt_id IS NOT NULL
+                AND l.updated_at > prev.applied_at
           )
     )
 )::boolean
@@ -80,8 +80,9 @@ type AnyDeviceUsesSV2TranslatorBridgeParams struct {
 
 // Reports whether any of the target devices has a pending/applying bridged
 // pool write or an unreplaced applied bridged write (no strictly newer
-// confirmed apply or completed clear). Used during device deletion/unpairing
-// to prevent shutting down a bridge that a miner still depends on.
+// verified apply, completed manual clear, or completed physical whole-device
+// lifecycle clear). Used during device deletion/unpairing to prevent shutting
+// down a bridge that a miner still depends on.
 func (q *Queries) AnyDeviceUsesSV2TranslatorBridge(ctx context.Context, arg AnyDeviceUsesSV2TranslatorBridgeParams) (bool, error) {
 	row := q.queryRow(ctx, q.anyDeviceUsesSV2TranslatorBridgeStmt, anyDeviceUsesSV2TranslatorBridge, arg.OrganizationID, pq.Array(arg.DeviceIds))
 	var column_1 bool
@@ -125,6 +126,34 @@ func (q *Queries) DeleteQuarantinedSV2TranslatorRoutes(ctx context.Context, quar
 	return err
 }
 
+const deleteSV2TranslatorRoutePort = `-- name: DeleteSV2TranslatorRoutePort :exec
+DELETE FROM sv2_translator_route
+WHERE organization_id = $1
+  AND upstream_url = $2
+  AND username = $3
+  AND listen_port = $4
+`
+
+type DeleteSV2TranslatorRoutePortParams struct {
+	OrganizationID int64
+	UpstreamUrl    string
+	Username       string
+	ListenPort     int32
+}
+
+// Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+// Releases a newly allocated route mapping whose candidate TCP port was already
+// occupied on the local host before any miner received the endpoint.
+func (q *Queries) DeleteSV2TranslatorRoutePort(ctx context.Context, arg DeleteSV2TranslatorRoutePortParams) error {
+	_, err := q.exec(ctx, q.deleteSV2TranslatorRoutePortStmt, deleteSV2TranslatorRoutePort,
+		arg.OrganizationID,
+		arg.UpstreamUrl,
+		arg.Username,
+		arg.ListenPort,
+	)
+	return err
+}
+
 const getOrCreateSV2TranslatorRoute = `-- name: GetOrCreateSV2TranslatorRoute :one
 WITH revived AS (
     UPDATE sv2_translator_route r
@@ -144,6 +173,7 @@ allocated AS (
         candidate.port
     FROM generate_series($4::integer, $5::integer) AS candidate(port)
     WHERE NOT EXISTS (SELECT 1 FROM revived)
+      AND NOT (candidate.port = ANY($6::integer[]))
       AND NOT EXISTS (
           SELECT 1 FROM sv2_translator_route r
           WHERE r.listen_port = candidate.port
@@ -159,9 +189,9 @@ allocated AS (
     LIMIT 1
     RETURNING organization_id, upstream_url, username, listen_port, created_at, released_at
 )
-SELECT organization_id, upstream_url, username, listen_port, created_at, released_at FROM revived
+SELECT organization_id, upstream_url, username, listen_port, created_at, released_at, false::boolean AS newly_allocated FROM revived
 UNION ALL
-SELECT organization_id, upstream_url, username, listen_port, created_at, released_at FROM allocated
+SELECT organization_id, upstream_url, username, listen_port, created_at, released_at, true::boolean AS newly_allocated FROM allocated
 `
 
 type GetOrCreateSV2TranslatorRouteParams struct {
@@ -170,6 +200,7 @@ type GetOrCreateSV2TranslatorRouteParams struct {
 	Username       string
 	MinPort        int32
 	MaxPort        int32
+	ExcludedPorts  []int32
 }
 
 type GetOrCreateSV2TranslatorRouteRow struct {
@@ -179,12 +210,14 @@ type GetOrCreateSV2TranslatorRouteRow struct {
 	ListenPort     int32
 	CreatedAt      time.Time
 	ReleasedAt     sql.NullTime
+	NewlyAllocated bool
 }
 
 // Caller must hold LockSV2TranslatorRouteAllocation in the same transaction so
 // this statement starts with a fresh snapshot after any concurrent insert commits.
 // Reclaims an existing (possibly tombstoned) route for the same key by clearing
-// released_at, or allocates forward past the highest port currently in the table.
+// released_at, or allocates forward past the highest port currently in the table
+// while skipping ports excluded by host-socket probing.
 func (q *Queries) GetOrCreateSV2TranslatorRoute(ctx context.Context, arg GetOrCreateSV2TranslatorRouteParams) (GetOrCreateSV2TranslatorRouteRow, error) {
 	row := q.queryRow(ctx, q.getOrCreateSV2TranslatorRouteStmt, getOrCreateSV2TranslatorRoute,
 		arg.OrganizationID,
@@ -192,6 +225,7 @@ func (q *Queries) GetOrCreateSV2TranslatorRoute(ctx context.Context, arg GetOrCr
 		arg.Username,
 		arg.MinPort,
 		arg.MaxPort,
+		pq.Array(arg.ExcludedPorts),
 	)
 	var i GetOrCreateSV2TranslatorRouteRow
 	err := row.Scan(
@@ -201,6 +235,7 @@ func (q *Queries) GetOrCreateSV2TranslatorRoute(ctx context.Context, arg GetOrCr
 		&i.ListenPort,
 		&i.CreatedAt,
 		&i.ReleasedAt,
+		&i.NewlyAllocated,
 	)
 	return i, err
 }
@@ -275,29 +310,29 @@ SELECT EXISTS (
             AND newer.target_id = prev.target_id
             AND (
                 (
-                    (
-                        (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
-                        OR (newer_op.kind = 'clear' AND newer.state = 'completed')
-                    )
-                    AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
-                      > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+                    newer_op.kind = 'apply'
+                    AND newer.confirmed_at IS NOT NULL
+                    AND newer.assignment_version > prev.assignment_version
+                    AND newer.confirmed_at >= prev.applied_at
                 )
                 OR (
-                    newer_op.kind = 'apply'
-                    AND newer.assignment_version > prev.assignment_version
-                    AND EXISTS (
-                        SELECT 1
-                        FROM pool_configuration_observation obs
-                        WHERE obs.organization_id = newer.organization_id
-                          AND obs.target_kind = newer.target_kind
-                          AND obs.target_id = newer.target_id
-                          AND obs.assignment_version = newer.assignment_version
-                          AND (obs.state = 'verified' OR obs.last_verified_at IS NOT NULL)
-                          AND COALESCE(obs.last_verified_at, obs.observed_at)
-                            > COALESCE(prev.applied_at, prev.updated_at)
-                    )
+                    newer_op.kind = 'clear'
+                    AND newer.state = 'completed'
+                    AND (newer.assignment_version, newer.updated_at)
+                      > (prev.assignment_version, prev.applied_at)
                 )
             )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM pool_lifecycle_transition l
+          WHERE l.organization_id = prev.organization_id
+            AND l.device_id = prev.target_id
+            AND l.target_kind = 'device'
+            AND l.configuration_id IS NULL
+            AND l.state = 'completed'
+            AND l.physical_attempt_id IS NOT NULL
+            AND l.updated_at > prev.applied_at
       )
 )::boolean
 `
@@ -308,7 +343,8 @@ type IsDeviceLastAppliedPoolSV2BridgedParams struct {
 }
 
 // Reports whether the device still has an unreplaced Fleet-managed SV2
-// translation bridge applied (no strictly newer confirmed apply or completed clear).
+// translation bridge applied (no strictly newer verified apply, completed
+// manual clear, or completed physical whole-device lifecycle clear).
 func (q *Queries) IsDeviceLastAppliedPoolSV2Bridged(ctx context.Context, arg IsDeviceLastAppliedPoolSV2BridgedParams) (bool, error) {
 	row := q.queryRow(ctx, q.isDeviceLastAppliedPoolSV2BridgedStmt, isDeviceLastAppliedPoolSV2Bridged, arg.OrganizationID, arg.DeviceID)
 	var column_1 bool

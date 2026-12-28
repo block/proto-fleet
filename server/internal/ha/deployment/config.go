@@ -41,6 +41,7 @@ type NodeConfig struct {
 	WitnessIP        string
 	VirtualIP        string
 	NetworkInterface string
+	MiningSubnets    string
 	DataDir          string
 	SecretsDir       string
 }

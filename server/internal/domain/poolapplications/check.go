@@ -23,7 +23,6 @@ import (
 const stateApplying = "applying"
 const codeUnavailable = "unavailable"
 const stateDeviceConfiguration = "device_configuration"
-const codeWriteUncertain = "write_uncertain"
 
 type SV2EndpointResolver interface {
 	ExpectedEndpoint(ctx context.Context, organizationID int64, upstreamURL, username, minerIP string) (localURL, localPassword string, ok bool, err error)
@@ -107,6 +106,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 			if err != nil {
 				return err
 			}
+			var sv2Bridged bool
 			if a.OperationID.Valid {
 				work, err := q.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: p.Scope.OrganizationID, OperationID: a.OperationID.String, TargetKind: target.Kind, TargetID: target.ID})
 				if err != nil {
@@ -118,6 +118,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 				if work.State == "failed" && target.Kind == poolconfigurations.TargetInstallation {
 					return fleeterror.NewFailedPreconditionError("retry the failed update before verifying its credentials")
 				}
+				sv2Bridged = reviewedBindingUsesSV2Bridge(work.ReviewedBinding)
 			}
 			var desired []dto.MiningPool
 			var checkedSlots []poolconfigurations.StoredSlot
@@ -160,10 +161,10 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 						}
 					} else {
 						var minerIP string
-						if c.sv2Bridge != nil && hasSV2StoredSlot(checkedSlots) {
+						if sv2Bridged && c.sv2Bridge != nil && hasSV2StoredSlot(checkedSlots) {
 							minerIP = string(miner.GetConnectionInfo().IPAddress)
 						}
-						verifyDesired, translatedURLs := c.resolveSV2Desired(ctx, p.Scope.OrganizationID, runtime, minerIP, checkedSlots, desired)
+						verifyDesired, translatedURLs := c.resolveSV2Desired(ctx, p.Scope.OrganizationID, sv2Bridged, minerIP, checkedSlots, desired)
 						result.State, result.ResultCode, result.Reported = readPools(ctx, miner, verifyDesired)
 						markSV2TranslatedReadings(result.Reported, translatedURLs)
 						result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
@@ -473,13 +474,20 @@ func hasSV2StoredSlot(slots []poolconfigurations.StoredSlot) bool {
 	return false
 }
 
-func (c *Checker) resolveSV2Desired(ctx context.Context, orgID int64, runtime sqlc.GetPoolConfigurationRuntimeRow, minerIP string, slots []poolconfigurations.StoredSlot, desired []dto.MiningPool) ([]dto.MiningPool, map[int]string) {
-	verifyDesired := slices.Clone(desired)
-	if c.sv2Bridge == nil || c.reviewer == nil || c.reviewer.capabilities == nil {
-		return verifyDesired, nil
+func reviewedBindingUsesSV2Bridge(raw string) bool {
+	if raw == "" {
+		return false
 	}
-	caps := c.reviewer.capabilities.GetRawCapabilitiesForDevice(ctx, runtime.DriverName, runtime.Manufacturer, runtime.Model)
-	if caps[sdk.CapabilityNativeStratumV2] {
+	var b Binding
+	if err := json.Unmarshal([]byte(raw), &b); err != nil {
+		return false
+	}
+	return b.SV2Bridge
+}
+
+func (c *Checker) resolveSV2Desired(ctx context.Context, orgID int64, sv2Bridged bool, minerIP string, slots []poolconfigurations.StoredSlot, desired []dto.MiningPool) ([]dto.MiningPool, map[int]string) {
+	verifyDesired := slices.Clone(desired)
+	if !sv2Bridged || c.sv2Bridge == nil {
 		return verifyDesired, nil
 	}
 	translatedURLs := make(map[int]string)

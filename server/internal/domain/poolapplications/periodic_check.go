@@ -109,6 +109,8 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 		var snapshot []byte
 		var boards []sqlc.ListPoolSelectionBoardsRow
 		var desired []dto.MiningPool
+		var wholeSlots []poolconfigurations.StoredSlot
+		var wholeSV2Bridged bool
 		var wholeConfiguration string
 		target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: deviceID, DeviceID: deviceID}
 		err = c.writes.WithBindingUpdateTransaction(ctx, func(ctx context.Context, q sqlc.Querier) error {
@@ -123,16 +125,24 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 			if err != nil {
 				return err
 			}
-			desired, wholeConfiguration = nil, ""
+			desired, wholeSlots, wholeSV2Bridged, wholeConfiguration = nil, nil, false, ""
 			a, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: orgID, TargetKind: target.Kind, TargetID: target.ID})
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
 			if err == nil && !a.RetiredAt.Valid {
+				if a.OperationID.Valid {
+					work, err := q.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: orgID, OperationID: a.OperationID.String, TargetKind: target.Kind, TargetID: target.ID})
+					if err != nil {
+						return err
+					}
+					wholeSV2Bridged = reviewedBindingUsesSV2Bridge(work.ReviewedBinding)
+				}
 				slots, err := poolconfigurations.RenderAssignmentSlots(ctx, q, scope, a, c.reviewer)
 				if err != nil {
 					return err
 				}
+				wholeSlots = slots
 				wholeConfiguration = a.ConfigurationID
 				desired = nil
 				for i, slot := range slots {
@@ -178,8 +188,14 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 			if wholeContainerPoolMode(observed) {
 				whole = readCurrentPoolStack(ctx, miner)
 				if wholeConfiguration != "" {
+					var minerIP string
+					if wholeSV2Bridged && c.sv2Bridge != nil && hasSV2StoredSlot(wholeSlots) {
+						minerIP = string(miner.GetConnectionInfo().IPAddress)
+					}
+					verifyDesired, translatedURLs := c.resolveSV2Desired(ctx, orgID, wholeSV2Bridged, minerIP, wholeSlots, desired)
 					result := poolconfigurations.CheckResult{}
-					result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
+					result.State, result.ResultCode, result.Reported = readPools(ctx, miner, verifyDesired)
+					markSV2TranslatedReadings(result.Reported, translatedURLs)
 					result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
 					if result.ResultCode == codeReadbackUnavailable {
 						result.ResultCode = removalReadbackUnavailable

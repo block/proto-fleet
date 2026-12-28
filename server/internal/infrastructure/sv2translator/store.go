@@ -30,6 +30,8 @@ type Route struct {
 
 type RouteStore interface {
 	GetOrCreate(ctx context.Context, organizationID int64, upstreamURL, username string) (Route, error)
+	Allocate(ctx context.Context, organizationID int64, upstreamURL, username string, excludedPorts []int32) (route Route, newlyAllocated bool, err error)
+	ReleaseNewPort(ctx context.Context, organizationID int64, upstreamURL, username string, listenPort int32) error
 	Get(ctx context.Context, organizationID int64, upstreamURL, username string) (Route, bool, error)
 	ListActive(ctx context.Context) ([]Route, error)
 	PruneIdle(ctx context.Context, idleBefore, quarantineBefore time.Time) error
@@ -67,12 +69,20 @@ func resolvePortRange(minPort, maxPort int32) (int32, int32, error) {
 }
 
 func (s *SQLRouteStore) GetOrCreate(ctx context.Context, organizationID int64, upstreamURL, username string) (Route, error) {
+	route, _, err := s.Allocate(ctx, organizationID, upstreamURL, username, nil)
+	return route, err
+}
+
+func (s *SQLRouteStore) Allocate(ctx context.Context, organizationID int64, upstreamURL, username string, excludedPorts []int32) (Route, bool, error) {
 	minPort, maxPort := s.minPort, s.maxPort
 	if minPort == 0 {
 		minPort = DefaultPortMin
 	}
 	if maxPort == 0 {
 		maxPort = DefaultPortMax
+	}
+	if excludedPorts == nil {
+		excludedPorts = []int32{}
 	}
 	row, err := db.WithTransaction(ctx, s.conn, func(q sqlc.Querier) (sqlc.GetOrCreateSV2TranslatorRouteRow, error) {
 		if lockErr := q.LockSV2TranslatorRouteAllocation(ctx); lockErr != nil {
@@ -84,15 +94,35 @@ func (s *SQLRouteStore) GetOrCreate(ctx context.Context, organizationID int64, u
 			Username:       username,
 			MinPort:        minPort,
 			MaxPort:        maxPort,
+			ExcludedPorts:  excludedPorts,
 		})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return Route{}, fleeterror.NewFailedPreconditionErrorf("no free Stratum V2 translation bridge ports are available in range %d-%d", minPort, maxPort)
+		return Route{}, false, fleeterror.NewFailedPreconditionErrorf("no free Stratum V2 translation bridge ports are available in range %d-%d", minPort, maxPort)
 	}
 	if err != nil {
-		return Route{}, err
+		return Route{}, false, err
 	}
-	return routeFromSQL(sqlc.Sv2TranslatorRoute(row)), nil
+	return Route{
+		OrganizationID: row.OrganizationID,
+		UpstreamURL:    row.UpstreamUrl,
+		Username:       row.Username,
+		ListenPort:     row.ListenPort,
+	}, row.NewlyAllocated, nil
+}
+
+func (s *SQLRouteStore) ReleaseNewPort(ctx context.Context, organizationID int64, upstreamURL, username string, listenPort int32) error {
+	return db.WithTransactionNoResult(ctx, s.conn, func(q sqlc.Querier) error {
+		if err := q.LockSV2TranslatorRouteAllocation(ctx); err != nil {
+			return err
+		}
+		return q.DeleteSV2TranslatorRoutePort(ctx, sqlc.DeleteSV2TranslatorRoutePortParams{
+			OrganizationID: organizationID,
+			UpstreamUrl:    upstreamURL,
+			Username:       username,
+			ListenPort:     listenPort,
+		})
+	})
 }
 
 func (s *SQLRouteStore) Get(ctx context.Context, organizationID int64, upstreamURL, username string) (Route, bool, error) {

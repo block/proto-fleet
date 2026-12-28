@@ -396,6 +396,58 @@ custody requires future allocation controller integration. See the
 [device-write recovery procedure](../docs/development/device-write-recovery.md)
 for evidence requirements and checks before restarting dispatchers.
 
+## Stratum V2 translation bridge
+
+Stratum V2 (SV2) translation is off by default (`SV2_TRANSLATOR_ENABLED=false`).
+Set `SV2_TRANSLATOR_ENABLED=true` after you verify miner-to-server network routing.
+
+Fleet translates SV2 pool endpoints only for directly paired Stratum V1 (SV1) miners.
+Miners with native SV2 firmware connect directly to the `stratum2+tcp://` pool URL.
+Fleet rejects SV2 pool assignments for SV1 miners paired through a Fleet Node.
+In a mixed selection, review fails before Fleet changes any miner configuration.
+Bridged miners connect to a local SV1 listener on the Fleet server.
+If Fleet stops or becomes unreachable, bridged miners lose their pool connection.
+
+Fleet allocates one stable TCP port per organization, upstream URL, and username.
+Port allocations use the range `24000–28999` (`SV2_TRANSLATOR_PORT_MIN` to `SV2_TRANSLATOR_PORT_MAX`).
+When `SV2_TRANSLATOR_ADVERTISE_HOST` is empty, Fleet selects the local interface IPv4 or IPv6
+address that routes to each miner.
+Set `SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS` to restrict automatic host selection to known miner CIDRs.
+Set `SV2_TRANSLATOR_ADVERTISE_HOST` explicitly when NAT, routing, or a virtual IP separates
+Fleet from the mining network.
+Set `SV2_TRANSLATOR_LISTEN_ADDRESS` to bind a specific local interface instead of `0.0.0.0`.
+
+High-availability (HA) deployments support two endpoint modes:
+
+- **Virtual IP (VIP) HA mode**: Fleet binds and advertises `HA_VIRTUAL_IP` by default.
+  If reconciliation runs before `keepalived` assigns the VIP, the bridge retries startup
+  with bounded backoff.
+  The managed HA firewall (`firewall.nft`) restricts TCP ports `24000–28999` to `HA_NETWORK_INTERFACE`,
+  destination `HA_VIRTUAL_IP`, and `SV2_TRANSLATOR_MINING_SUBNETS` (defaulting to the HA interface subnet).
+- **External-endpoint HA mode**: Fleet disables SV2 translation unless you set `SV2_TRANSLATOR_ENABLED=true`
+  and set `SV2_TRANSLATOR_ADVERTISE_HOST` to a failover-capable address.
+  Set `SV2_TRANSLATOR_MINING_SUBNETS` in `fleet.env` so `firewall.nft` permits those source CIDRs.
+
+### Retire a bridge and prepare for rollback
+
+Fleet keeps a bridge running until every dependent miner has a verified replacement
+or a verified physical whole-device clear.
+Unavailable readback (`applied_unverified`) does not retire the previous bridge.
+
+To retire a bridge safely:
+
+1. Assign a direct SV1 pool configuration (or clear device pools) on every bridged miner.
+2. Wait for the operation to report `verified`, or run **Check configuration** to verify readback.
+   If firmware does not support pool clearing, assign a replacement direct SV1 pool configuration.
+3. Wait two minutes after the last miner leaves the route for Fleet to stop the listener.
+
+Fleet quarantines released bridge ports for seven days before another pool or organization
+can reuse them.
+Database downgrade `001132_shared_sv2_translator_routes.down.sql` locks the route table and refuses
+rollback while active or seven-day-quarantined port mappings remain.
+Before you roll back the database schema, move all bridged miners to direct pools
+(or clear them), verify readback, and wait for the seven-day quarantine window to expire.
+
 ## Development Commands
 
 ### Build and Run

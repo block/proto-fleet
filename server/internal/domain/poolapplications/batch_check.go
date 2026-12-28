@@ -86,6 +86,7 @@ type devicePoolBinding struct {
 	owner      string
 	board      BoardBinding
 	assignment sqlc.GetPoolConfigurationAssignmentRow
+	sv2Bridge  bool
 }
 
 // authorizeDevicePoolRead retains the same physical and ownership locks used by
@@ -159,6 +160,7 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 				Version: assignment.Version, OperationID: assignment.OperationID, AccountID: assignment.AccountID,
 				UpdatedAt: assignment.UpdatedAt, InheritedWorkerName: assignment.InheritedWorkerName,
 			}
+			binding.sv2Bridge = assignment.Sv2Bridge
 		}
 		bindings[i] = binding
 	}
@@ -327,7 +329,13 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 						if target.Kind == poolconfigurations.TargetInstallation {
 							result.State, result.ResultCode, result.Reported = CheckBoardPools(observed, binding.board.MAC, expected)
 						} else if commonpb.DeviceClass(runtime.DeviceClass) != commonpb.DeviceClass_DEVICE_CLASS_CONTAINER || wholeContainerPoolMode(observed) {
-							result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
+							var minerIP string
+							if binding.sv2Bridge && c.sv2Bridge != nil && hasSV2StoredSlot(slots) {
+								minerIP = string(miner.GetConnectionInfo().IPAddress)
+							}
+							verifyDesired, translatedURLs := c.resolveSV2Desired(ctx, p.Scope.OrganizationID, binding.sv2Bridge, minerIP, slots, desired)
+							result.State, result.ResultCode, result.Reported = readPools(ctx, miner, verifyDesired)
+							markSV2TranslatedReadings(result.Reported, translatedURLs)
 						}
 						result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
 						if result.ResultCode == codeReadbackUnavailable {

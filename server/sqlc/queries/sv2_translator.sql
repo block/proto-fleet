@@ -7,7 +7,8 @@ SELECT EXISTS (
 
 -- name: IsDeviceLastAppliedPoolSV2Bridged :one
 -- Reports whether the device still has an unreplaced Fleet-managed SV2
--- translation bridge applied (no strictly newer confirmed apply or completed clear).
+-- translation bridge applied (no strictly newer verified apply, completed
+-- manual clear, or completed physical whole-device lifecycle clear).
 SELECT EXISTS (
     SELECT 1
     FROM pool_configuration_operation_target prev
@@ -29,37 +30,38 @@ SELECT EXISTS (
             AND newer.target_id = prev.target_id
             AND (
                 (
-                    (
-                        (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
-                        OR (newer_op.kind = 'clear' AND newer.state = 'completed')
-                    )
-                    AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
-                      > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+                    newer_op.kind = 'apply'
+                    AND newer.confirmed_at IS NOT NULL
+                    AND newer.assignment_version > prev.assignment_version
+                    AND newer.confirmed_at >= prev.applied_at
                 )
                 OR (
-                    newer_op.kind = 'apply'
-                    AND newer.assignment_version > prev.assignment_version
-                    AND EXISTS (
-                        SELECT 1
-                        FROM pool_configuration_observation obs
-                        WHERE obs.organization_id = newer.organization_id
-                          AND obs.target_kind = newer.target_kind
-                          AND obs.target_id = newer.target_id
-                          AND obs.assignment_version = newer.assignment_version
-                          AND (obs.state = 'verified' OR obs.last_verified_at IS NOT NULL)
-                          AND COALESCE(obs.last_verified_at, obs.observed_at)
-                            > COALESCE(prev.applied_at, prev.updated_at)
-                    )
+                    newer_op.kind = 'clear'
+                    AND newer.state = 'completed'
+                    AND (newer.assignment_version, newer.updated_at)
+                      > (prev.assignment_version, prev.applied_at)
                 )
             )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM pool_lifecycle_transition l
+          WHERE l.organization_id = prev.organization_id
+            AND l.device_id = prev.target_id
+            AND l.target_kind = 'device'
+            AND l.configuration_id IS NULL
+            AND l.state = 'completed'
+            AND l.physical_attempt_id IS NOT NULL
+            AND l.updated_at > prev.applied_at
       )
 )::boolean;
 
 -- name: AnyDeviceUsesSV2TranslatorBridge :one
 -- Reports whether any of the target devices has a pending/applying bridged
 -- pool write or an unreplaced applied bridged write (no strictly newer
--- confirmed apply or completed clear). Used during device deletion/unpairing
--- to prevent shutting down a bridge that a miner still depends on.
+-- verified apply, completed manual clear, or completed physical whole-device
+-- lifecycle clear). Used during device deletion/unpairing to prevent shutting
+-- down a bridge that a miner still depends on.
 SELECT (
     EXISTS (
         SELECT 1
@@ -91,29 +93,29 @@ SELECT (
                 AND newer.target_id = prev.target_id
                 AND (
                     (
-                        (
-                            (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
-                            OR (newer_op.kind = 'clear' AND newer.state = 'completed')
-                        )
-                        AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
-                          > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+                        newer_op.kind = 'apply'
+                        AND newer.confirmed_at IS NOT NULL
+                        AND newer.assignment_version > prev.assignment_version
+                        AND newer.confirmed_at >= prev.applied_at
                     )
                     OR (
-                        newer_op.kind = 'apply'
-                        AND newer.assignment_version > prev.assignment_version
-                        AND EXISTS (
-                            SELECT 1
-                            FROM pool_configuration_observation obs
-                            WHERE obs.organization_id = newer.organization_id
-                              AND obs.target_kind = newer.target_kind
-                              AND obs.target_id = newer.target_id
-                              AND obs.assignment_version = newer.assignment_version
-                              AND (obs.state = 'verified' OR obs.last_verified_at IS NOT NULL)
-                              AND COALESCE(obs.last_verified_at, obs.observed_at)
-                                > COALESCE(prev.applied_at, prev.updated_at)
-                        )
+                        newer_op.kind = 'clear'
+                        AND newer.state = 'completed'
+                        AND (newer.assignment_version, newer.updated_at)
+                          > (prev.assignment_version, prev.applied_at)
                     )
                 )
+          )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM pool_lifecycle_transition l
+              WHERE l.organization_id = prev.organization_id
+                AND l.device_id = prev.target_id
+                AND l.target_kind = 'device'
+                AND l.configuration_id IS NULL
+                AND l.state = 'completed'
+                AND l.physical_attempt_id IS NOT NULL
+                AND l.updated_at > prev.applied_at
           )
     )
 )::boolean;
@@ -125,7 +127,8 @@ SELECT pg_advisory_xact_lock(782019441);
 -- Caller must hold LockSV2TranslatorRouteAllocation in the same transaction so
 -- this statement starts with a fresh snapshot after any concurrent insert commits.
 -- Reclaims an existing (possibly tombstoned) route for the same key by clearing
--- released_at, or allocates forward past the highest port currently in the table.
+-- released_at, or allocates forward past the highest port currently in the table
+-- while skipping ports excluded by host-socket probing.
 WITH revived AS (
     UPDATE sv2_translator_route r
     SET released_at = NULL
@@ -144,6 +147,7 @@ allocated AS (
         candidate.port
     FROM generate_series(sqlc.arg(min_port)::integer, sqlc.arg(max_port)::integer) AS candidate(port)
     WHERE NOT EXISTS (SELECT 1 FROM revived)
+      AND NOT (candidate.port = ANY(sqlc.arg(excluded_ports)::integer[]))
       AND NOT EXISTS (
           SELECT 1 FROM sv2_translator_route r
           WHERE r.listen_port = candidate.port
@@ -159,9 +163,19 @@ allocated AS (
     LIMIT 1
     RETURNING organization_id, upstream_url, username, listen_port, created_at, released_at
 )
-SELECT organization_id, upstream_url, username, listen_port, created_at, released_at FROM revived
+SELECT organization_id, upstream_url, username, listen_port, created_at, released_at, false::boolean AS newly_allocated FROM revived
 UNION ALL
-SELECT organization_id, upstream_url, username, listen_port, created_at, released_at FROM allocated;
+SELECT organization_id, upstream_url, username, listen_port, created_at, released_at, true::boolean AS newly_allocated FROM allocated;
+
+-- name: DeleteSV2TranslatorRoutePort :exec
+-- Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+-- Releases a newly allocated route mapping whose candidate TCP port was already
+-- occupied on the local host before any miner received the endpoint.
+DELETE FROM sv2_translator_route
+WHERE organization_id = sqlc.arg(organization_id)
+  AND upstream_url = sqlc.arg(upstream_url)
+  AND username = sqlc.arg(username)
+  AND listen_port = sqlc.arg(listen_port);
 
 -- name: GetSV2TranslatorRoute :one
 SELECT organization_id, upstream_url, username, listen_port, created_at, released_at

@@ -352,3 +352,55 @@ it.each(["runtime_pools_remain", "clear_verification_unavailable"])(
     expect(screen.getByRole("button", { name: "Clear pools and remove assignment" })).toBeEnabled();
   },
 );
+
+it("disables keep-settings and explains assigning a replacement pool for a non-clearable bridged miner", async () => {
+  api.reviewAssignment.mockResolvedValue(
+    create(ReviewAssignmentResponseSchema, {
+      reviewId: "review",
+      removal: {
+        verificationState: "verified",
+        clearSupported: false,
+        keepSettingsSupported: false,
+      },
+    }),
+  );
+  show();
+  expect(await screen.findByText(/Device settings cannot be kept for a Stratum V2 bridged assignment/)).toBeVisible();
+  expect(screen.getByText(/Assign a replacement pool configuration instead/)).toBeVisible();
+  expect(screen.queryByText(/Select “Keep the device’s current pool settings”/)).not.toBeInTheDocument();
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Clear pools and remove assignment" })).toBeDisabled();
+  expect(api.confirmReview).not.toHaveBeenCalled();
+});
+
+it("disables conflicting removal choices upfront across a mixed bridged and non-clearable selection", async () => {
+  const first = create(EquipmentAssignmentSchema, {
+    deviceId: 1n,
+    configurationId: "config",
+    deviceIdentifier: "direct-antminer",
+  });
+  const second = create(EquipmentAssignmentSchema, {
+    deviceId: 2n,
+    configurationId: "config",
+    deviceIdentifier: "bridged-miner",
+  });
+  api.reviewAssignment.mockImplementation(async ({ removalTarget }) =>
+    create(ReviewAssignmentResponseSchema, {
+      reviewId: `review-${removalTarget.targetId}`,
+      removal:
+        removalTarget.targetId === 1n
+          ? { verificationState: "verified", clearSupported: false, keepSettingsSupported: true }
+          : { verificationState: "verified", clearSupported: true, keepSettingsSupported: false },
+    }),
+  );
+  show([first, second]);
+  expect(
+    await screen.findByText(
+      /Keeping device settings is unavailable because at least one selected device uses a Stratum V2 translation bridge/,
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Clear pools and remove assignment" })).toBeDisabled();
+  expect(api.authorizeReviews).not.toHaveBeenCalled();
+  expect(api.confirmReview).not.toHaveBeenCalled();
+});

@@ -52,6 +52,13 @@ services:
       # installed key and accepts an upload it cannot verify, with a warning;
       # set it to /app/frigate-release-keys once a key is installed.
       FRIGATE_UPDATE_RELEASE_KEYS_DIR: "${FRIGATE_UPDATE_RELEASE_KEYS_DIR:-}"
+      # Opt-in Stratum V2 translation bridge for directly paired SV1 miners.
+      SV2_TRANSLATOR_ENABLED: "${SV2_TRANSLATOR_ENABLED:-false}"
+      SV2_TRANSLATOR_LISTEN_ADDRESS: "${SV2_TRANSLATOR_LISTEN_ADDRESS:-0.0.0.0}"
+      SV2_TRANSLATOR_ADVERTISE_HOST: "${SV2_TRANSLATOR_ADVERTISE_HOST:-}"
+      SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS: "${SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS:-}"
+      SV2_TRANSLATOR_PORT_MIN: "${SV2_TRANSLATOR_PORT_MIN:-24000}"
+      SV2_TRANSLATOR_PORT_MAX: "${SV2_TRANSLATOR_PORT_MAX:-28999}"
     volumes:
       # Sibling of deployment: retained across installer and updater tree swaps.
       - ../artifacts/firmware:/app/firmware

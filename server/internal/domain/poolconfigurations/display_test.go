@@ -5,6 +5,8 @@ import (
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+	"github.com/block/proto-fleet/server/internal/testutil/dbtest"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -50,10 +52,35 @@ func TestSavedAssignmentsFollowCurrentIntentAndRetirement(t *testing.T) {
 }
 
 func TestGetAssignmentsHandlesEmptyAndNonJSONReviewedBinding(t *testing.T) {
-	conn, scope, repo, target := assignmentFixture(t)
+	conn := dbtest.GetTestDB(t)
 	ctx := t.Context()
-	_, err := conn.ExecContext(ctx, `UPDATE discovered_device SET device_class=1 WHERE org_id=$1`, scope.OrganizationID)
+	q := sqlc.New(conn)
+
+	orgID, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{OrgID: uuid.NewString(), Name: "Pools"})
 	require.NoError(t, err)
+	identifier := uuid.NewString()
+	discoveredID, err := q.UpsertDiscoveredDevice(ctx, sqlc.UpsertDiscoveredDeviceParams{
+		OrgID:            orgID,
+		DeviceIdentifier: identifier,
+		IpAddress:        "192.0.2.1",
+		Port:             "80",
+		UrlScheme:        "http",
+		IsActive:         true,
+		DriverName:       "proto",
+		DeviceClass:      1,
+	})
+	require.NoError(t, err)
+	deviceID, err := q.InsertDevice(ctx, sqlc.InsertDeviceParams{
+		OrgID:              orgID,
+		DeviceIdentifier:   identifier,
+		MacAddress:         "02:00:00:00:00:01",
+		DiscoveredDeviceID: discoveredID,
+	})
+	require.NoError(t, err)
+
+	scope := Scope{OrganizationID: orgID}
+	repo := NewRepository(testCipher(t))
+	target := AssignmentTarget{Kind: TargetDevice, ID: deviceID, DeviceID: deviceID}
 	config, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Configuration, error) {
 		return repo.Create(ctx, q, scope, RevisionOptions{
 			Name:  "Production",

@@ -74,6 +74,16 @@ func validateHost(ctx context.Context, envPath string, host hostEnvironment, pro
 	if err := validateHostEnvironment(ctx, config, host, probeVirtualIP, profile); err != nil {
 		return NodeConfig{}, nil, err
 	}
+	if config.MiningSubnets == "" {
+		if configured := strings.TrimSpace(profile["SV2_TRANSLATOR_MINING_SUBNETS"]); configured != "" && config.isDatabaseNode() {
+			config.MiningSubnets = configured
+		} else if config.usesVIP() {
+			nodeIP, _ := netip.ParseAddr(config.NodeIP)
+			if prefixes, pErr := host.interfacePrefixes(config.NetworkInterface); pErr == nil {
+				config.MiningSubnets = vipMiningSubnet(nodeIP, prefixes)
+			}
+		}
+	}
 	return config, profile, nil
 }
 
@@ -472,6 +482,15 @@ func validateVirtualIPPrefix(nodeIP, virtualIP netip.Addr, prefixes []netip.Pref
 		return nil
 	}
 	return errors.New("HA_NODE_IP is not assigned to HA_NETWORK_INTERFACE")
+}
+
+func vipMiningSubnet(nodeIP netip.Addr, prefixes []netip.Prefix) string {
+	for _, prefix := range prefixes {
+		if prefix.Addr() == nodeIP {
+			return prefix.Masked().String()
+		}
+	}
+	return ""
 }
 
 func ipv4Broadcast(prefix netip.Prefix) netip.Addr {

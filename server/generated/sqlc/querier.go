@@ -83,8 +83,9 @@ type Querier interface {
 	AnyDeviceHasBlockingFrigateUpdateJob(ctx context.Context, deviceIds []int64) (bool, error)
 	// Reports whether any of the target devices has a pending/applying bridged
 	// pool write or an unreplaced applied bridged write (no strictly newer
-	// confirmed apply or completed clear). Used during device deletion/unpairing
-	// to prevent shutting down a bridge that a miner still depends on.
+	// verified apply, completed manual clear, or completed physical whole-device
+	// lifecycle clear). Used during device deletion/unpairing to prevent shutting
+	// down a bridge that a miner still depends on.
 	AnyDeviceUsesSV2TranslatorBridge(ctx context.Context, arg AnyDeviceUsesSV2TranslatorBridgeParams) (bool, error)
 	AnyPendingActivationPoolHandoff(ctx context.Context, arg AnyPendingActivationPoolHandoffParams) (bool, error)
 	// Adds late joiners: unbatched, unordered (they sort last) and without a
@@ -653,6 +654,10 @@ type Querier interface {
 	DeleteReleasedFirmwareRolloutReservations(ctx context.Context) error
 	DeleteReplacedLegacyPoolIntents(ctx context.Context, arg DeleteReplacedLegacyPoolIntentsParams) error
 	DeleteReportingFact(ctx context.Context, arg DeleteReportingFactParams) (int64, error)
+	// Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+	// Releases a newly allocated route mapping whose candidate TCP port was already
+	// occupied on the local host before any miner received the endpoint.
+	DeleteSV2TranslatorRoutePort(ctx context.Context, arg DeleteSV2TranslatorRoutePortParams) error
 	DeleteScheduleTargets(ctx context.Context, arg DeleteScheduleTargetsParams) error
 	// Only after confirmed terminal transfer failures and a fresh observation with
 	// no pending controller work. Retain the assignments verified on the controller;
@@ -1148,7 +1153,8 @@ type Querier interface {
 	// Caller must hold LockSV2TranslatorRouteAllocation in the same transaction so
 	// this statement starts with a fresh snapshot after any concurrent insert commits.
 	// Reclaims an existing (possibly tombstoned) route for the same key by clearing
-	// released_at, or allocates forward past the highest port currently in the table.
+	// released_at, or allocates forward past the highest port currently in the table
+	// while skipping ports excluded by host-socket probing.
 	GetOrCreateSV2TranslatorRoute(ctx context.Context, arg GetOrCreateSV2TranslatorRouteParams) (GetOrCreateSV2TranslatorRouteRow, error)
 	// Resolves caller-supplied identifiers within one organization. Identifiers
 	// owned by another organization are omitted exactly like unknown ones.
@@ -1470,7 +1476,8 @@ type Querier interface {
 	IsDeletionUnpairIdentityCurrent(ctx context.Context, arg IsDeletionUnpairIdentityCurrentParams) (bool, error)
 	IsDeviceFleetNodePaired(ctx context.Context, arg IsDeviceFleetNodePairedParams) (bool, error)
 	// Reports whether the device still has an unreplaced Fleet-managed SV2
-	// translation bridge applied (no strictly newer confirmed apply or completed clear).
+	// translation bridge applied (no strictly newer verified apply, completed
+	// manual clear, or completed physical whole-device lifecycle clear).
 	IsDeviceLastAppliedPoolSV2Bridged(ctx context.Context, arg IsDeviceLastAppliedPoolSV2BridgedParams) (bool, error)
 	IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error)
 	IsFleetNodeHAStandby(ctx context.Context, arg IsFleetNodeHAStandbyParams) (bool, error)

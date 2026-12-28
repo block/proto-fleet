@@ -375,7 +375,7 @@ func (q *Queries) HasPoolAssignmentKindConflict(ctx context.Context, arg HasPool
 }
 
 const listActivePoolAssignmentsForTargets = `-- name: ListActivePoolAssignmentsForTargets :many
-SELECT a.organization_id, a.target_kind, a.target_id, a.device_id, a.configuration_id, a.revision_id, a.version, a.operation_id, a.retired_at, a.updated_at, a.adopted_at, a.inherited_worker_name, c.account_id, COALESCE(t.state,'')::text AS work_state
+SELECT a.organization_id, a.target_kind, a.target_id, a.device_id, a.configuration_id, a.revision_id, a.version, a.operation_id, a.retired_at, a.updated_at, a.adopted_at, a.inherited_worker_name, c.account_id, COALESCE(t.state,'')::text AS work_state, pool_reviewed_binding_uses_sv2_bridge(t.reviewed_binding)::boolean AS sv2_bridge
 FROM pool_configuration_assignment a
 JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
 LEFT JOIN pool_configuration_operation_target t ON t.organization_id=a.organization_id AND t.operation_id=a.operation_id
@@ -406,6 +406,7 @@ type ListActivePoolAssignmentsForTargetsRow struct {
 	InheritedWorkerName sql.NullString
 	AccountID           sql.NullInt64
 	WorkState           string
+	Sv2Bridge           bool
 }
 
 func (q *Queries) ListActivePoolAssignmentsForTargets(ctx context.Context, arg ListActivePoolAssignmentsForTargetsParams) ([]ListActivePoolAssignmentsForTargetsRow, error) {
@@ -432,6 +433,7 @@ func (q *Queries) ListActivePoolAssignmentsForTargets(ctx context.Context, arg L
 			&i.InheritedWorkerName,
 			&i.AccountID,
 			&i.WorkState,
+			&i.Sv2Bridge,
 		); err != nil {
 			return nil, err
 		}

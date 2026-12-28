@@ -32,9 +32,11 @@ const (
 	defaultPortQuarantine   = 7 * 24 * time.Hour
 	pollInterval            = 25 * time.Millisecond
 	startupConfirmWindow    = 25 * time.Millisecond
+	initialStartupRetryWait = 50 * time.Millisecond
 	restartBackoff          = 2 * time.Second
 	stopGracePeriod         = 2 * time.Second
 	maxConcurrentRouteStart = 8
+	defaultProcessPath      = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 	// Braiins Pool requires aggregated translator channels on a single upstream
 	// SV2 connection; other SV2 pools use non-aggregated per-miner channels so
@@ -88,6 +90,7 @@ type Manager struct {
 	restartDelay      time.Duration
 	starter           ProcessStarter
 
+	allocMu  sync.Mutex
 	mu       sync.Mutex
 	stopped  bool
 	active   map[int32]*activeRoute
@@ -214,17 +217,64 @@ func (m *Manager) EnsureRoute(
 	if err != nil {
 		return "", "", err
 	}
-	route, err := m.routes.GetOrCreate(ctx, organizationID, upstreamURL, username)
+	route, err := m.allocateAndEnsureProcess(ctx, organizationID, upstreamURL, username)
 	if err != nil {
-		return "", "", fmt.Errorf("allocate SV2 translator route: %w", err)
-	}
-	if m.enforcePortRange && (route.ListenPort < m.portMin || route.ListenPort > m.portMax) {
-		return "", "", fmt.Errorf("allocated SV2 translator port %d is outside configured range %d-%d", route.ListenPort, m.portMin, m.portMax)
-	}
-	if err := m.ensureRouteProcess(ctx, route); err != nil {
 		return "", "", err
 	}
 	return formatLocalURL(host, route.ListenPort), localPoolPassword, nil
+}
+
+func (m *Manager) allocateAndEnsureProcess(
+	ctx context.Context,
+	organizationID int64,
+	upstreamURL string,
+	username string,
+) (Route, error) {
+	m.allocMu.Lock()
+	var excluded []int32
+	for {
+		route, newlyAllocated, err := m.routes.Allocate(ctx, organizationID, upstreamURL, username, excluded)
+		if err != nil {
+			m.allocMu.Unlock()
+			return Route{}, fmt.Errorf("allocate SV2 translator route: %w", err)
+		}
+		if m.enforcePortRange && (route.ListenPort < m.portMin || route.ListenPort > m.portMax) {
+			if newlyAllocated {
+				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_ = m.routes.ReleaseNewPort(releaseCtx, organizationID, upstreamURL, username, route.ListenPort)
+				cancel()
+			}
+			m.allocMu.Unlock()
+			return Route{}, fmt.Errorf("allocated SV2 translator port %d is outside configured range %d-%d", route.ListenPort, m.portMin, m.portMax)
+		}
+		if !newlyAllocated {
+			// Preserve port mappings that already exist in the route store because
+			// miners or earlier attempts may already reference them.
+			m.allocMu.Unlock()
+			if err := m.ensureRouteProcess(ctx, route); err != nil {
+				return Route{}, err
+			}
+			return route, nil
+		}
+		startErr := m.ensureRouteProcess(ctx, route)
+		if startErr == nil {
+			m.allocMu.Unlock()
+			return route, nil
+		}
+		if isAddrInUse(startErr) || isAddrInUse(m.checkPortAvailable(route.ListenPort)) {
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			releaseErr := m.routes.ReleaseNewPort(releaseCtx, organizationID, upstreamURL, username, route.ListenPort)
+			cancel()
+			if releaseErr != nil {
+				m.allocMu.Unlock()
+				return Route{}, fmt.Errorf("release occupied SV2 translator port %d: %w", route.ListenPort, releaseErr)
+			}
+			excluded = append(excluded, route.ListenPort)
+			continue
+		}
+		m.allocMu.Unlock()
+		return Route{}, startErr
+	}
 }
 
 // ExpectedEndpoint returns the local SV1 endpoint previously allocated for an SV2 route,
@@ -520,13 +570,64 @@ func (m *Manager) superviseRoute(supCtx context.Context, entry, prevStopping *ac
 	}
 
 	stop, exitCh, err := launch()
+	wasLive := err == nil
 	if err != nil {
-		rs.finish(err)
-		return
+		if !isAddrNotAvailable(err) {
+			rs.finish(err)
+			return
+		}
+		// In HA VIP mode, the first reconciliation can run before keepalived
+		// assigns the virtual IP (EADDRNOTAVAIL). Retry startup with bounded
+		// backoff instead of exiting the supervisor and waiting for the next
+		// 30-second reconciliation tick.
+		maxBackoff := m.restartDelay
+		if maxBackoff <= 0 {
+			maxBackoff = restartBackoff
+		}
+		backoff := min(initialStartupRetryWait, maxBackoff)
+		startupDeadline := time.NewTimer(m.cfg.StartTimeout)
+		deadlineExpired := false
+		for err != nil && isAddrNotAvailable(err) && !deadlineExpired {
+			slog.Info("waiting for SV2 translator listen address to become available", "address", m.listenAddress, "port", entry.route.ListenPort, "backoff", backoff)
+			retryTimer := time.NewTimer(backoff)
+			select {
+			case <-supCtx.Done():
+				retryTimer.Stop()
+				startupDeadline.Stop()
+				rs.finish(supCtx.Err())
+				return
+			case <-startupDeadline.C:
+				retryTimer.Stop()
+				deadlineExpired = true
+			case <-retryTimer.C:
+			}
+			if deadlineExpired {
+				break
+			}
+			if writeErr := writeConfigAtomically(m.dataDir, configPath, cfgBytes, entry.checksum); writeErr != nil {
+				err = writeErr
+				break
+			}
+			stop, exitCh, err = launch()
+			backoff = min(backoff*2, maxBackoff)
+		}
+		startupDeadline.Stop()
+		if err == nil {
+			rs.finish(nil)
+			wasLive = true
+		} else {
+			rs.finish(err)
+			if !isAddrNotAvailable(err) {
+				return
+			}
+			// Keep supervising in the background with bounded backoff so the route
+			// binds promptly even if VIP assignment exceeds StartTimeout.
+			wasLive = false
+		}
+	} else {
+		rs.finish(nil)
 	}
-	rs.finish(nil)
 
-	wasLive := true
 	for {
 		if wasLive {
 			select {
@@ -599,6 +700,14 @@ func (m *Manager) checkPortAvailable(port int32) error {
 	}
 	_ = ln.Close()
 	return nil
+}
+
+func isAddrInUse(err error) bool {
+	return err != nil && errors.Is(err, syscall.EADDRINUSE)
+}
+
+func isAddrNotAvailable(err error) bool {
+	return err != nil && errors.Is(err, syscall.EADDRNOTAVAIL)
 }
 
 func routeExitedDuringStartupErr(port int32, exitErr error) error {
@@ -870,8 +979,33 @@ func normalizeHost(raw string) (string, error) {
 	return host, nil
 }
 
+var allowedTranslatorEnvKeys = []string{
+	"HOME",
+	"TMPDIR",
+	"SSL_CERT_FILE",
+	"SSL_CERT_DIR",
+	"RUST_LOG",
+	"RUST_BACKTRACE",
+}
+
+func translatorProcessEnv(lookup func(string) (string, bool)) []string {
+	pathVal, ok := lookup("PATH")
+	if !ok || strings.TrimSpace(pathVal) == "" {
+		pathVal = defaultProcessPath
+	}
+	env := make([]string, 0, 1+len(allowedTranslatorEnvKeys))
+	env = append(env, "PATH="+pathVal)
+	for _, key := range allowedTranslatorEnvKeys {
+		if val, exists := lookup(key); exists && val != "" {
+			env = append(env, key+"="+val)
+		}
+	}
+	return env
+}
+
 func execProcessStarter(binaryPath, configPath string) (func() error, func(), error) {
 	cmd := exec.Command(binaryPath, "-c", configPath)
+	cmd.Env = translatorProcessEnv(os.LookupEnv)
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("exec %s: %w", binaryPath, err)
 	}

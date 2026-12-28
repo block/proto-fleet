@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strings"
@@ -34,28 +35,79 @@ func firewallReplacement(rules string) string {
 }
 
 func renderFirewall(template string, config NodeConfig) (string, error) {
-	if config.externalEndpoint() {
-		// External routing has no VRRP protocol or interface ownership.
-		lines := strings.Split(template, "\n")
-		filtered := lines[:0]
-		for _, line := range lines {
-			if !strings.Contains(line, "ip protocol vrrp") && !strings.Contains(line, "# Trust VRRP") {
-				filtered = append(filtered, line)
-			}
+	miningSubnets := resolveFirewallMiningSubnets(config)
+	allowBridge := config.isDatabaseNode() && miningSubnets != "" && (config.usesVIP() || config.externalEndpoint())
+
+	lines := strings.Split(template, "\n")
+	filtered := make([]string, 0, len(lines))
+	inMiningSet := false
+	for _, line := range lines {
+		if config.externalEndpoint() && (strings.Contains(line, "ip protocol vrrp") || strings.Contains(line, "# Trust VRRP")) {
+			continue
 		}
-		template = strings.Join(filtered, "\n")
+		trimmed := strings.TrimSpace(line)
+		if !allowBridge {
+			if strings.HasPrefix(trimmed, "set mining_networks") {
+				inMiningSet = true
+				continue
+			}
+			if inMiningSet {
+				if trimmed == "}" {
+					inMiningSet = false
+				}
+				continue
+			}
+			if strings.Contains(line, "@mining_networks") {
+				continue
+			}
+		} else if config.externalEndpoint() && strings.Contains(line, "@mining_networks") {
+			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			line = indent + "ip saddr @mining_networks tcp dport 24000-28999 accept"
+		}
+		filtered = append(filtered, line)
 	}
-	rules := strings.NewReplacer(
+	template = strings.Join(filtered, "\n")
+
+	replacements := []string{
 		"${HA_DB_A_IP}", config.DatabaseAIP,
 		"${HA_DB_B_IP}", config.DatabaseBIP,
 		"${HA_DCS_C_IP}", config.WitnessIP,
 		"${HA_NODE_IP}", config.NodeIP,
 		"${HA_NETWORK_INTERFACE}", config.NetworkInterface,
-	).Replace(template)
+	}
+	if config.VirtualIP != "" {
+		replacements = append(replacements, "${HA_VIRTUAL_IP}", config.VirtualIP)
+	}
+	if miningSubnets != "" {
+		replacements = append(replacements, "${HA_MINING_SUBNETS}", miningSubnets)
+	}
+	rules := strings.NewReplacer(replacements...).Replace(template)
 	if strings.Contains(rules, "${") {
 		return "", fmt.Errorf("firewall template contains an unresolved placeholder")
 	}
 	return rules, nil
+}
+
+func resolveFirewallMiningSubnets(config NodeConfig) string {
+	raw := strings.TrimSpace(config.MiningSubnets)
+	if raw == "" && config.usesVIP() && config.NetworkInterface != "" && config.NodeIP != "" {
+		if nodeIP, err := netip.ParseAddr(config.NodeIP); err == nil {
+			if prefixes, pErr := interfaceIPv4Prefixes(config.NetworkInterface); pErr == nil {
+				raw = vipMiningSubnet(nodeIP, prefixes)
+			}
+		}
+	}
+	if raw == "" {
+		return ""
+	}
+	var formatted []string
+	for part := range strings.SplitSeq(raw, ",") {
+		cidr := strings.TrimSpace(part)
+		if cidr != "" {
+			formatted = append(formatted, cidr)
+		}
+	}
+	return strings.Join(formatted, ", ")
 }
 
 func runWithInput(ctx context.Context, input, name string, args ...string) error {

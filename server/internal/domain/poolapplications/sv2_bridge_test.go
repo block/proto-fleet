@@ -13,6 +13,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
+	"github.com/block/proto-fleet/server/internal/infrastructure/networking"
 	"github.com/block/proto-fleet/server/internal/testutil"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/google/uuid"
@@ -155,11 +156,6 @@ func TestReviewerSV2BridgeSelectionAndGates(t *testing.T) {
 func TestCheckerSV2ReadbackVerification(t *testing.T) {
 	const sv2URL = "stratum2+tcp://v2.pool.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
 	const localBridgeURL = "stratum+tcp://192.168.10.5:34255"
-	runtime := sqlc.GetPoolConfigurationRuntimeRow{
-		DriverName:   "antminer",
-		Manufacturer: "Bitmain",
-		Model:        "Antminer S19",
-	}
 	slots := []poolconfigurations.StoredSlot{
 		{ID: "s1", URL: sv2URL, Username: "alice", WorkerTemplate: "{miner_name}"},
 		{ID: "s2", URL: "stratum+tcp://backup.pool.example.com:3333", Username: "alice", WorkerTemplate: "{miner_name}"},
@@ -176,10 +172,22 @@ func TestCheckerSV2ReadbackVerification(t *testing.T) {
 		sv2Bridge: stubSV2Bridge{available: true, localURL: localBridgeURL, localPass: "x"},
 	}
 
-	verifyDesired, translatedURLs := checker.resolveSV2Desired(t.Context(), 1, runtime, "192.168.10.42", slots, desired)
+	verifyDesired, translatedURLs := checker.resolveSV2Desired(t.Context(), 1, true, "192.168.10.42", slots, desired)
 	require.Equal(t, localBridgeURL, verifyDesired[0].URL)
 	require.Equal(t, "x", verifyDesired[0].Password)
 	require.Equal(t, "stratum+tcp://backup.pool.example.com:3333", verifyDesired[1].URL)
+
+	// Even if the driver later reports native SV2 support, a saved sv2_bridge=true
+	// assignment still resolves against the local bridge endpoint.
+	checker.reviewer = NewReviewer(stubAuthority{}, stubCapabilities{sdk.CapabilityPoolConfig: true, sdk.CapabilityNativeStratumV2: true})
+	verifyAfterCapUpgrade, _ := checker.resolveSV2Desired(t.Context(), 1, true, "192.168.10.42", slots, desired)
+	require.Equal(t, localBridgeURL, verifyAfterCapUpgrade[0].URL)
+	require.Equal(t, "x", verifyAfterCapUpgrade[0].Password)
+
+	// Conversely, an assignment saved with sv2_bridge=false verifies against the upstream SV2 URL.
+	verifyNative, nativeTranslated := checker.resolveSV2Desired(t.Context(), 1, false, "192.168.10.42", slots, desired)
+	require.Equal(t, sv2URL, verifyNative[0].URL)
+	require.Empty(t, nativeTranslated)
 
 	passX := "x"
 	passSecret := "secret"
@@ -299,6 +307,10 @@ func TestEnqueueRemovalRejectsKeepSettingsForSV2BridgedTarget(t *testing.T) {
 				}); createErr != nil {
 					return createErr
 				}
+				row, loadErr := checker.loadRemoval(ctx, q, principal, reviewID)
+				require.NoError(t, loadErr)
+				preflight := removalResult(row)
+				assert.False(t, preflight.KeepSettingsSupported, "removal preflight must report keep_settings_supported=false before confirmation")
 				return checker.EnqueueRemoval(ctx, q, principal, reviewID, true)
 			})
 			require.Error(t, enqueueErr)
@@ -399,4 +411,214 @@ func TestRemovalBindingProtectsInterruptedBridgedWrite(t *testing.T) {
 			assert.Equal(t, tc.wantBridge, binding.SV2Bridge)
 		})
 	}
+}
+
+type staticMinerGetter struct {
+	miner interfaces.Miner
+}
+
+func (g staticMinerGetter) GetMinerForCommand(context.Context, int64) (interfaces.Miner, error) {
+	return g.miner, nil
+}
+
+type connectionVerificationMiner struct {
+	verificationMiner
+	ip string
+}
+
+func (m connectionVerificationMiner) GetConnectionInfo() networking.ConnectionInfo {
+	return networking.ConnectionInfo{IPAddress: networking.IPAddress(m.ip)}
+}
+
+type driverCapabilities map[string]sdk.Capabilities
+
+func (c driverCapabilities) GetRawCapabilitiesForDevice(_ context.Context, driver, _, _ string) sdk.Capabilities {
+	return c[driver]
+}
+
+func TestCheckConfigurationUsesSavedBridgeDecisionAfterCapabilityChange(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	actorID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	_, err = q.UpsertDevicePairing(ctx, sqlc.UpsertDevicePairingParams{
+		DeviceID:      device.DatabaseID,
+		PairingStatus: sqlc.PairingStatusEnumPAIRED,
+	})
+	require.NoError(t, err)
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+	principal := poolconfigurations.Principal{Scope: scope, ActorID: actorID}
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: device.DatabaseID, DeviceID: device.DatabaseID}
+
+	const sv2URL = "stratum2+tcp://v2.capchange.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const localBridgeURL = "stratum+tcp://192.168.10.5:24015"
+	secret := "secret"
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "Saved Bridge Decision Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv2URL, Username: "alice", Password: &secret}},
+		})
+	})
+	require.NoError(t, err)
+
+	// Assign with saved sv2_bridge=true before the driver had native SV2 capability.
+	bindingBytes, err := json.Marshal(Binding{Version: 1, SV2Bridge: true, Usernames: []string{"alice"}})
+	require.NoError(t, err)
+	op, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, tq, scope, actorID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ReviewedBinding: string(bindingBytes),
+		}})
+	})
+	require.NoError(t, err)
+	att, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, tq, scope, op.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(tq sqlc.Querier) error {
+		return repo.FinishTarget(ctx, tq, scope, op.ID, target, att, "applied_unverified", "readback_unavailable")
+	}))
+
+	// Upgrade the driver capabilities so it NOW advertises CapabilityNativeStratumV2: true.
+	upgradedReviewer := NewReviewer(stubAuthority{}, stubCapabilities{
+		sdk.CapabilityPoolConfig:      true,
+		sdk.CapabilityNativeStratumV2: true,
+	}).WithSV2Bridge(stubSV2Bridge{available: true, localURL: localBridgeURL, localPass: "x"})
+
+	passX := "x"
+	passEmpty := ""
+	miner := connectionVerificationMiner{
+		ip: "192.168.10.42",
+		verificationMiner: verificationMiner{
+			runtime: []interfaces.MinerConfiguredPool{{Priority: 0, URL: localBridgeURL, Username: "alice"}},
+			stored: []interfaces.MinerStoredPool{
+				{Priority: 0, URL: localBridgeURL, Username: "alice", Password: &passX},
+				{Priority: 1, Password: &passEmpty},
+				{Priority: 2, Password: &passEmpty},
+			},
+		},
+	}
+	checker := NewChecker(conn, upgradedReviewer, staticMinerGetter{miner: miner}, cipher, stubRemovalLibrary{principal: principal}).
+		WithSV2Bridge(stubSV2Bridge{available: true, localURL: localBridgeURL, localPass: "x"})
+
+	res, err := checker.CheckConfiguration(ctx, principal, sv2Cfg.ID, target)
+	require.NoError(t, err)
+	assert.Equal(t, "verified", res.State, "CheckConfiguration must honor saved binding.SV2Bridge after driver gains native SV2")
+	require.Len(t, res.Reported, 1)
+	assert.True(t, res.Reported[0].SV2Translated)
+}
+
+func TestFleetNodePoolApplicationsAndAtomicMixedSV2Rejection(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	actorID := user.DatabaseID
+
+	localSV1Device := database.CreateDevice(orgID, "antminer")
+	fleetNodeSV1Device := database.CreateDevice(orgID, "antminer")
+	fleetNodeNativeSV2Device := database.CreateDevice(orgID, "asicrs")
+
+	nodeRow, err := q.CreateFleetNode(ctx, sqlc.CreateFleetNodeParams{
+		OrgID:            orgID,
+		Name:             "Site Node 1",
+		IdentityPubkey:   []byte("0123456789abcdef0123456789abcdef"),
+		EncryptionPubkey: []byte("fedcba9876543210fedcba9876543210"),
+	})
+	require.NoError(t, err)
+	for _, devID := range []int64{fleetNodeSV1Device.DatabaseID, fleetNodeNativeSV2Device.DatabaseID} {
+		n, pairErr := q.PairDeviceToFleetNode(ctx, sqlc.PairDeviceToFleetNodeParams{
+			FleetNodeID: nodeRow.ID,
+			DeviceID:    devID,
+			OrgID:       orgID,
+			AssignedBy:  sql.NullInt64{Int64: actorID, Valid: true},
+		})
+		require.NoError(t, pairErr)
+		require.EqualValues(t, 1, n)
+	}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	caps := driverCapabilities{
+		"antminer": {sdk.CapabilityPoolConfig: true, sdk.CapabilityNativeStratumV2: false},
+		"asicrs":   {sdk.CapabilityPoolConfig: true, sdk.CapabilityNativeStratumV2: true},
+	}
+	reviewer := NewReviewer(stubAuthority{}, caps).WithSV2Bridge(stubSV2Bridge{
+		available: true,
+		localURL:  "stratum+tcp://192.168.10.5:24020",
+		localPass: "x",
+	})
+	svc := poolconfigurations.NewService(conn, repo, stubRemovalLibrary{principal: poolconfigurations.Principal{Scope: scope, ActorID: actorID}}, reviewer)
+
+	sv1Pool, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "Fleet Node SV1 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://sv1.pool.example.com:3333", Username: "miner"}},
+		})
+	})
+	require.NoError(t, err)
+
+	sv2Pool, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "Fleet Node SV2 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: "stratum2+tcp://v2.pool.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72", Username: "miner"}},
+		})
+	})
+	require.NoError(t, err)
+
+	authCtx := testutil.MockAuthContextForTesting(ctx, actorID, orgID)
+
+	// 1. Fleet Node SV1 pool application reviews and confirms cleanly.
+	sv1Review, err := svc.ReviewSelection(authCtx, "", sv1Pool.ID, sv1Pool.Version, nil, []int64{fleetNodeSV1Device.DatabaseID}, nil)
+	require.NoError(t, err)
+	require.Len(t, sv1Review.Equipment, 1)
+	assert.False(t, sv1Review.Equipment[0].SV2Bridge)
+	sv1Confirmed, err := svc.ConfirmReview(authCtx, "", sv1Review.ID, poolconfigurations.Confirmation{Password: "password"})
+	require.NoError(t, err)
+	require.NotNil(t, sv1Confirmed.Operation)
+
+	// 2. Fleet Node native SV2 pool application reviews and confirms cleanly without bridge translation.
+	nativeSV2Review, err := svc.ReviewSelection(authCtx, "", sv2Pool.ID, sv2Pool.Version, nil, []int64{fleetNodeNativeSV2Device.DatabaseID}, nil)
+	require.NoError(t, err)
+	require.Len(t, nativeSV2Review.Equipment, 1)
+	assert.False(t, nativeSV2Review.Equipment[0].SV2Bridge)
+	nativeConfirmed, err := svc.ConfirmReview(authCtx, "", nativeSV2Review.ID, poolconfigurations.Confirmation{Password: "password"})
+	require.NoError(t, err)
+	require.NotNil(t, nativeConfirmed.Operation)
+
+	// 3. Mixed assignment (local SV1 miner + unsupported Fleet Node SV1 miner with an SV2 pool)
+	// fails atomically during review before creating a review record or changing localSV1Device's assignment.
+	_, err = svc.ReviewSelection(authCtx, "", sv2Pool.ID, sv2Pool.Version, nil, []int64{localSV1Device.DatabaseID, fleetNodeSV1Device.DatabaseID}, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Fleet Node miners")
+
+	_, assignErr := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{
+		OrganizationID: orgID,
+		TargetKind:     poolconfigurations.TargetDevice,
+		TargetID:       localSV1Device.DatabaseID,
+	})
+	assert.ErrorIs(t, assignErr, sql.ErrNoRows, "failed mixed review must not create or alter assignments for eligible miners in the batch")
 }

@@ -199,7 +199,7 @@ func (h *Handler) ReviewAssignment(ctx context.Context, req *connect.Request[pb.
 		if r.State != "reviewed" {
 			operationID = r.ID
 		}
-		return connect.NewResponse(&pb.ReviewAssignmentResponse{ReviewId: r.ID, Removal: &pb.RemovalPreflight{VerificationState: r.VerificationState, ClearSupported: r.ClearSupported, OperationId: operationID, KeepDeviceSettings: r.KeepDeviceSettings}}), nil
+		return connect.NewResponse(&pb.ReviewAssignmentResponse{ReviewId: r.ID, Removal: &pb.RemovalPreflight{VerificationState: r.VerificationState, ClearSupported: r.ClearSupported, OperationId: operationID, KeepDeviceSettings: r.KeepDeviceSettings, KeepSettingsSupported: &r.KeepSettingsSupported}}), nil
 	}
 	var review domain.Review
 	var err error

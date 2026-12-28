@@ -401,6 +401,7 @@ message RemovalPreflight {
  bool clear_supported = 2;
  string operation_id = 3;
  bool keep_device_settings = 4;
+ optional bool keep_settings_supported = 5;
 }
 message AuthorizeReviewsRequest {
  string account_id = 1;

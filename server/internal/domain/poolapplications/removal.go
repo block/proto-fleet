@@ -281,11 +281,38 @@ func (c *Checker) ReviewRemoval(ctx context.Context, p poolconfigurations.Princi
 	})
 }
 
+func keepSettingsAllowance(binding Binding, clearSupported bool) (bool, string) {
+	if binding.SV2Bridge && !binding.ActivationHandoff {
+		if binding.RetainedRecovery {
+			return false, "cannot keep device settings for a Stratum V2 bridged container assignment because Fleet stops unused local translation bridges; restore container module membership and assign a Stratum V1 pool configuration or clear pools first"
+		}
+		if clearSupported {
+			return false, "cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; clear device pools or assign a different pool configuration first"
+		}
+		return false, "cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; assign a different pool configuration first"
+	}
+	return true, ""
+}
+
 func removalResult(r sqlc.GetPoolRemovalRow) poolconfigurations.Removal {
 	if (r.State == "applying" || r.State == removalUncertain) && r.AttemptStatus == "unknown" && !r.KeepDeviceSettings {
 		r.ResultCode = "operator_recovery_required"
 	}
-	return poolconfigurations.Removal{ID: r.RemovalID.String(), Target: poolconfigurations.AssignmentTarget{Kind: r.TargetKind, ID: r.TargetID, DeviceID: r.DeviceID}, VerificationState: r.VerificationState, ClearSupported: r.ClearSupported, State: r.State, ResultCode: r.ResultCode, KeepDeviceSettings: r.KeepDeviceSettings}
+	keepSupported := true
+	var binding Binding
+	if json.Unmarshal([]byte(r.ReviewedBinding), &binding) == nil {
+		keepSupported, _ = keepSettingsAllowance(binding, r.ClearSupported)
+	}
+	return poolconfigurations.Removal{
+		ID:                    r.RemovalID.String(),
+		Target:                poolconfigurations.AssignmentTarget{Kind: r.TargetKind, ID: r.TargetID, DeviceID: r.DeviceID},
+		VerificationState:     r.VerificationState,
+		ClearSupported:        r.ClearSupported,
+		State:                 r.State,
+		ResultCode:            r.ResultCode,
+		KeepDeviceSettings:    r.KeepDeviceSettings,
+		KeepSettingsSupported: keepSupported,
+	}
 }
 
 func (c *Checker) loadRemoval(ctx context.Context, q sqlc.Querier, p poolconfigurations.Principal, id string) (sqlc.GetPoolRemovalRow, error) {
@@ -368,14 +395,8 @@ func (c *Checker) EnqueueRemoval(ctx context.Context, q sqlc.Querier, p poolconf
 	if binding.RetainedRecovery && !keep {
 		return fleeterror.NewFailedPreconditionError("Keep device settings to remove this retained container assignment.")
 	}
-	if binding.SV2Bridge && keep && !binding.ActivationHandoff {
-		if binding.RetainedRecovery {
-			return fleeterror.NewFailedPreconditionError("cannot keep device settings for a Stratum V2 bridged container assignment because Fleet stops unused local translation bridges; restore container module membership and assign a Stratum V1 pool configuration or clear pools first")
-		}
-		if row.ClearSupported {
-			return fleeterror.NewFailedPreconditionError("cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; clear device pools or assign a different pool configuration first")
-		}
-		return fleeterror.NewFailedPreconditionError("cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; assign a different pool configuration first")
+	if keepSupported, reason := keepSettingsAllowance(binding, row.ClearSupported); keep && !keepSupported {
+		return fleeterror.NewFailedPreconditionError(reason)
 	}
 	if !keep && (!row.ClearSupported || (row.VerificationState != "verified" && row.VerificationState != "different")) {
 		return fleeterror.NewFailedPreconditionError("recheck verification or keep the device settings to remove only the assignment")

@@ -2762,6 +2762,12 @@ func (q *retryingQuerier) DeleteReportingFact(ctx context.Context, arg DeleteRep
 	return result, err
 }
 
+func (q *retryingQuerier) DeleteSV2TranslatorRoutePort(ctx context.Context, arg DeleteSV2TranslatorRoutePortParams) error {
+	return q.retrier.RetryQuery(ctx, "DeleteSV2TranslatorRoutePort", func() error {
+		return q.next.DeleteSV2TranslatorRoutePort(ctx, arg)
+	})
+}
+
 func (q *retryingQuerier) DeleteScheduleTargets(ctx context.Context, arg DeleteScheduleTargetsParams) error {
 	return q.retrier.RetryQuery(ctx, "DeleteScheduleTargets", func() error {
 		return q.next.DeleteScheduleTargets(ctx, arg)

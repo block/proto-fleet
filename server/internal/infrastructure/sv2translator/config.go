@@ -3,7 +3,7 @@ package sv2translator
 import "time"
 
 type Config struct {
-	Enabled              bool          `help:"Enable on-demand Stratum V1-to-V2 translation via translator_sv2" default:"true" env:"ENABLED"`
+	Enabled              bool          `help:"Enable on-demand Stratum V1-to-V2 translation via translator_sv2" default:"false" env:"ENABLED"`
 	BinaryPath           string        `help:"Path or name of the SRI translator_sv2 executable" default:"translator_sv2" env:"BINARY_PATH"`
 	DataDir              string        `help:"Directory for generated translator_sv2 route configs" default:"" env:"DATA_DIR"`
 	ListenAddress        string        `help:"Local IP address for translator_sv2 downstream SV1 listeners (default 0.0.0.0; bind to a trusted mining VLAN IP on multi-homed hosts)" default:"0.0.0.0" env:"LISTEN_ADDRESS"`

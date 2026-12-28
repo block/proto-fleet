@@ -152,7 +152,7 @@ WHERE t.organization_id = sqlc.arg(organization_id) AND t.operation_id = sqlc.ar
  AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint;
 
 -- name: ListActivePoolAssignmentsForTargets :many
-SELECT a.*, c.account_id, COALESCE(t.state,'')::text AS work_state
+SELECT a.*, c.account_id, COALESCE(t.state,'')::text AS work_state, pool_reviewed_binding_uses_sv2_bridge(t.reviewed_binding)::boolean AS sv2_bridge
 FROM pool_configuration_assignment a
 JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
 LEFT JOIN pool_configuration_operation_target t ON t.organization_id=a.organization_id AND t.operation_id=a.operation_id

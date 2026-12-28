@@ -10,34 +10,16 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 
--- Preserve immutable evidence of when a pool target successfully wrote to
--- hardware so later supersession or retry transitions cannot erase prior bridge
--- state. applied_at latches on any successful write that may have placed the
--- device on a bridge (including a bridged write whose readback ended
--- 'different'); confirmed_at latches only on 'verified' or 'applied_unverified'
--- writes that establish a full pool replacement boundary.
+-- Preserve immutable evidence of when a pool target wrote to hardware so later
+-- supersession, retry, or observation overwrites cannot erase bridge state.
+-- Pre-upgrade rows have no Fleet bridge assignments and remain NULL to avoid
+-- rewriting historical targets under an exclusive table lock during upgrade.
+-- applied_at latches on any write that may have placed the device on a bridge
+-- (including 'applied_unverified' or a bridged write whose readback ended
+-- 'different'); confirmed_at latches only once device settings are verified.
 ALTER TABLE pool_configuration_operation_target
     ADD COLUMN applied_at timestamptz,
     ADD COLUMN confirmed_at timestamptz;
-
-UPDATE pool_configuration_operation_target
-SET applied_at = updated_at,
-    confirmed_at = CASE
-        WHEN state IN ('verified', 'applied_unverified') THEN updated_at
-        ELSE confirmed_at
-    END
-WHERE applied_at IS NULL
-  AND (
-      state IN ('verified', 'applied_unverified')
-      OR (
-          pool_reviewed_binding_uses_sv2_bridge(reviewed_binding)
-          AND (
-              state = 'different'
-              OR (state = 'failed' AND result_code IN ('write_uncertain', 'interrupted'))
-              OR (state = 'superseded' AND physical_attempt_id IS NOT NULL)
-          )
-      )
-  );
 
 CREATE FUNCTION preserve_pool_target_applied_at() RETURNS trigger AS $$
 BEGIN
@@ -58,7 +40,7 @@ BEGIN
     END IF;
     IF TG_OP = 'UPDATE' AND OLD.confirmed_at IS NOT NULL THEN
         NEW.confirmed_at := OLD.confirmed_at;
-    ELSIF NEW.confirmed_at IS NULL AND NEW.state IN ('verified', 'applied_unverified') THEN
+    ELSIF NEW.confirmed_at IS NULL AND NEW.state = 'verified' AND NEW.result_code = '' THEN
         NEW.confirmed_at := COALESCE(NEW.applied_at, clock_timestamp());
     END IF;
     RETURN NEW;
@@ -68,6 +50,50 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER pool_target_preserve_applied_at
     BEFORE INSERT OR UPDATE ON pool_configuration_operation_target
     FOR EACH ROW EXECUTE FUNCTION preserve_pool_target_applied_at();
+
+-- Persist per-version verification evidence onto the matching apply target when
+-- a later readback check verifies an assignment. This simultaneously records a
+-- newly verified bridged target as an active dependency (even if its earlier
+-- write failed before dispatch) and preserves verified replacement history
+-- across later checks on newer assignment versions.
+CREATE FUNCTION record_verified_pool_observation() RETURNS trigger AS $$
+BEGIN
+    IF NEW.state = 'verified' AND NEW.result_code = '' THEN
+        UPDATE pool_configuration_operation_target t
+        SET applied_at = COALESCE(t.applied_at, NEW.observed_at),
+            confirmed_at = COALESCE(t.confirmed_at, NEW.observed_at)
+        WHERE t.organization_id = NEW.organization_id
+          AND t.target_kind = NEW.target_kind
+          AND t.target_id = NEW.target_id
+          AND t.operation_id = (
+              SELECT t2.operation_id
+              FROM pool_configuration_operation_target t2
+              JOIN pool_configuration_operation op ON op.organization_id = t2.organization_id
+               AND op.operation_id = t2.operation_id
+              LEFT JOIN pool_configuration_assignment a ON a.organization_id = t2.organization_id
+               AND a.target_kind = t2.target_kind
+               AND a.target_id = t2.target_id
+               AND a.version = t2.assignment_version
+              WHERE t2.organization_id = NEW.organization_id
+                AND t2.target_kind = NEW.target_kind
+                AND t2.target_id = NEW.target_id
+                AND t2.assignment_version = NEW.assignment_version
+                AND op.kind = 'apply'
+                AND t2.state NOT IN ('pending', 'applying')
+              ORDER BY (t2.operation_id IS NOT DISTINCT FROM a.operation_id) DESC,
+                       op.created_at DESC,
+                       t2.operation_id DESC
+              LIMIT 1
+          )
+          AND (t.applied_at IS NULL OR t.confirmed_at IS NULL);
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER pool_observation_record_verified_target
+    AFTER INSERT OR UPDATE ON pool_configuration_observation
+    FOR EACH ROW EXECUTE FUNCTION record_verified_pool_observation();
 
 -- Stable local Stratum V1 listener ports for Stratum V2 translation routes.
 -- Idle routes are tombstoned with released_at and quarantined before their port
@@ -89,8 +115,9 @@ CREATE TABLE sv2_translator_route (
 -- tombstoned or pruned:
 --   1. Pending or applying bridged device operation targets.
 --   2. Live devices with any unreplaced applied bridged write (no strictly
---      newer confirmed apply or completed clear), regardless of whether the
---      assignment is active, replacing, superseded, or ownership-retired.
+--      newer verified apply, completed manual clear, or completed physical
+--      whole-device lifecycle clear), regardless of whether the assignment is
+--      active, replacing, superseded, or ownership-retired.
 CREATE VIEW sv2_translator_active_route AS
 SELECT r.organization_id, r.upstream_url, r.username, r.listen_port, r.created_at, r.released_at
 FROM sv2_translator_route r
@@ -133,28 +160,28 @@ OR EXISTS (
             AND newer.target_id = prev.target_id
             AND (
                 (
-                    (
-                        (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
-                        OR (newer_op.kind = 'clear' AND newer.state = 'completed')
-                    )
-                    AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
-                      > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+                    newer_op.kind = 'apply'
+                    AND newer.confirmed_at IS NOT NULL
+                    AND newer.assignment_version > prev.assignment_version
+                    AND newer.confirmed_at >= prev.applied_at
                 )
                 OR (
-                    newer_op.kind = 'apply'
-                    AND newer.assignment_version > prev.assignment_version
-                    AND EXISTS (
-                        SELECT 1
-                        FROM pool_configuration_observation obs
-                        WHERE obs.organization_id = newer.organization_id
-                          AND obs.target_kind = newer.target_kind
-                          AND obs.target_id = newer.target_id
-                          AND obs.assignment_version = newer.assignment_version
-                          AND (obs.state = 'verified' OR obs.last_verified_at IS NOT NULL)
-                          AND COALESCE(obs.last_verified_at, obs.observed_at)
-                            > COALESCE(prev.applied_at, prev.updated_at)
-                    )
+                    newer_op.kind = 'clear'
+                    AND newer.state = 'completed'
+                    AND (newer.assignment_version, newer.updated_at)
+                      > (prev.assignment_version, prev.applied_at)
                 )
             )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM pool_lifecycle_transition l
+          WHERE l.organization_id = prev.organization_id
+            AND l.device_id = prev.target_id
+            AND l.target_kind = 'device'
+            AND l.configuration_id IS NULL
+            AND l.state = 'completed'
+            AND l.physical_attempt_id IS NOT NULL
+            AND l.updated_at > prev.applied_at
       )
 );

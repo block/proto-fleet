@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -716,9 +717,18 @@ func TestManagerRejectsInvalidPortRange(t *testing.T) {
 }
 
 func TestManagerRejectsOccupiedPortBeforeStart(t *testing.T) {
-	store, orgID, port := newTestPGStore(t)
+	conn := dbtest.GetTestDB(t)
+	q := sqlc.New(conn)
+	orgID, err := q.CreateOrganization(t.Context(), sqlc.CreateOrganizationParams{
+		OrgID: uuid.NewString(),
+		Name:  "SV2 Single Occupied Port Org",
+	})
+	require.NoError(t, err)
+	port := reserveBridgeTestPort(t)
+	store, err := NewSQLRouteStoreWithPortRange(conn, port, port)
+	require.NoError(t, err)
 
-	// Occupy the exact port allocated by the PostgreSQL route store.
+	// Occupy the only candidate port in the configured range.
 	occupied, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
 	require.NoError(t, err)
 	defer func() { _ = occupied.Close() }()
@@ -729,6 +739,8 @@ func TestManagerRejectsOccupiedPortBeforeStart(t *testing.T) {
 		BinaryPath:    "translator_sv2",
 		DataDir:       t.TempDir(),
 		ListenAddress: "127.0.0.1",
+		PortMin:       port,
+		PortMax:       port,
 		StartTimeout:  time.Second,
 	}, store, func(_, _ string) (func() error, func(), error) {
 		started.Store(true)
@@ -739,7 +751,7 @@ func TestManagerRejectsOccupiedPortBeforeStart(t *testing.T) {
 
 	_, _, err = mgr.EnsureRoute(t.Context(), orgID, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "already in use")
+	assert.Contains(t, err.Error(), "no free Stratum V2 translation bridge ports")
 	assert.False(t, started.Load(), "translator must not start on an already-occupied port")
 }
 
@@ -1000,4 +1012,171 @@ func TestManagerReconcileRefreshesActiveRoutesBeforeStoppingIdle(t *testing.T) {
 	_, stillActive := mgr.active[routeB.ListenPort]
 	mgr.mu.Unlock()
 	assert.True(t, stillActive, "route added during a slow reconcile start pass must not be evicted")
+}
+
+func TestConfigDefaultIsOptInDisabled(t *testing.T) {
+	store, _, _ := newTestPGStore(t)
+	var defaultCfg Config
+	assert.False(t, defaultCfg.Enabled, "SV2_TRANSLATOR_ENABLED must default to false (opt-in)")
+
+	mgr, err := newManager(defaultCfg, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+	assert.False(t, mgr.Available())
+}
+
+func TestExecProcessStarterSanitizesEnvironment(t *testing.T) {
+	t.Setenv("DB_PASSWORD", "super-secret-db-password")
+	t.Setenv("DB_DSN", "postgresql://fleet:super-secret@127.0.0.1:5432/fleet")
+	t.Setenv("AUTH_CLIENT_SECRET_KEY", "super-secret-auth-client-key-0123456789")
+	t.Setenv("ENCRYPT_SERVICE_MASTER_KEY", "super-secret-master-key-0123456789")
+	t.Setenv("RUST_LOG", "warn")
+
+	dir := t.TempDir()
+	envOut := filepath.Join(dir, "child.env")
+	cfgPath := filepath.Join(dir, "route.toml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("# test\n"), 0o600))
+
+	wrapperPath := filepath.Join(dir, "run.sh")
+	script := fmt.Sprintf("#!/bin/sh\nset -eu\nenv > %q\n", envOut)
+	require.NoError(t, os.WriteFile(wrapperPath, []byte(script), 0o755)) //nolint:gosec // Test executable wrapper.
+
+	wait, stop, err := execProcessStarter(wrapperPath, cfgPath)
+	require.NoError(t, err)
+	defer stop()
+	require.NoError(t, wait())
+
+	capturedBytes, err := os.ReadFile(envOut)
+	require.NoError(t, err)
+	captured := string(capturedBytes)
+	assert.Contains(t, captured, "PATH=")
+	assert.Contains(t, captured, "RUST_LOG=warn")
+	for _, secretKey := range []string{
+		"DB_PASSWORD=",
+		"DB_DSN=",
+		"AUTH_CLIENT_SECRET_KEY=",
+		"ENCRYPT_SERVICE_MASTER_KEY=",
+		"super-secret",
+	} {
+		assert.NotContains(t, captured, secretKey)
+	}
+}
+
+func TestManagerEnsureRouteRetriesOccupiedFirstCandidateAndPreservesExistingMapping(t *testing.T) {
+	conn := dbtest.GetTestDB(t)
+	q := sqlc.New(conn)
+	orgID, err := q.CreateOrganization(t.Context(), sqlc.CreateOrganizationParams{
+		OrgID: uuid.NewString(),
+		Name:  "SV2 Occupied Candidate Org",
+	})
+	require.NoError(t, err)
+
+	// Reserve three consecutive candidate ports.
+	basePort := reserveBridgeTestPort(t)
+	for range 20 {
+		ln1, err1 := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(basePort+1))))
+		ln2, err2 := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(basePort+2))))
+		if err1 != nil {
+			basePort = reserveBridgeTestPort(t)
+			if err2 == nil {
+				_ = ln2.Close()
+			}
+			continue
+		}
+		if err2 != nil {
+			_ = ln1.Close()
+			basePort = reserveBridgeTestPort(t)
+			continue
+		}
+		_ = ln1.Close()
+		_ = ln2.Close()
+		break
+	}
+	existingPort := basePort
+	occupiedCandidatePort := basePort + 1
+	freeCandidatePort := basePort + 2
+
+	store, err := NewSQLRouteStoreWithPortRange(conn, basePort, basePort+4)
+	require.NoError(t, err)
+
+	// 1. Pre-allocate an existing route on existingPort, then occupy both existingPort
+	// and occupiedCandidatePort on the host.
+	existingUpstream := "stratum2+tcp://existing-mapping.example.com:3336/" + testAuthorityKey
+	existingRoute, newlyAllocated, err := store.Allocate(t.Context(), orgID, existingUpstream, "bob", nil)
+	require.NoError(t, err)
+	require.True(t, newlyAllocated)
+	require.Equal(t, existingPort, existingRoute.ListenPort)
+
+	occupiedExistingLn, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(existingPort))))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = occupiedExistingLn.Close() })
+
+	occupiedFirstCandidateLn, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(occupiedCandidatePort))))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = occupiedFirstCandidateLn.Close() })
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		PortMin:       basePort,
+		PortMax:       basePort + 4,
+		StartTimeout:  2 * time.Second,
+	}, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+	t.Cleanup(mgr.stopAll)
+
+	// Already-stored mapping must NOT be reassigned to another port when occupied.
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, existingUpstream, "bob", "127.0.0.1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already in use")
+	preserved, ok, err := store.Get(t.Context(), orgID, existingUpstream, "bob")
+	require.NoError(t, err)
+	require.True(t, ok, "already-stored route mapping must be preserved")
+	assert.Equal(t, existingPort, preserved.ListenPort)
+
+	// 2. Brand-new route skips occupiedFirstCandidateLn (basePort+1) and binds freeCandidatePort (basePort+2).
+	newUpstream := "stratum2+tcp://occupied-skip.example.com:3336/" + testAuthorityKey
+	localURL, _, err := mgr.EnsureRoute(t.Context(), orgID, newUpstream, "alice", "127.0.0.1")
+	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("stratum+tcp://127.0.0.1:%d", freeCandidatePort), localURL)
+
+	saved, ok, err := store.Get(t.Context(), orgID, newUpstream, "alice")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, freeCandidatePort, saved.ListenPort)
+}
+
+func TestManagerRetriesStartupWhenVIPAddressBecomesAvailable(t *testing.T) {
+	store, orgID, port := newTestPGStore(t)
+	upstreamURL := "stratum2+tcp://vip-acquire.example.com:3336/" + testAuthorityKey
+
+	var attempts atomic.Int32
+	baseStarter := tcpFakeStarter(t, nil)
+	vipStarter := func(bin, cfg string) (func() error, func(), error) {
+		if attempts.Add(1) < 3 {
+			return nil, nil, &net.OpError{
+				Op:  "listen",
+				Net: "tcp",
+				Err: os.NewSyscallError("bind", syscall.EADDRNOTAVAIL),
+			}
+		}
+		return baseStarter(bin, cfg)
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		StartTimeout:  3 * time.Second,
+	}, store, vipStarter)
+	require.NoError(t, err)
+	mgr.restartDelay = 40 * time.Millisecond
+	t.Cleanup(mgr.stopAll)
+
+	localURL, _, err := mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "127.0.0.1")
+	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("stratum+tcp://127.0.0.1:%d", port), localURL)
+	assert.GreaterOrEqual(t, attempts.Load(), int32(3))
 }
