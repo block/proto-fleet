@@ -25,7 +25,7 @@ type Store interface {
 	ListContainers(ctx context.Context, params sqlc.ListContainersParams) ([]sqlc.ListContainersRow, error)
 	RenameContainer(ctx context.Context, params sqlc.RenameContainerParams) (string, error)
 	GetContainerModuleSite(ctx context.Context, params sqlc.GetContainerModuleSiteParams) (sql.NullInt64, error)
-	LockModuleRenameSite(ctx context.Context, orgID, siteID int64) error
+	LockRenameSite(ctx context.Context, orgID, siteID int64) error
 	RenameContainerModule(ctx context.Context, params sqlc.RenameContainerModuleParams) (int64, error)
 }
 type Service struct {

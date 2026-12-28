@@ -3120,9 +3120,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.lockMiningGroupStateStmt, err = db.PrepareContext(ctx, lockMiningGroupState); err != nil {
 		return nil, fmt.Errorf("error preparing query LockMiningGroupState: %w", err)
 	}
-	if q.lockModuleRenameSiteStmt, err = db.PrepareContext(ctx, lockModuleRenameSite); err != nil {
-		return nil, fmt.Errorf("error preparing query LockModuleRenameSite: %w", err)
-	}
 	if q.lockPermissionAssignmentsForShareStmt, err = db.PrepareContext(ctx, lockPermissionAssignmentsForShare); err != nil {
 		return nil, fmt.Errorf("error preparing query LockPermissionAssignmentsForShare: %w", err)
 	}
@@ -3161,6 +3158,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.lockReleaseChannelScopesStmt, err = db.PrepareContext(ctx, lockReleaseChannelScopes); err != nil {
 		return nil, fmt.Errorf("error preparing query LockReleaseChannelScopes: %w", err)
+	}
+	if q.lockRenameSiteStmt, err = db.PrepareContext(ctx, lockRenameSite); err != nil {
+		return nil, fmt.Errorf("error preparing query LockRenameSite: %w", err)
 	}
 	if q.lockRepairTicketCommentCreateKeyStmt, err = db.PrepareContext(ctx, lockRepairTicketCommentCreateKey); err != nil {
 		return nil, fmt.Errorf("error preparing query LockRepairTicketCommentCreateKey: %w", err)
@@ -9377,11 +9377,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing lockMiningGroupStateStmt: %w", cerr)
 		}
 	}
-	if q.lockModuleRenameSiteStmt != nil {
-		if cerr := q.lockModuleRenameSiteStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing lockModuleRenameSiteStmt: %w", cerr)
-		}
-	}
 	if q.lockPermissionAssignmentsForShareStmt != nil {
 		if cerr := q.lockPermissionAssignmentsForShareStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockPermissionAssignmentsForShareStmt: %w", cerr)
@@ -9445,6 +9440,11 @@ func (q *Queries) Close() error {
 	if q.lockReleaseChannelScopesStmt != nil {
 		if cerr := q.lockReleaseChannelScopesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockReleaseChannelScopesStmt: %w", cerr)
+		}
+	}
+	if q.lockRenameSiteStmt != nil {
+		if cerr := q.lockRenameSiteStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockRenameSiteStmt: %w", cerr)
 		}
 	}
 	if q.lockRepairTicketCommentCreateKeyStmt != nil {
@@ -12268,7 +12268,6 @@ type Queries struct {
 	lockMinerBindingPairingStmt                                 *sql.Stmt
 	lockMinerBindingRoutesStmt                                  *sql.Stmt
 	lockMiningGroupStateStmt                                    *sql.Stmt
-	lockModuleRenameSiteStmt                                    *sql.Stmt
 	lockPermissionAssignmentsForShareStmt                       *sql.Stmt
 	lockPermissionAssignmentsForUpdateStmt                      *sql.Stmt
 	lockPermissionUserForShareStmt                              *sql.Stmt
@@ -12282,6 +12281,7 @@ type Queries struct {
 	lockRackPlacementForWriteStmt                               *sql.Stmt
 	lockRacksForReparentStmt                                    *sql.Stmt
 	lockReleaseChannelScopesStmt                                *sql.Stmt
+	lockRenameSiteStmt                                          *sql.Stmt
 	lockRepairTicketCommentCreateKeyStmt                        *sql.Stmt
 	lockRepairTicketCreateKeyStmt                               *sql.Stmt
 	lockRepairTicketTargetAllocationStmt                        *sql.Stmt
@@ -13670,7 +13670,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockMinerBindingPairingStmt:                                 q.lockMinerBindingPairingStmt,
 		lockMinerBindingRoutesStmt:                                  q.lockMinerBindingRoutesStmt,
 		lockMiningGroupStateStmt:                                    q.lockMiningGroupStateStmt,
-		lockModuleRenameSiteStmt:                                    q.lockModuleRenameSiteStmt,
 		lockPermissionAssignmentsForShareStmt:                       q.lockPermissionAssignmentsForShareStmt,
 		lockPermissionAssignmentsForUpdateStmt:                      q.lockPermissionAssignmentsForUpdateStmt,
 		lockPermissionUserForShareStmt:                              q.lockPermissionUserForShareStmt,
@@ -13684,6 +13683,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockRackPlacementForWriteStmt:                               q.lockRackPlacementForWriteStmt,
 		lockRacksForReparentStmt:                                    q.lockRacksForReparentStmt,
 		lockReleaseChannelScopesStmt:                                q.lockReleaseChannelScopesStmt,
+		lockRenameSiteStmt:                                          q.lockRenameSiteStmt,
 		lockRepairTicketCommentCreateKeyStmt:                        q.lockRepairTicketCommentCreateKeyStmt,
 		lockRepairTicketCreateKeyStmt:                               q.lockRepairTicketCreateKeyStmt,
 		lockRepairTicketTargetAllocationStmt:                        q.lockRepairTicketTargetAllocationStmt,

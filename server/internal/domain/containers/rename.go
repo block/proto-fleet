@@ -34,23 +34,45 @@ func (s *Service) Rename(ctx context.Context, orgID int64, identifier, name stri
 	if site != nil {
 		params.SiteID = sql.NullInt64{Int64: *site, Valid: true}
 	}
-	shown, err := s.store.RenameContainer(ctx, params)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", fleeterror.NewNotFoundError("container not found")
-	}
+	var shown string
+	err = s.store.RunInTx(ctx, func(txCtx context.Context) error {
+		if site != nil {
+			// Match site deletion's site-before-device lock order.
+			// A controller write can delay the device lock and site edits.
+			// Caller cancellation rolls back this rename and releases its site lock.
+			if err := s.store.LockRenameSite(txCtx, orgID, *site); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return fleeterror.NewNotFoundError("container not found")
+				}
+				return err
+			}
+		}
+		var renameErr error
+		shown, renameErr = s.store.RenameContainer(txCtx, params)
+		if errors.Is(renameErr, sql.ErrNoRows) {
+			return fleeterror.NewNotFoundError("container not found")
+		}
+		if renameErr != nil {
+			return renameErr
+		}
+		event := activitymodels.Event{
+			Category:       activitymodels.CategoryFleetManagement,
+			Type:           "container.renamed",
+			OrganizationID: &orgID,
+			SiteID:         site,
+			Description:    "Rename container",
+			Metadata:       map[string]any{"container_identifier": identifier, "name": shown, "custom_name_cleared": name == ""},
+			UseInsertTime:  true,
+		}
+		activity.StampActor(txCtx, &event)
+		if s.activity == nil {
+			return nil
+		}
+		return s.activity.LogStrict(txCtx, event)
+	})
 	if err != nil {
 		return "", err
 	}
-	event := activitymodels.Event{
-		Category:       activitymodels.CategoryFleetManagement,
-		Type:           "container.renamed",
-		OrganizationID: &orgID,
-		SiteID:         site,
-		Description:    "Rename container",
-		Metadata:       map[string]any{"container_identifier": identifier, "name": shown, "custom_name_cleared": name == ""},
-	}
-	activity.StampActor(ctx, &event)
-	s.activity.Log(ctx, event)
 	return shown, nil
 }
 
@@ -98,8 +120,10 @@ func (s *Service) RenameModule(ctx context.Context, orgID, moduleID int64, name 
 	// interrupt the client while PostgreSQL is still running the update.
 	return s.store.RunInTx(ctx, func(txCtx context.Context) error {
 		if site != nil {
-			// Site deletion locks the site before it unassigns devices.
-			err := s.store.LockModuleRenameSite(txCtx, orgID, *site)
+			// Match site deletion's site-before-device lock order.
+			// A controller write can delay the device lock and site edits.
+			// Caller cancellation rolls back this rename and releases its site lock.
+			err := s.store.LockRenameSite(txCtx, orgID, *site)
 			if errors.Is(err, sql.ErrNoRows) {
 				return fleeterror.NewNotFoundError("module not found")
 			}

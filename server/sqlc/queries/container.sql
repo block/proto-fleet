@@ -229,7 +229,7 @@ JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.or
 WHERE m.id = sqlc.arg('module_id') AND m.retired_at IS NULL
   AND d.org_id = sqlc.arg('org_id') AND d.deleted_at IS NULL AND dd.deleted_at IS NULL;
 
--- name: LockModuleRenameSite :one
+-- name: LockRenameSite :one
 -- Take the activity event's site lock before the device lock.
 SELECT id FROM site
 WHERE org_id = sqlc.arg('org_id') AND id = sqlc.arg('site_id') AND deleted_at IS NULL
