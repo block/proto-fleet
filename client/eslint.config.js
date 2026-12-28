@@ -23,6 +23,7 @@ export default [
   {
     ignores: [
       "**/dist/**",
+      "**/storybook-static/**",
       "scripts/**",
       "**/playwright-report/**",
       "**/test-results/**",
