@@ -1,5 +1,5 @@
 # Use the official Go image as a base image
-FROM golang:1.26.12-alpine AS builder
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS builder
 
 RUN apk add git
 
@@ -21,7 +21,7 @@ COPY server/ ./
 # Build the Go application
 RUN go build -gcflags="all=-N -l" -o out/ -v ./...
 
-FROM alpine:3.22.8 AS runner
+FROM alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS runner
 
 # Set the working directory
 WORKDIR /app
