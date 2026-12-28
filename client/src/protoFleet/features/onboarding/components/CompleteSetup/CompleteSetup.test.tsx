@@ -19,7 +19,12 @@ vi.mock("@/protoFleet/features/auth/components/AuthenticateMiners", () => ({
     open ? <div data-testid="auth-miners-modal">Authenticate Miners Modal</div> : null,
 }));
 vi.mock("@/protoFleet/features/fleetManagement/components/ActionBar/SettingsWidget/PoolSelectionPage", () => ({
-  default: () => <div data-testid="pool-selection-modal">Pool Selection Modal</div>,
+  default: ({ onApplied }: { onApplied?: () => void }) => (
+    <div data-testid="pool-selection-modal">
+      Pool Selection Modal
+      <button onClick={onApplied}>Apply pools</button>
+    </div>
+  ),
 }));
 
 // Mock motion to render without animations in tests
@@ -750,60 +755,83 @@ describe("CompleteSetup", () => {
       expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(1);
     });
 
-    it("stops polling when poolNeededCount changes from initial value", async () => {
-      vi.mocked(useAuthNeededMiners).mockReturnValue({
-        minerIds: [],
-        miners: {},
-        totalMiners: 0,
-        hasMore: false,
-        isLoading: false,
-        hasInitialLoadCompleted: true,
-        availableModels: [],
-        loadMore: vi.fn(),
-        refetch: mockRefetchAuthNeededMiners,
-      });
-
-      // Start with 0 miners
-      const mockPoolNeededHook = vi.mocked(usePoolNeededCount);
-      mockPoolNeededHook.mockReturnValue({
-        poolNeededCount: 0,
-        isLoading: false,
-        hasInitialLoadCompleted: true,
-        refetch: mockRefetchPoolNeededCount,
-      });
-
+    // Starts the polling with no miners that need pools. Returns a function that
+    // simulates the next result from the server.
+    const startPollingAfterPairing = () => {
       const timestamp = Date.now();
-      const { rerender } = renderCompleteSetup({ lastPairingCompletedAt: undefined });
-
-      // Simulate pairing completion
-      rerender(
+      const ui = () => (
         <MemoryRouter>
           <CompleteSetup lastPairingCompletedAt={timestamp} onRefetchMiners={mockRefetchMiners} />
-        </MemoryRouter>,
+        </MemoryRouter>
       );
+      const { rerender } = render(ui());
 
-      // Wait for first poll
+      return (poolNeededCount: number, isLoading = false) => {
+        vi.mocked(usePoolNeededCount).mockReturnValue({
+          poolNeededCount,
+          isLoading,
+          hasInitialLoadCompleted: true,
+          refetch: mockRefetchPoolNeededCount,
+        });
+        rerender(ui());
+      };
+    };
+
+    it("keeps polling until the pool count settles", async () => {
+      const setPoolNeededCount = startPollingAfterPairing();
+
+      // The miners report one at a time, so the count changes after each of the first two polls
       await advanceTimers(1000);
+      setPoolNeededCount(1);
+      expect(screen.getByText("1 miner")).toBeInTheDocument();
+      await advanceTimers(2000);
+      setPoolNeededCount(6);
+      expect(screen.getByText("6 miners")).toBeInTheDocument();
+      expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(2);
+
+      // The polling stops after ten more polls without a change
+      await advanceTimers(20_000);
+      expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(12);
+      await advanceTimers(20_000);
+      expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(12);
+    });
+
+    it("keeps the configure button enabled while the pool count settles", async () => {
+      const setPoolNeededCount = startPollingAfterPairing();
+
+      await advanceTimers(1000);
+      setPoolNeededCount(1);
+      expect(screen.getByRole("button", { name: /configure/i })).toBeEnabled();
+
+      // A poll that is in progress does not disable the button
+      setPoolNeededCount(1, true);
+      expect(screen.getByRole("button", { name: /configure/i })).toBeEnabled();
+    });
+
+    it("stops polling when the pool count does not settle", async () => {
+      const setPoolNeededCount = startPollingAfterPairing();
+
+      await advanceTimers(1000);
+      for (let poll = 1; poll < 70; poll += 1) {
+        setPoolNeededCount(1 + (poll % 2));
+        await advanceTimers(2000);
+      }
+
+      expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(60);
+    });
+
+    it("replaces the active polling cycle when pools are applied", async () => {
+      const setPoolNeededCount = startPollingAfterPairing();
+
+      await advanceTimers(1000);
+      setPoolNeededCount(6);
       expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(1);
 
-      // Simulate backend detecting miners with NEEDS_MINING_POOL status
-      mockPoolNeededHook.mockReturnValue({
-        poolNeededCount: 5,
-        isLoading: false,
-        hasInitialLoadCompleted: true,
-        refetch: mockRefetchPoolNeededCount,
-      });
+      fireEvent.click(screen.getByRole("button", { name: "Apply pools" }));
 
-      // Rerender with new pool count
-      rerender(
-        <MemoryRouter>
-          <CompleteSetup lastPairingCompletedAt={timestamp} onRefetchMiners={mockRefetchMiners} />
-        </MemoryRouter>,
-      );
-
-      // Polling should have stopped, so the nine remaining polls (one each 2s) do not run
-      await advanceTimers(18000);
-      expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(1);
+      // Only the new cycle polls: after 1s, 3s and 5s
+      await advanceTimers(5000);
+      expect(mockRefetchPoolNeededCount).toHaveBeenCalledTimes(4);
     });
 
     it("does not refetch when pairing timestamp is 0", async () => {
