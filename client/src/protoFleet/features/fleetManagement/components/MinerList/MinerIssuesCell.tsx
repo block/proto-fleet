@@ -3,7 +3,7 @@ import type { DeviceListItem } from "./types";
 
 type MinerIssuesCellProps = {
   device: DeviceListItem;
-  errorsLoaded: boolean;
+  errorsLoaded: boolean | "unavailable";
   onOpenStatusFlow: (deviceIdentifier: string) => void;
 };
 

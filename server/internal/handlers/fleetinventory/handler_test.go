@@ -221,3 +221,79 @@ func TestPoolConfigurationQueriesRequirePoolRead(t *testing.T) {
 		require.True(t, fleeterror.IsForbiddenError(err), "%v", err)
 	}
 }
+
+func TestListInventoryMixedGrants(t *testing.T) {
+	infra := testutil.InitializeDBServiceInfrastructure(t)
+	org := infra.DatabaseService.CreateSuperAdminUser().OrganizationID
+	db := infra.ServiceProvider.DB
+	q := sqlc.New(db)
+	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: 1, OrganizationID: org})
+	site := func(name string) int64 {
+		t.Helper()
+		s, err := q.CreateSite(ctx, sqlc.CreateSiteParams{OrgID: org, Name: name, Slug: name})
+		require.NoError(t, err)
+		return s.ID
+	}
+	north, south, restricted := site("north"), site("south"), site("restricted")
+	// Four conventional miners and two controllers with one module each.
+	ids := infra.DatabaseService.CreateTestMiners(org, 6, "https://192.0.2.1:80")
+	metrics, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	for i, placement := range []*int64{&north, &south, nil, &restricted, &north, &south} {
+		var discoveredID int64
+		require.NoError(t, db.QueryRowContext(ctx, `UPDATE device SET site_id=$1
+			WHERE org_id=$2 AND device_identifier=$3 RETURNING discovered_device_id`,
+			placement, org, ids[i]).Scan(&discoveredID))
+		if i < 4 {
+			_, err = db.ExecContext(ctx, "UPDATE discovered_device SET model=$1 WHERE id=$2", ids[i], discoveredID)
+			require.NoError(t, err)
+			continue
+		}
+		_, err = db.ExecContext(ctx, "UPDATE discovered_device SET device_class=$1 WHERE id=$2", commonpb.DeviceClass_DEVICE_CLASS_CONTAINER, discoveredID)
+		require.NoError(t, err)
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		require.NoError(t, metrics.StoreDeviceMetrics(ctx, telemetry.DeviceMetrics{
+			DeviceIdentifier: ids[i], Timestamp: now, Container: &sdk.ContainerSnapshot{
+				ObservedAt: now, TopologyComplete: true, Tanks: []sdk.ContainerTank{{
+					Position: 1, Modules: []sdk.ContainerModule{{Position: 1, State: sdk.MinerStatusActive, ObservedAt: now}},
+				}},
+			},
+		}))
+	}
+	legacy := []string{authz.PermFleetRead, authz.PermMinerRead}
+	ctx = middleware.WithEffectivePermissions(ctx, authz.NewEffectivePermissions([]authz.Assignment{
+		{ScopeType: authz.ScopeOrg, Permissions: legacy},
+		{ScopeType: authz.ScopeSite, SiteID: &north, Permissions: []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead}},
+		{ScopeType: authz.ScopeSite, SiteID: &restricted, Permissions: legacy},
+	}))
+	handler := fleetinventory.NewHandler(domain.NewService(q).WithMiners(infra.ServiceProvider.FleetManagementService))
+	req := &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, PageSize: 2}
+	var miners, modules []string
+	for page := range 2 {
+		resp, err := handler.ListInventory(ctx, connect.NewRequest(req))
+		require.NoError(t, err)
+		require.EqualValues(t, 4, resp.Msg.TotalCount)
+		require.EqualValues(t, 3, resp.Msg.MinerCount)
+		require.ElementsMatch(t, ids[:3], resp.Msg.Models)
+		require.Len(t, resp.Msg.Items, 2)
+		for _, item := range resp.Msg.Items {
+			if item.Ref.Kind == pb.EntityKind_ENTITY_KIND_MODULE {
+				modules = append(modules, item.DeviceIdentifier)
+			} else {
+				require.NotNil(t, item.GetMiner())
+				miners = append(miners, item.GetMiner().DeviceIdentifier)
+			}
+		}
+		req.PageToken = resp.Msg.NextPageToken
+		require.Equal(t, page == 0, req.PageToken != "")
+	}
+	require.ElementsMatch(t, ids[:3], miners)
+	require.Equal(t, []string{ids[4]}, modules)
+
+	req.SiteIds = []int64{south}
+	resp, err := handler.ListInventory(ctx, connect.NewRequest(req))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, resp.Msg.TotalCount)
+	require.Len(t, resp.Msg.Items, 1)
+	require.Equal(t, ids[1], resp.Msg.Items[0].GetMiner().GetDeviceIdentifier())
+}

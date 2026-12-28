@@ -144,7 +144,7 @@ type MinerListProps = {
   minerIds: string[];
   miners: Record<string, MinerStateSnapshot>;
   errorsByDevice: Record<string, ErrorMessage[]>;
-  errorsLoaded: boolean;
+  errorsLoaded: boolean | "unavailable";
   getActiveBatches: (deviceId: string) => BatchOperation[];
   /** Monotonic counter — changes when batch state mutates, used to invalidate deviceItems memo. */
   batchStateVersion?: number;
@@ -157,7 +157,7 @@ type MinerListProps = {
    * scroll. See List's `overflowContainer`.
    */
   overflowContainer?: boolean;
-  onAddMiners: () => void;
+  onAddMiners?: () => void;
   totalMiners?: number;
   /**
    * Total unfiltered miner count for the "X of Y miners" subtitle display.
@@ -311,7 +311,7 @@ type ScopedMinerListBodyProps = {
   totalDisabledMinersFresh: boolean;
   itemRef?: (itemKey: string, element: HTMLTableRowElement | null) => void;
   hasActiveFilters: boolean;
-  onAddMiners: () => void;
+  onAddMiners?: () => void;
   onExportCsv?: () => void | Promise<void>;
   exportCsvLoading?: boolean;
   onOpenManageColumns: () => void;
@@ -563,11 +563,15 @@ const ScopedMinerListBody = ({
             },
           ]
         : []),
-      {
-        onClick: onAddMiners,
-        text: "Add miners",
-        variant: variants.secondary,
-      },
+      ...(onAddMiners
+        ? [
+            {
+              onClick: onAddMiners,
+              text: "Add miners",
+              variant: variants.secondary,
+            },
+          ]
+        : []),
     ],
     [exportCsvLoading, inventoryItems, inventoryMinerCount, onAddMiners, onExportCsv, onOpenManageColumns, totalMiners],
   );
@@ -731,7 +735,9 @@ const ScopedMinerListBody = ({
                   disabled={(inventoryMinerCount ?? totalMiners) === 0}
                 />
               ) : null}
-              <Button text="Add miners" variant={variants.secondary} size={sizes.compact} onClick={onAddMiners} />
+              {onAddMiners ? (
+                <Button text="Add miners" variant={variants.secondary} size={sizes.compact} onClick={onAddMiners} />
+              ) : null}
             </div>
             <ResponsiveActionGroup
               buttons={headerActionButtons}
@@ -1525,7 +1531,7 @@ const MinerList = ({
   const referenceMinerCount = totalUnfilteredMiners ?? totalMiners;
   const showNullState = !loading && referenceMinerCount === 0 && !hasActiveFilters;
 
-  if (showNullState) {
+  if (showNullState && onAddMiners) {
     return (
       <div className="h-full bg-surface-base">
         <div className="h-full p-6 tablet:p-10">

@@ -15,7 +15,7 @@ import { useMinerIssues } from "@/shared/hooks/useStatusSummary";
 type MinerIssuesProps = {
   miner: MinerStateSnapshot;
   errors: ErrorMessage[];
-  errorsLoaded: boolean;
+  errorsLoaded: boolean | "unavailable";
   onClick?: () => void;
 };
 
@@ -111,7 +111,7 @@ const MinerIssues = ({ miner, errors, errorsLoaded, onClick }: MinerIssuesProps)
 
   // Show empty state if no issues
   if (!hasIssues && !isUnavailable) {
-    return null;
+    return errorsLoaded === "unavailable" ? <span aria-label="Diagnostics unavailable">—</span> : null;
   }
 
   // Issues should always be clickable (even for disabled rows)
