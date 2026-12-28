@@ -244,14 +244,19 @@ func (c *Checker) ReviewRemoval(ctx context.Context, p poolconfigurations.Princi
 		}
 	}
 	cancelObservation()
-	encoded, err := json.Marshal(binding)
-	if err != nil {
-		return poolconfigurations.Removal{}, fleeterror.NewInternalError("encode removal binding failed")
-	}
 	return db.WithTransaction(ctx, c.conn, func(q sqlc.Querier) (poolconfigurations.Removal, error) {
 		a, b, err := c.removalBinding(ctx, q, p, target, uuid.Nil)
 		if err != nil {
 			return poolconfigurations.Removal{}, err
+		}
+		// CheckConfiguration's verified observation can confirm the current
+		// assignment on hardware and update SV2Bridge while keeping the same
+		// assignment version, authority, and physical equipment identity.
+		expectedBinding := binding
+		expectedBinding.SV2Bridge = b.SV2Bridge
+		encoded, err := json.Marshal(expectedBinding)
+		if err != nil {
+			return poolconfigurations.Removal{}, fleeterror.NewInternalError("encode removal binding failed")
 		}
 		fresh, err := json.Marshal(b)
 		if err != nil {

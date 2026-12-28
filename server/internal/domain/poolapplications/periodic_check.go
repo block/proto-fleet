@@ -138,11 +138,19 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 					}
 					wholeSV2Bridged = reviewedBindingUsesSV2Bridge(work.ReviewedBinding)
 				}
+				revision, err := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{OrganizationID: orgID, AccountID: a.AccountID, ConfigurationID: a.ConfigurationID, RevisionID: a.RevisionID})
+				if err != nil {
+					return err
+				}
+				rawSlots, err := poolconfigurations.DecodeSlots(revision.Slots)
+				if err != nil {
+					return err
+				}
 				slots, err := poolconfigurations.RenderAssignmentSlots(ctx, q, scope, a, c.reviewer)
 				if err != nil {
 					return err
 				}
-				wholeSlots = slots
+				wholeSlots = rawSlots
 				wholeConfiguration = a.ConfigurationID
 				desired = nil
 				for i, slot := range slots {

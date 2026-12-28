@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/miner/dto"
@@ -22,15 +23,19 @@ import (
 )
 
 type stubSV2Bridge struct {
-	available bool
-	localURL  string
-	localPass string
+	available    bool
+	localURL     string
+	localPass    string
+	wantUsername string
 }
 
 func (b stubSV2Bridge) Available() bool { return b.available }
 
-func (b stubSV2Bridge) ExpectedEndpoint(_ context.Context, _ int64, _, _, _ string) (string, string, bool, error) {
+func (b stubSV2Bridge) ExpectedEndpoint(_ context.Context, _ int64, _, username, _ string) (string, string, bool, error) {
 	if !b.available || b.localURL == "" {
+		return "", "", false, nil
+	}
+	if b.wantUsername != "" && username != b.wantUsername {
 		return "", "", false, nil
 	}
 	return b.localURL, b.localPass, true, nil
@@ -621,4 +626,372 @@ func TestFleetNodePoolApplicationsAndAtomicMixedSV2Rejection(t *testing.T) {
 		TargetID:       localSV1Device.DatabaseID,
 	})
 	assert.ErrorIs(t, assignErr, sql.ErrNoRows, "failed mixed review must not create or alter assignments for eligible miners in the batch")
+}
+
+type containerVerificationMiner struct {
+	connectionVerificationMiner
+	groups sdk.MiningGroupResult
+}
+
+func (m containerVerificationMiner) MiningGroups(context.Context, sdk.MiningGroupRequest) (sdk.MiningGroupResult, error) {
+	return m.groups, nil
+}
+
+func TestPeriodicCheckControllerPoolsUsesRawUsernameForBridgedWorkerSuffix(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	actorID := user.DatabaseID
+
+	discoveredID, err := q.UpsertDiscoveredDevice(ctx, sqlc.UpsertDiscoveredDeviceParams{
+		OrgID:            orgID,
+		DeviceIdentifier: "ct1-periodic-sv2-suffix",
+		IpAddress:        "10.88.1.10",
+		Port:             "8080",
+		UrlScheme:        "http",
+		IsActive:         true,
+		DriverName:       "proto",
+		DeviceClass:      2,
+	})
+	require.NoError(t, err)
+	containerID, err := q.InsertDevice(ctx, sqlc.InsertDeviceParams{
+		DeviceIdentifier:   "ct1-periodic-sv2-suffix",
+		OrgID:              orgID,
+		MacAddress:         "AA:BB:CC:DD:EE:10",
+		DiscoveredDeviceID: discoveredID,
+	})
+	require.NoError(t, err)
+	_, err = q.UpsertDevicePairing(ctx, sqlc.UpsertDevicePairingParams{
+		DeviceID:      containerID,
+		PairingStatus: sqlc.PairingStatusEnumPAIRED,
+	})
+	require.NoError(t, err)
+	pendingTransitions, err := q.ListPendingPoolLifecycleTransitions(ctx)
+	require.NoError(t, err)
+	for _, tr := range pendingTransitions {
+		_, finishErr := q.FinishPoolLifecycleTransition(ctx, sqlc.FinishPoolLifecycleTransitionParams{
+			TransitionID: tr.TransitionID,
+			State:        "superseded",
+		})
+		require.NoError(t, finishErr)
+	}
+	require.NoError(t, q.EnsureDeviceWriteFences(ctx, []int64{containerID}))
+	_, err = q.UpdateDeviceWorkerName(ctx, sqlc.UpdateDeviceWorkerNameParams{
+		DeviceIdentifier: "ct1-periodic-sv2-suffix",
+		WorkerName:       sql.NullString{String: "rig1", Valid: true},
+	})
+	require.NoError(t, err)
+
+	now := time.Now().UTC()
+	_, err = q.AdvanceContainerInventory(ctx, sqlc.AdvanceContainerInventoryParams{
+		DeviceIdentifier: "ct1-periodic-sv2-suffix",
+		ObservedAt:       now,
+	})
+	require.NoError(t, err)
+	tanksJSON, err := json.Marshal([]map[string]any{{"position": 1}})
+	require.NoError(t, err)
+	require.NoError(t, q.ReconcileContainerTanks(ctx, sqlc.ReconcileContainerTanksParams{
+		DeviceID:   containerID,
+		ObservedAt: now,
+		Tanks:      tanksJSON,
+	}))
+	modulesJSON, err := json.Marshal([]map[string]any{{
+		"tank_position":      1,
+		"position":           1,
+		"reported_id":        "mod-1",
+		"identity_confirmed": true,
+		"state":              "active",
+		"observed_at":        now,
+	}})
+	require.NoError(t, err)
+	require.NoError(t, q.ReconcileContainerModules(ctx, sqlc.ReconcileContainerModulesParams{
+		DeviceID:   containerID,
+		ObservedAt: now,
+		Modules:    modulesJSON,
+	}))
+	modules, err := q.ListHashboardModules(ctx, containerID)
+	require.NoError(t, err)
+	require.Len(t, modules, 1)
+	moduleID := modules[0].ID
+
+	boardsIn, err := json.Marshal([]map[string]any{{
+		"mac_address": "aa:bb:cc:00:00:01",
+		"serial":      "hb-periodic-1",
+	}})
+	require.NoError(t, err)
+	ensured, err := q.EnsureHashboards(ctx, sqlc.EnsureHashboardsParams{
+		OrgID:      orgID,
+		ObservedAt: now,
+		Boards:     boardsIn,
+	})
+	require.NoError(t, err)
+	require.Len(t, ensured, 1)
+	boardID := ensured[0].ID
+
+	installsJSON, err := json.Marshal([]map[string]any{{
+		"board_id":  boardID,
+		"module_id": moduleID,
+		"position":  1,
+		"metadata":  map[string]any{"macAddress": "aa:bb:cc:00:00:01"},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, q.UpsertHashboardInstallations(ctx, sqlc.UpsertHashboardInstallationsParams{
+		ObservedAt: now,
+		Boards:     installsJSON,
+	}))
+	slotsJSON, err := json.Marshal([]map[string]any{
+		{
+			"module_id":         moduleID,
+			"board_id":          boardID,
+			"position":          1,
+			"occupancy":         "occupied",
+			"time":              now,
+			"state":             "active",
+			"state_observed_at": now,
+			"mining_state":      "mining",
+		},
+		{
+			"module_id": moduleID,
+			"position":  2,
+			"occupancy": "empty",
+			"state":     "empty",
+		},
+		{
+			"module_id": moduleID,
+			"position":  3,
+			"occupancy": "empty",
+			"state":     "empty",
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, q.UpsertHashboardSlots(ctx, sqlc.UpsertHashboardSlotsParams{
+		ObservedAt: now,
+		Slots:      slotsJSON,
+	}))
+	obsJSON, err := json.Marshal([]map[string]any{{
+		"board_id":  boardID,
+		"source_at": now,
+		"occupancy": "occupied",
+	}})
+	require.NoError(t, err)
+	require.NoError(t, q.UpsertHashboardObservations(ctx, sqlc.UpsertHashboardObservationsParams{
+		DeviceID:   containerID,
+		ObservedAt: now,
+		Boards:     obsJSON,
+	}))
+	require.NoError(t, q.EnsureMiningGroupState(ctx, sqlc.EnsureMiningGroupStateParams{
+		DeviceID:       containerID,
+		OrganizationID: orgID,
+	}))
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: containerID, DeviceID: containerID}
+
+	const sv2URL = "stratum2+tcp://v2.ct1-periodic.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const localBridgeURL = "stratum+tcp://192.168.10.5:24031"
+	secret := "secret"
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name: "CT1 Bridged Worker Suffix Pool",
+			Slots: []poolconfigurations.SlotOptions{{
+				URL:            sv2URL,
+				Username:       "alice",
+				WorkerTemplate: "{miner_name}",
+				Password:       &secret,
+			}},
+		})
+	})
+	require.NoError(t, err)
+
+	bindingBytes, err := json.Marshal(Binding{Version: 1, SV2Bridge: true, Usernames: []string{"alice.rig1"}})
+	require.NoError(t, err)
+	op, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, tq, scope, actorID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ReviewedBinding: string(bindingBytes),
+		}})
+	})
+	require.NoError(t, err)
+	att, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, tq, scope, op.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(tq sqlc.Querier) error {
+		return repo.FinishTarget(ctx, tq, scope, op.ID, target, att, "applied_unverified", "readback_unavailable")
+	}))
+
+	// Route lookup in ExpectedEndpoint only matches the raw payout username ("alice"),
+	// while the miner reports the rendered worker username ("alice.rig1").
+	bridge := stubSV2Bridge{
+		available:    true,
+		localURL:     localBridgeURL,
+		localPass:    "x",
+		wantUsername: "alice",
+	}
+	reviewer := NewReviewer(stubAuthority{}, stubCapabilities{
+		sdk.CapabilityPoolConfig:      true,
+		sdk.CapabilityNativeStratumV2: false,
+	}).WithSV2Bridge(bridge)
+
+	passX := "x"
+	passEmpty := ""
+	miner := containerVerificationMiner{
+		connectionVerificationMiner: connectionVerificationMiner{
+			ip: "10.88.1.10",
+			verificationMiner: verificationMiner{
+				runtime: []interfaces.MinerConfiguredPool{{Priority: 0, URL: localBridgeURL, Username: "alice.rig1"}},
+				stored: []interfaces.MinerStoredPool{
+					{Priority: 0, URL: localBridgeURL, Username: "alice.rig1", Password: &passX},
+					{Priority: 1, Password: &passEmpty},
+					{Priority: 2, Password: &passEmpty},
+				},
+			},
+		},
+		groups: sdk.MiningGroupResult{Supported: true, Enabled: false},
+	}
+	principal := poolconfigurations.Principal{Scope: scope, ActorID: actorID}
+	checker := NewChecker(conn, reviewer, staticMinerGetter{miner: miner}, cipher, stubRemovalLibrary{principal: principal}).
+		WithSV2Bridge(bridge)
+
+	require.NoError(t, checker.CheckControllerPools(ctx, containerID))
+
+	installIDs, err := q.ListPoolReadbackInstallations(ctx, containerID)
+	require.NoError(t, err)
+	require.Len(t, installIDs, 1)
+	readback, err := q.GetHashboardReadback(ctx, sqlc.GetHashboardReadbackParams{
+		OrganizationID:    orgID,
+		InstallationID:    installIDs[0],
+		AccountID:         0,
+		AssignmentVersion: 1,
+		ConfigurationID:   sv2Cfg.ID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "verified", readback.State, "periodic CheckControllerPools must look up bridge routes by raw payout username and verify rendered worker credentials")
+	assert.Empty(t, readback.ResultCode)
+}
+
+func TestReviewRemovalRefreshesBindingAfterVerificationConfirmsNonBridgedReplacement(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	actorID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	_, err = q.UpsertDevicePairing(ctx, sqlc.UpsertDevicePairingParams{
+		DeviceID:      device.DatabaseID,
+		PairingStatus: sqlc.PairingStatusEnumPAIRED,
+	})
+	require.NoError(t, err)
+	require.NoError(t, q.EnsureDeviceWriteFences(ctx, []int64{device.DatabaseID}))
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+	principal := poolconfigurations.Principal{Scope: scope, ActorID: actorID}
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: device.DatabaseID, DeviceID: device.DatabaseID}
+
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "Initial SV2 Bridged Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: "stratum2+tcp://v2.removal-refresh.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72", Username: "alice"}},
+		})
+	})
+	require.NoError(t, err)
+
+	const sv1URL = "stratum+tcp://sv1.replacement.example.com:3333"
+	secret := "secret"
+	sv1Cfg, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "Unverified SV1 Replacement Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv1URL, Username: "bob", Password: &secret}},
+		})
+	})
+	require.NoError(t, err)
+
+	// 1. Apply SV2 bridged pool (version 1) -> verified.
+	op1, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, tq, scope, actorID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	att1, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, tq, scope, op1.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(tq sqlc.Querier) error {
+		return repo.FinishTarget(ctx, tq, scope, op1.ID, target, att1, "verified", "")
+	}))
+
+	// 2. Apply SV1 non-bridged replacement (version 2) -> applied_unverified.
+	op2, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, tq, scope, actorID, sv1Cfg.ID, sv1Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: `{"sv2_bridge":false}`,
+		}})
+	})
+	require.NoError(t, err)
+	att2, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, tq, scope, op2.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(tq sqlc.Querier) error {
+		return repo.FinishTarget(ctx, tq, scope, op2.ID, target, att2, "applied_unverified", "readback_unavailable")
+	}))
+
+	passSecret := "secret"
+	passEmpty := ""
+	miner := connectionVerificationMiner{
+		ip: "192.168.10.55",
+		verificationMiner: verificationMiner{
+			runtime: []interfaces.MinerConfiguredPool{{Priority: 0, URL: sv1URL, Username: "bob"}},
+			stored: []interfaces.MinerStoredPool{
+				{Priority: 0, URL: sv1URL, Username: "bob", Password: &passSecret},
+				{Priority: 1, Password: &passEmpty},
+				{Priority: 2, Password: &passEmpty},
+			},
+		},
+	}
+	reviewer := NewReviewer(stubAuthority{}, stubCapabilities{sdk.CapabilityPoolConfig: true})
+	checker := NewChecker(conn, reviewer, staticMinerGetter{miner: miner}, cipher, stubRemovalLibrary{principal: principal})
+
+	// Before ReviewRemoval's verification read, the device still appears bridge-dependent.
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(tq sqlc.Querier) error {
+		_, preBinding, bindErr := checker.removalBinding(ctx, tq, principal, target, uuid.Nil)
+		require.NoError(t, bindErr)
+		assert.True(t, preBinding.SV2Bridge)
+		return nil
+	}))
+
+	// ReviewRemoval verifies the SV1 replacement on hardware, retires the prior bridge
+	// dependency, refreshes SV2Bridge in the saved review binding, and allows keep-settings removal.
+	removal, err := checker.ReviewRemoval(ctx, principal, target)
+	require.NoError(t, err)
+	assert.Equal(t, "verified", removal.VerificationState)
+	assert.True(t, removal.KeepSettingsSupported)
+
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(tq sqlc.Querier) error {
+		return checker.EnqueueRemoval(ctx, tq, principal, removal.ID, true)
+	}))
 }
