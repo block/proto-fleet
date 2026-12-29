@@ -127,6 +127,7 @@ func TestReviewerSV2BridgeSelectionAndGates(t *testing.T) {
 		})
 		require.Error(t, reviewErr)
 		assert.Contains(t, reviewErr.Error(), "native Stratum V2")
+		assert.Contains(t, reviewErr.Error(), "SV2_TRANSLATOR_ENABLED=true")
 	})
 
 	t.Run("rejects Fleet Node-paired SV1 miners with clear message", func(t *testing.T) {

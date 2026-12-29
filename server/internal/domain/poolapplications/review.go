@@ -149,7 +149,7 @@ func (r *Reviewer) reviewTargets(ctx context.Context, q sqlc.Querier, scope pool
 				return nil, fleeterror.NewFailedPreconditionError("Stratum V2 translation bridge is not supported for Fleet Node miners; use native Stratum V2 firmware or Stratum V1 pools")
 			}
 			if r.sv2Bridge == nil || !r.sv2Bridge.Available() {
-				return nil, fleeterror.NewFailedPreconditionError("equipment does not support native Stratum V2 pool destinations")
+				return nil, fleeterror.NewFailedPreconditionError("equipment does not support native Stratum V2 pool destinations and the Stratum V2 translation bridge is disabled; set SV2_TRANSLATOR_ENABLED=true on the Fleet server or use a Stratum V1 pool")
 			}
 			useSV2Bridge = true
 		}
