@@ -21,12 +21,26 @@ func TestGetSessionPermissions(t *testing.T) {
 	response, err := h.GetSessionPermissions(ctx, connect.NewRequest(&pb.GetSessionPermissionsRequest{}))
 	require.NoError(t, err)
 	require.Equal(t, []string{authz.PermDeviceWriteRecover}, response.Msg.Permissions)
+	require.Empty(t, response.Msg.SitePermissions)
 
 	ctx = authn.SetInfo(handlerstest.CtxWithAssignments(t, 1,
 		handlerstest.OrgAssignment(authz.PermDeviceWriteRecover, authz.PermMinerRead), handlerstest.SiteAssignment(7)), info)
 	response, err = h.GetSessionPermissions(ctx, connect.NewRequest(&pb.GetSessionPermissionsRequest{}))
 	require.NoError(t, err)
 	require.Equal(t, []string{authz.PermMinerRead}, response.Msg.Permissions)
+	require.Contains(t, response.Msg.SitePermissions, int64(7))
+	require.Empty(t, response.Msg.SitePermissions[7].Permissions)
+
+	ctx = authn.SetInfo(handlerstest.CtxWithAssignments(t, 1,
+		handlerstest.SiteAssignment(7, authz.PermSiteRead, authz.PermFleetRead),
+		handlerstest.SiteAssignment(7, authz.PermMinerRename, authz.PermMinerRead),
+		handlerstest.SiteAssignment(8, authz.PermSiteRead)), info)
+	response, err = h.GetSessionPermissions(ctx, connect.NewRequest(&pb.GetSessionPermissionsRequest{}))
+	require.NoError(t, err)
+	require.Empty(t, response.Msg.Permissions)
+	require.Len(t, response.Msg.SitePermissions, 2)
+	require.Equal(t, []string{authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerRename, authz.PermSiteRead}, response.Msg.SitePermissions[7].Permissions)
+	require.Equal(t, []string{authz.PermSiteRead}, response.Msg.SitePermissions[8].Permissions)
 
 	for _, denied := range []context.Context{
 		context.Background(),

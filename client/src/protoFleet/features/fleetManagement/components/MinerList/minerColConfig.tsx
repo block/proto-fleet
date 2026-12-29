@@ -27,7 +27,7 @@ type CreateMinerColConfigParams = {
   onOpenStatusFlow: (deviceIdentifier: string) => void;
   onOpenFirmwareHistory?: (deviceIdentifier: string) => void;
   availableGroups: DeviceSet[];
-  errorsLoaded: boolean;
+  errorsLoaded: boolean | "unavailable";
   /** Ref to avoid recreating the column config on every miners change. Read at render time. */
   minersRef: MutableRefObject<Record<string, MinerStateSnapshot>>;
   /** Ref to avoid recreating the column config on every callback change. Read at render time. */
@@ -113,7 +113,7 @@ const createMinerColConfig = ({
     component: (device: DeviceListItem) => (
       <MinerStatusCell
         device={device}
-        errorsLoaded={errorsLoaded}
+        errorsLoaded={errorsLoaded !== false}
         onOpenStatusFlow={onOpenStatusFlow}
         isRefreshing={device.isRefreshing}
       />

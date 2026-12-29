@@ -15,7 +15,11 @@ func TestCheckBoardPoolsRequiresUnambiguousSettledMatchingSettings(t *testing.T)
 		modify      func(*sdk.MiningGroupResult)
 	}{
 		{"unsupported", "applied_unverified", func(r *sdk.MiningGroupResult) { r.Supported = false }},
-		{"custom policy", "different", func(r *sdk.MiningGroupResult) { r.Groups[0].CustomPolicy = true }},
+		{"custom tuning with matching pools", "verified", func(r *sdk.MiningGroupResult) { r.Groups[0].CustomPolicy = true }},
+		{"custom tuning with wrong worker", "different", func(r *sdk.MiningGroupResult) {
+			r.Groups[0].CustomPolicy = true
+			r.Groups[0].Pools[0].Username = "changed"
+		}},
 		{"matching", "verified", func(*sdk.MiningGroupResult) {}},
 		{"manual edit", "different", func(r *sdk.MiningGroupResult) { r.Groups[0].Pools[0].Username = "changed" }},
 		{"pending", "applied_unverified", func(r *sdk.MiningGroupResult) { r.Pending = true }},
@@ -42,7 +46,7 @@ func TestReportedBoardPoolsPreservesSettingsForDisplay(t *testing.T) {
 		{Priority: 0, URL: "primary", Username: "worker", Enabled: true},
 	}}}}
 	readback := reportedBoardPools(observed, "board")
-	require.True(t, readback.Available, "custom and disabled settings remain visible even though they cannot verify a configuration")
+	require.True(t, readback.Available, "weighted and disabled settings remain visible even though they cannot verify a configuration")
 	require.Equal(t, []poolconfigurations.PoolReading{{Priority: 0, URL: "primary", Username: "worker"}, {Priority: 1, URL: "backup", Username: "worker"}}, readback.Pools)
 	observed.Groups = append(observed.Groups, observed.Groups[0])
 	readback = reportedBoardPools(observed, "board")
@@ -52,13 +56,12 @@ func TestReportedBoardPoolsPreservesSettingsForDisplay(t *testing.T) {
 }
 
 func TestCheckBoardPoolsPreservesReadablePolicyMismatches(t *testing.T) {
-	for _, policy := range []string{"custom", "weighted", "disabled"} {
+	for _, policy := range []string{"weighted", "disabled"} {
 		t.Run(policy, func(t *testing.T) {
 			expected := []poolconfigurations.PoolReading{{Priority: 0, URL: "stratum+tcp://pool.example", Username: "worker"}}
 			observed := sdk.MiningGroupResult{Supported: true, Enabled: true, Groups: []sdk.MiningGroup{{MACs: []string{"mac"}, Pools: []sdk.MiningGroupPool{{Priority: 0, URL: expected[0].URL, Username: expected[0].Username, Enabled: true}}}}}
+			observed.Groups[0].CustomPolicy = true
 			switch policy {
-			case "custom":
-				observed.Groups[0].CustomPolicy = true
 			case "weighted":
 				observed.Groups[0].Pools[0].ShareWeight = new(float64)
 			case "disabled":

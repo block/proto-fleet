@@ -37,7 +37,7 @@ export const useRefreshPermissions = (enabled: boolean) => {
     authClient.getSessionPermissions({}, { signal: controller.signal }).then(
       (response) => {
         if (controller.signal.aborted || !isCurrentSession()) return;
-        useFleetStore.getState().auth.setPermissions(response.permissions);
+        useFleetStore.getState().auth.setPermissions(response.permissions, response.sitePermissions);
         setResult({ generation, username, attempt, error: false });
       },
       (error: unknown) => {

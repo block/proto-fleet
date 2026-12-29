@@ -93,6 +93,8 @@ func (s *Service) WithContainerWebRelay(provider interface {
 // Scope represents one required permission. Telemetry-only scopes restrict
 // building telemetry without restricting its independently readable metadata.
 type Scope struct {
+	// ModuleOnly restricts modules independently of conventional miners.
+	ModuleOnly bool `json:"module_only,omitempty"`
 	// RackOnly applies the extra equipment-group permission to rack rows, not tanks.
 	RackOnly bool `json:"rack_only,omitempty"`
 	// TelemetryOnly preserves building metadata access independently of telemetry.

@@ -51,12 +51,14 @@ func ValidateAssignment(desired map[string]string, observed Snapshot) error {
 				}
 				switch {
 				case step.Kind == Configure:
+					group.resumeAfterClear = resumeAfterPoolChange(group.ConfigRevision, step.ConfigRevision, group.resumeAfterClear, group.Paused)
 					group.ConfigRevision = step.ConfigRevision
 					group.Configured = true
 				case step.Kind == Stop:
 					group.Mining = false
 				case step.Kind == Start:
 					group.Mining = true
+					group.resumeAfterClear = false
 				case step.Kind == Transfer:
 					group.Members = append(group.Members, step.MACs...)
 				}

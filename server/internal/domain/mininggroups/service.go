@@ -59,6 +59,8 @@ type State struct {
 	CanReturnToDefault        bool
 }
 type binding struct {
+	// Only the assignment that replaced cleared pools may resume the group.
+	ResumeAttempt string `json:"resume_attempt,omitempty"`
 	// An explicit group stop must survive later pool reconciliation.
 	Paused     bool   `json:"paused,omitempty"`
 	ConfigID   string `json:"config_id"`
@@ -66,10 +68,11 @@ type binding struct {
 	Inherited  bool   `json:"inherited,omitempty"`
 }
 type savedStep struct {
-	MiningReview *miningCapture `json:"mining_review,omitempty"`
-	Ciphertext   string         `json:"ciphertext"`
-	ConfigID     string         `json:"config_id"`
-	AffectedMACs []string       `json:"affected_macs"`
+	ScopedPoolPlan bool           `json:"scoped_pool_plan,omitempty"`
+	MiningReview   *miningCapture `json:"mining_review,omitempty"`
+	Ciphertext     string         `json:"ciphertext"`
+	ConfigID       string         `json:"config_id"`
+	AffectedMACs   []string       `json:"affected_macs"`
 }
 
 func active(status string) bool {

@@ -232,6 +232,11 @@ func HasOrgWidePermission(ctx context.Context, key string) (bool, error) {
 	return eff.HasOrgWide(key), nil
 }
 
+// LegacyMinerScope returns the conventional miner exception for mixed inventory.
+func LegacyMinerScope(ctx context.Context) (bool, []int64) {
+	return effectivePermissionsFromContext(ctx).LegacyMinerScope()
+}
+
 // BindAuthorizedSiteScope projects key's current site coverage into the
 // request context so domain services can revalidate locked resources before a
 // write. Callers must perform their normal permission gate before binding.
@@ -374,7 +379,7 @@ func scopeMap(rc authz.ResourceContext) map[string]any {
 }
 
 // SessionClientPermissions returns the current browser caller's UI permissions.
-func SessionClientPermissions(ctx context.Context) ([]string, error) {
+func SessionClientPermissions(ctx context.Context) (*authz.EffectivePermissions, error) {
 	info, err := session.GetInfo(ctx)
 	if err != nil {
 		return nil, fleeterror.NewUnauthenticatedError("authentication required")
@@ -386,5 +391,5 @@ func SessionClientPermissions(ctx context.Context) ([]string, error) {
 	if eff == nil {
 		return nil, fleeterror.NewInternalError("effective permissions missing from request context")
 	}
-	return eff.ClientKeys(), nil
+	return eff, nil
 }

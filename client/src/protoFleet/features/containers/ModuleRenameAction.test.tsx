@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import MiningActionsMenu from "./MiningActionsMenu";
 import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 const mocks = vi.hoisted(() => ({
   permissions: [] as string[],
@@ -48,11 +49,53 @@ const openRename = async () => {
 };
 const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
+const grants = ["site:read", "fleet:read", "miner:read", "miner:rename"];
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.permissions = ["miner:read", "miner:rename"];
+  useFleetStore.getState().auth.setPermissions([], {});
+  mocks.permissions = grants;
   mocks.options.mockResolvedValue({ canStart: false, canStop: false, unavailableReason: "" });
   mocks.rename.mockResolvedValue({});
+});
+
+it("offers Rename only at the module's own site and sends its ID", async () => {
+  mocks.permissions = [];
+  useFleetStore.getState().auth.setPermissions([], { "7": { permissions: grants } });
+  const { rerender } = render(<MiningActionsMenu kind="module" items={[{ ...modules[0], siteId: 7n }]} />);
+  fireEvent.change(await openRename(), { target: { value: "Spare" } });
+  save();
+  await waitFor(() => expect(mocks.rename).toHaveBeenCalledExactlyOnceWith({ moduleId: 11n, name: "Spare" }));
+  expect(mocks.options).not.toHaveBeenCalled();
+
+  for (const siteId of [8n, undefined]) {
+    rerender(<MiningActionsMenu kind="module" items={[{ ...modules[0], siteId }]} />);
+    expect(screen.queryByRole("button", { name: "Actions for North T1 M2" })).not.toBeInTheDocument();
+  }
+});
+
+it.each(grants)("does not use organization defaults to fill a missing %s at the module site", (missing) => {
+  useFleetStore.getState().auth.setPermissions(grants, {
+    "7": { permissions: grants.filter((key) => key !== missing) },
+  });
+  render(<MiningActionsMenu kind="module" items={[{ ...modules[0], siteId: 7n }]} />);
+  expect(screen.queryByRole("button", { name: "Actions for North T1 M2" })).not.toBeInTheDocument();
+});
+
+it("does not reopen Rename when polling restores the module to its original site", async () => {
+  mocks.permissions = [];
+  useFleetStore.getState().auth.setPermissions([], {
+    "7": { permissions: grants },
+    "8": { permissions: grants.filter((key) => key !== "miner:rename") },
+  });
+  const menu = (siteId: bigint) => <MiningActionsMenu kind="module" items={[{ ...modules[0], siteId }]} />;
+  const { rerender } = render(menu(7n));
+  await openRename();
+  rerender(menu(8n));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  rerender(menu(7n));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(mocks.rename).not.toHaveBeenCalled();
 });
 
 it("renames one module and refreshes the list", async () => {
@@ -112,14 +155,14 @@ it("shows a rejected rename in the dialog without a refresh", async () => {
 
 it("offers Rename only for one module and with the rename permission", async () => {
   // Blink LEDs keeps the menu available when Rename is not offered.
-  mocks.permissions = ["miner:read", "miner:rename", "miner:blink_led"];
+  mocks.permissions = [...grants, "miner:blink_led"];
   const { unmount } = render(<MiningActionsMenu kind="module" items={modules} />);
   fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected modules" }));
   expect(await screen.findByRole("button", { name: "Blink LEDs" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
   unmount();
 
-  mocks.permissions = ["miner:read", "miner:blink_led"];
+  mocks.permissions = [...grants.filter((key) => key !== "miner:rename"), "miner:blink_led"];
   render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
   fireEvent.click(screen.getByRole("button", { name: "Actions for North T1 M2" }));
   expect(await screen.findByRole("button", { name: "Blink LEDs" })).toBeInTheDocument();
