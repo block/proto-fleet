@@ -124,11 +124,12 @@ func (c *Checker) removalBinding(ctx context.Context, q sqlc.Querier, p poolconf
 		}
 		var workBinding Binding
 		if json.Unmarshal([]byte(work.ReviewedBinding), &workBinding) == nil && workBinding.SV2Bridge {
-			// Only failures proven not to have left the bridge on hardware
-			// (unavailable, unsupported, rejected, write_failed) can fall back
-			// to prior history; write_uncertain and interrupted physical writes
-			// may have succeeded on the miner.
-			if work.State != "failed" || work.ResultCode == codeWriteUncertain || work.ResultCode == codeInterrupted {
+			// Only pre-dispatch or all-rejected failures proven not to have left
+			// the bridge on hardware (unavailable, unsupported, rejected) can fall
+			// back to prior history; write_failed (DEVICE_WRITE_COMPLETED),
+			// write_uncertain, and interrupted physical writes may have left a
+			// bridged slot configured on the miner.
+			if work.State != "failed" || work.ResultCode == codeWriteFailed || work.ResultCode == codeWriteUncertain || work.ResultCode == codeInterrupted {
 				sv2Bridge = true
 			}
 		}

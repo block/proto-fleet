@@ -381,7 +381,9 @@ func TestRemovalBindingProtectsInterruptedBridgedWrite(t *testing.T) {
 	}{
 		{"interrupted physical write stays protected", codeInterrupted, true},
 		{"write_uncertain stays protected", codeWriteUncertain, true},
-		{"write_failed without prior bridge is removable", codeWriteFailed, false},
+		{"completed write failure (write_failed) stays protected", codeWriteFailed, true},
+		{"pre-dispatch unavailable without prior bridge is removable", codeUnavailable, false},
+		{"pre-dispatch rejected without prior bridge is removable", "rejected", false},
 	}
 
 	for _, tc := range cases {

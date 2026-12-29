@@ -31,7 +31,7 @@ BEGIN
             pool_reviewed_binding_uses_sv2_bridge(NEW.reviewed_binding)
             AND (
                 NEW.state = 'different'
-                OR (NEW.state = 'failed' AND NEW.result_code IN ('write_uncertain', 'interrupted'))
+                OR (NEW.state = 'failed' AND NEW.result_code IN ('write_failed', 'write_uncertain', 'interrupted'))
                 OR (TG_OP = 'UPDATE' AND OLD.state = 'applying' AND NEW.state = 'superseded' AND NEW.physical_attempt_id IS NOT NULL)
             )
         )
