@@ -5,6 +5,7 @@ import (
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
+	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
 )
@@ -171,4 +172,114 @@ func TestPoolWorkPreservesExplicitGroupStop(t *testing.T) {
 	step, err = Plan(map[string]string{"board": "pools", "new": "pools"}, snapshot)
 	require.NoError(t, err)
 	require.Equal(t, Transfer, step.Kind, "new members keep the destination group's stopped state")
+}
+
+func TestSharedApplyKeepsTunedGroupsSeparate(t *testing.T) {
+	s := Snapshot{Enabled: true, MaxGroups: 4, reviewedTargets: map[string]string{"a": "new", "b": "new"}, Groups: []Group{
+		{ID: "a", Revision: 10, Managed: true, CustomPolicy: true, Members: []string{"a"}, ConfigRevision: "old", Configured: true},
+		{ID: "b", Managed: true, CustomPolicy: true, Members: []string{"b"}, ConfigRevision: "new", Configured: true},
+		{ID: "c", CustomPolicy: true, Members: []string{"c"}},
+		{ID: "ordinary", Managed: true, Members: []string{"d"}, ConfigRevision: "new", Configured: true},
+	}}
+	desired := map[string]string{"a": "new", "b": "new", "c": "new", "d": "new"}
+	require.NoError(t, ValidateAssignment(desired, s))
+	step, err := Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Configure, GroupID: "a", ExpectedRevision: 10, ConfigRevision: "new"}, step)
+	s.Groups[0].ConfigRevision = "new"
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Done, step.Kind, "do not merge groups or start a stopped group")
+	require.Len(t, desired, 4)
+}
+
+func TestSharedApplyProtectsTunedMembers(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		id      string
+		managed bool
+		targets map[string]string
+	}{
+		{"retained intent does not select sibling", "owned", true, map[string]string{"a": "new"}},
+		{"different revisions", "owned", true, map[string]string{"a": "new", "b": "other"}},
+		{"unmanaged", "imported", false, map[string]string{"a": "new", "b": "new"}},
+		{"default", "default", true, map[string]string{"a": "new", "b": "new"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Snapshot{Enabled: true, MaxGroups: 3, reviewedTargets: tc.targets, Groups: []Group{
+				{ID: tc.id, Managed: tc.managed, CustomPolicy: true, Members: []string{"a", "b"}},
+			}}
+			desired := map[string]string{"a": "new", "b": "new"}
+			if tc.targets["b"] != "" {
+				desired["b"] = tc.targets["b"]
+			}
+			require.ErrorContains(t, ValidateAssignment(desired, s), "operator policy")
+		})
+	}
+}
+
+func TestSharedApplyCountsTunedGroupsButDoesNotReuseThem(t *testing.T) {
+	s := Snapshot{Enabled: true, MaxGroups: 2, reviewedTargets: map[string]string{"a": "new"}, Groups: []Group{
+		{ID: "default", Members: []string{"a"}},
+		{ID: "tuned", Managed: true, CustomPolicy: true, Members: []string{"b"}, ConfigRevision: "new", Configured: true},
+	}}
+	desired := map[string]string{"a": "new", "b": "new"}
+	require.ErrorContains(t, ValidateAssignment(desired, s), "capacity")
+	s.MaxGroups++
+	require.NoError(t, ValidateAssignment(desired, s))
+	step, err := Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Create, step.Kind)
+	s.reviewedTargets["b"] = "new"
+	s.Groups[1].Configured = false
+	s.MaxGroups--
+	require.ErrorContains(t, ValidateAssignment(desired, s), "capacity", "detect a later failure before the first pool write")
+}
+
+func TestSharedClearRequiresCompleteTunedGroup(t *testing.T) {
+	key := poolconfigurations.ClearedPoolIntent(0)
+	desired := map[string]string{"a": key}
+	s := Snapshot{Enabled: true, MaxGroups: 2, reviewedTargets: desired, Groups: []Group{
+		{ID: "tuned", Revision: 10, Managed: true, CustomPolicy: true, Mining: true, Members: []string{"a", "b"}, ConfigRevision: "old", Configured: true},
+	}}
+	require.ErrorContains(t, ValidateAssignment(desired, s), "operator policy")
+	s.Groups[0].Members = []string{"a"}
+	require.NoError(t, ValidateAssignment(desired, s))
+	step, err := Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Configure, GroupID: "tuned", ExpectedRevision: 10, ConfigRevision: key}, step)
+	s.Groups[0].ConfigRevision = key
+	s.Groups[0].Revision++
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Stop, GroupID: "tuned", ExpectedRevision: 11, ConfigRevision: key}, step)
+	s.Groups[0].Members = nil
+	require.ErrorContains(t, ValidateAssignment(desired, s), "missing")
+
+	// Fleet stopped this group to clear its pools. Assign pools to it again.
+	group := &s.Groups[0]
+	group.Members = []string{"a"}
+	group.Mining = false
+	group.Revision++
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Done, step.Kind)
+	desired["a"] = "new"
+	require.NoError(t, ValidateAssignment(desired, s))
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Configure, GroupID: "tuned", ExpectedRevision: 12, ConfigRevision: "new"}, step)
+	group.resumeAfterClear = resumeAfterPoolChange(group.ConfigRevision, step.ConfigRevision, false, group.Paused)
+	group.ConfigRevision = step.ConfigRevision
+	group.Revision++
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Start, GroupID: "tuned", ExpectedRevision: 13, ConfigRevision: "new"}, step)
+	group.Members = []string{"a", "b"}
+	require.ErrorContains(t, ValidateAssignment(desired, s), "operator policy", "do not start an unselected member")
+	group.Members = []string{"a"}
+	group.Mining = true
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Done, step.Kind)
 }
