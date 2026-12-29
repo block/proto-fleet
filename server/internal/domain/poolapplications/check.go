@@ -233,19 +233,20 @@ func CheckBoardPools(observed sdk.MiningGroupResult, mac string, expected []pool
 	if !readback.Available {
 		return resultUnverified, codeReadbackUnavailable, nil
 	}
-	if readback.UnsupportedPolicy {
-		return resultDifferent, codeSettingsDiffer, readback.Pools
-	}
-	if !slices.Equal(readback.Pools, expected) {
+	if !readback.matches(expected) {
 		return resultDifferent, codeSettingsDiffer, readback.Pools
 	}
 	return resultVerified, "", readback.Pools
 }
 
 type boardPoolReadback struct {
-	Pools             []poolconfigurations.PoolReading
-	Available         bool
-	UnsupportedPolicy bool
+	Pools                   []poolconfigurations.PoolReading
+	Available               bool
+	UnsupportedPoolSettings bool
+}
+
+func (r boardPoolReadback) matches(expected []poolconfigurations.PoolReading) bool {
+	return r.Available && !r.UnsupportedPoolSettings && slices.Equal(r.Pools, expected)
 }
 
 func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolReadback {
@@ -262,11 +263,11 @@ func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolRea
 			return result
 		}
 		found++
-		result.UnsupportedPolicy = result.UnsupportedPolicy || group.CustomPolicy
+		// Custom power and PLL settings restrict group moves, not pool verification.
 		for _, pool := range group.Pools {
 			// Preserve all readable settings for display, even when the firmware policy
 			// cannot represent an ordered configuration for verification.
-			result.UnsupportedPolicy = result.UnsupportedPolicy || !pool.Enabled || pool.ShareWeight != nil
+			result.UnsupportedPoolSettings = result.UnsupportedPoolSettings || !pool.Enabled || pool.ShareWeight != nil
 			result.Pools = append(result.Pools, poolconfigurations.PoolReading{Priority: pool.Priority, URL: pool.URL, Username: pool.Username})
 		}
 	}

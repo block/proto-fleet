@@ -39,9 +39,8 @@ export const usePermissions = () => useFleetStore((state) => state.auth.permissi
 
 // useHasPermission is the canonical UI gate for capability checks.
 // It checks UserInfo.permissions, the caller's default/org-scoped authority.
-// Narrower resource-scoped permissions should use a separate resource-aware
-// surface when that lands. The server still enforces every gate regardless;
-// this selector is purely for show/hide decisions.
+// Inventory reads, module rename, and mining start and stop also check site
+// permissions in useInventoryPermissions.ts. Other module actions use the defaults.
 export const useHasPermission = (key: string): boolean =>
   useFleetStore((state) => state.auth.permissions.includes(key));
 

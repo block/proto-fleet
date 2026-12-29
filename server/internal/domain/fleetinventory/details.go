@@ -68,12 +68,18 @@ func (s *Service) enrich(ctx context.Context, orgID int64, rows []listRow, items
 		}
 	}
 	if len(miners) > 0 && s.miners != nil {
+		minerScopes := make([]Scope, 0, len(scopes))
+		for _, scope := range scopes {
+			if !scope.ModuleOnly {
+				minerScopes = append(minerScopes, scope)
+			}
+		}
 		snapshots, err := s.miners.InventorySnapshots(ctx, orgID, miners, func(site *int64) bool {
 			v := sql.NullInt64{}
 			if site != nil {
 				v = sql.NullInt64{Int64: *site, Valid: true}
 			}
-			return allows(scopes, v)
+			return allows(minerScopes, v)
 		})
 		if err != nil {
 			return err

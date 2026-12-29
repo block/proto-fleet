@@ -254,7 +254,8 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			if row.OperationKind == operationDeactivate {
 				permission = authz.PermMinerDeactivateMiningGroups
 			}
-			shared, authorityErr := s.authorizeSharedWorkflow(ctx, q, row)
+			reviewedTargets := make(map[string]string)
+			shared, authorityErr := s.authorizeSharedWorkflow(ctx, q, row, reviewedTargets)
 			if authorityErr == nil && !shared {
 				authorityErr = authorize(ctx, q, row.ActorID.Int64, orgID, target.SiteID, permission, authz.PermMinerStartMining, authz.PermMinerStopMining)
 			}
@@ -293,6 +294,15 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 				return s.reconcileActivation(ctx, q, row)
 			}
 			if row.Step.Valid {
+				if shared {
+					replan, err := replanUnsentPoolStep(ctx, q, row)
+					if err != nil {
+						return err
+					}
+					if replan {
+						return finishStep(ctx, q, row)
+					}
+				}
 				return s.apply(ctx, q, row, desired)
 			}
 			observed, err := s.call(ctx, deviceID, sdk.MiningGroupRequest{Action: "observe"})
@@ -327,6 +337,7 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			if shared && observed.Suspended {
 				return s.block(ctx, q, row, "Controller is suspended with unfinished work; waiting for a settled observation")
 			}
+			snapshot.reviewedTargets = reviewedTargets
 			step, err := Plan(desired, snapshot)
 			if err == nil && step.Kind != Wait && step.Kind != Done {
 				// A changed policy may block a later transfer even when this next
@@ -508,7 +519,12 @@ func (s *Service) plannerSnapshot(ctx context.Context, q sqlc.Querier, row sqlc.
 			}
 			configured = poolsMatch(g.Pools, pools)
 		}
-		snapshot.Groups = append(snapshot.Groups, Group{ID: g.ID, Revision: g.Revision, ConfigRevision: b.ConfigID, Managed: managed, Configured: configured, Inherited: b.Inherited, Paused: b.Paused, Mining: g.Mining, CustomPolicy: g.CustomPolicy, Members: g.MACs})
+		snapshot.Groups = append(snapshot.Groups, Group{
+			ID: g.ID, Revision: g.Revision, ConfigRevision: b.ConfigID,
+			Managed: managed, Configured: configured, Inherited: b.Inherited, Paused: b.Paused,
+			Mining: g.Mining, CustomPolicy: g.CustomPolicy, Members: g.MACs,
+			resumeAfterClear: b.ResumeAttempt != "" && row.AttemptID.Valid && b.ResumeAttempt == row.AttemptID.UUID.String(),
+		})
 	}
 	return snapshot, nil
 }
@@ -563,6 +579,20 @@ func replacementPoolSlots(existing []sdk.MiningGroupPool, count int) ([]int32, [
 		return nil, nil
 	}
 	return ids, names
+}
+
+// Older pool plans can include unselected members of a tuned group.
+// Replan only if dispatch never started. Otherwise keep the original request
+// and key for receipt recovery.
+func replanUnsentPoolStep(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState) (bool, error) {
+	var step savedStep
+	if err := decode(row.Step.RawMessage, &step); err != nil {
+		return false, err
+	}
+	if step.ScopedPoolPlan {
+		return false, nil
+	}
+	return q.MiningGroupStepIsUnsent(ctx, sqlc.MiningGroupStepIsUnsentParams{StepKey: row.StepKey.UUID, AttemptID: row.AttemptID.UUID})
 }
 
 func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, desired map[string]string) error {
@@ -647,7 +677,13 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 		if response.Group == nil || response.Group.ID != request.GroupID {
 			return s.block(ctx, q, row, "Waiting for a valid pool configuration receipt")
 		}
-		bindings[request.GroupID] = binding{ConfigID: step.ConfigID, Configured: true, Paused: bindings[request.GroupID].Paused}
+		previous := bindings[request.GroupID]
+		updated := binding{ConfigID: step.ConfigID, Configured: true, Paused: previous.Paused}
+		attempt := row.AttemptID.UUID.String()
+		if !response.Group.Mining && resumeAfterPoolChange(previous.ConfigID, step.ConfigID, previous.ResumeAttempt == attempt, previous.Paused) {
+			updated.ResumeAttempt = attempt
+		}
+		bindings[request.GroupID] = updated
 		if !poolconfigurations.IsClearedPoolIntent(step.ConfigID) && poolsMatch(response.Group.Pools, request.Pools) {
 			if err := q.RetainAppliedPoolGroupIntents(ctx, sqlc.RetainAppliedPoolGroupIntentsParams{OrganizationID: row.OrganizationID, PhysicalAttemptID: row.AttemptID, GroupSnapshotID: sql.NullString{String: step.ConfigID, Valid: true}, MacAddresses: response.Group.MACs}); err != nil {
 				return err
@@ -660,6 +696,10 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 	case "start":
 		if response.Group == nil || response.Group.ID != request.GroupID || !response.Group.Mining {
 			return s.block(ctx, q, row, "Waiting for a valid mining intent receipt")
+		}
+		if current, ok := bindings[request.GroupID]; ok {
+			current.ResumeAttempt = ""
+			bindings[request.GroupID] = current
 		}
 	case operationActivate:
 		if !response.Enabled {
@@ -814,7 +854,7 @@ func (s *Service) prepareStep(ctx context.Context, q sqlc.Querier, row sqlc.Cont
 	if err != nil {
 		return err
 	}
-	journal, err := encode(savedStep{Ciphertext: ciphertext, ConfigID: config, AffectedMACs: affected})
+	journal, err := encode(savedStep{Ciphertext: ciphertext, ConfigID: config, AffectedMACs: affected, ScopedPoolPlan: row.OperationKind == "pools"})
 	if err != nil {
 		return err
 	}

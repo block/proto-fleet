@@ -75,6 +75,7 @@ func (s *SQLActivityStore) Insert(ctx context.Context, event *models.Event) erro
 		MultiSite:        event.MultiSite,
 		MemberSiteIds:    event.MemberSiteIDs,
 		MemberUnassigned: event.TouchesUnassigned,
+		UseInsertTime:    event.UseInsertTime,
 	})
 	if err != nil {
 		if isCompletedBatchDuplicate(event, err) {

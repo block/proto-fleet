@@ -11792,6 +11792,18 @@ func (q *retryingQuerier) LockReleaseChannelScopes(ctx context.Context, orgID in
 	})
 }
 
+func (q *retryingQuerier) LockRenameSite(ctx context.Context, arg LockRenameSiteParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "LockRenameSite", func() error {
+		callResult, callErr := q.next.LockRenameSite(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) LockRepairTicketCommentCreateKey(ctx context.Context, arg LockRepairTicketCommentCreateKeyParams) error {
 	return q.retrier.RetryQuery(ctx, "LockRepairTicketCommentCreateKey", func() error {
 		return q.next.LockRepairTicketCommentCreateKey(ctx, arg)

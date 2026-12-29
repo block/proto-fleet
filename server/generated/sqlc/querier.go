@@ -2501,6 +2501,8 @@ type Querier interface {
 	// overlap and writes targets: the lock is transaction-scoped and a no-op
 	// outside one.
 	LockReleaseChannelScopes(ctx context.Context, orgID int64) error
+	// Take the activity event's site lock before the device lock.
+	LockRenameSite(ctx context.Context, arg LockRenameSiteParams) (int64, error)
 	LockRepairTicketCommentCreateKey(ctx context.Context, arg LockRepairTicketCommentCreateKeyParams) error
 	LockRepairTicketCreateKey(ctx context.Context, arg LockRepairTicketCreateKeyParams) error
 	// Keep the opening owner/subowner stable until the ticket and audience commit.

@@ -219,7 +219,7 @@ WITH inserted AS (
         scope_type, scope_label, scope_count,
         actor_type, user_id, username,
         organization_id, metadata, batch_id,
-        site_id, multi_site
+        site_id, multi_site, created_at
     ) VALUES (
         $3,
         $4, $5, $6,
@@ -227,7 +227,8 @@ WITH inserted AS (
         $9, $10, $11,
         $12, $13, $14,
         $15, $16, $17,
-        $18, $1
+        $18, $1,
+        CASE WHEN $19::boolean THEN statement_timestamp() ELSE CURRENT_TIMESTAMP END
     )
     RETURNING id, organization_id
 ),
@@ -235,7 +236,7 @@ member_sites AS (
     INSERT INTO activity_log_site (activity_log_id, org_id, site_id)
     SELECT inserted.id, inserted.organization_id, member.site_id
     FROM inserted
-    CROSS JOIN unnest($19::bigint[]) AS member(site_id)
+    CROSS JOIN unnest($20::bigint[]) AS member(site_id)
     WHERE $1::boolean
     RETURNING activity_log_id
 )
@@ -264,6 +265,7 @@ type InsertActivityLogParams struct {
 	Metadata         pqtype.NullRawMessage
 	BatchID          sql.NullString
 	SiteID           sql.NullInt64
+	UseInsertTime    bool
 	MemberSiteIds    []int64
 }
 
@@ -297,6 +299,7 @@ func (q *Queries) InsertActivityLog(ctx context.Context, arg InsertActivityLogPa
 		arg.Metadata,
 		arg.BatchID,
 		arg.SiteID,
+		arg.UseInsertTime,
 		pq.Array(arg.MemberSiteIds),
 	)
 	return err

@@ -1,9 +1,11 @@
 package mininggroups
 
 import (
+	"context"
 	"testing"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -17,22 +19,7 @@ func TestSharedHistoricalBoardAuthorityLossRetiresOnlyUnsentWork(t *testing.T) {
 				ctx, f := newIdleRetryFixture(t)
 				_, saved, firmware := newConfirmedSharedBoardApplication(t, ctx, f)
 				require.NoError(t, f.service.ExecutePoolConfiguration(ctx, f.target.OrganizationID, saved.Operation.ID, f.target.DeviceID))
-				var selected, historical, installation int64
-				var snapshot string
-				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT i.hashboard_id,t.group_snapshot_id FROM pool_configuration_operation_target t JOIN hashboard_installation i ON i.id=t.target_id WHERE t.organization_id=$1 AND t.operation_id=$2`, f.target.OrganizationID, saved.Operation.ID).Scan(&selected, &snapshot))
-				require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, f.target.OrganizationID).Scan(&historical))
-				require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at,site_id,metadata)
- SELECT $1,module_id,2,now(),now(),site_id,jsonb_build_object('macAddress',$3::text) FROM hashboard_installation WHERE hashboard_id=$2 AND removed_at IS NULL RETURNING id`, historical, selected, historicalBoardMAC).Scan(&installation))
-				_, err := f.conn.ExecContext(ctx, `UPDATE hashboard_slot SET hashboard_id=$1,occupancy='occupied' WHERE module_id=(SELECT module_id FROM hashboard_installation WHERE id=$2) AND position=2`, historical, installation)
-				require.NoError(t, err)
-				publishSharedBoardInventory(t, ctx, f)
-				// This board has an established assignment, but it is not a target
-				// of the current operation. Only a group-wide step must authorize it.
-				_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at)
- SELECT organization_id,target_kind,$1,device_id,configuration_id,revision_id,1,now() FROM pool_configuration_assignment WHERE organization_id=$2 AND target_id=$3 AND target_kind='hashboard_installation'`, installation, f.target.OrganizationID, saved.Operation.Targets[0].ID)
-				require.NoError(t, err)
-				_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_board_intent(organization_id,installation_id,device_id,hashboard_id,mac_address,group_snapshot_id,adopted_at) VALUES($1,$2,$3,$4,$5,$6,now())`, f.target.OrganizationID, installation, f.target.DeviceID, historical, historicalBoardMAC, snapshot)
-				require.NoError(t, err)
+				historical, snapshot := addRetainedBoard(t, ctx, f, saved)
 				group := sdk.MiningGroup{ID: "configured", Revision: 1, MACs: []string{"02:00:00:00:00:01", historicalBoardMAC}, Pools: []sdk.MiningGroupPool{{ID: 1, URL: "stratum+tcp://pool.example:3333", Username: "worker", Enabled: true}}}
 				if action == actionReplacePools {
 					group.Pools = nil
@@ -61,7 +48,7 @@ func TestSharedHistoricalBoardAuthorityLossRetiresOnlyUnsentWork(t *testing.T) {
 				_, err = f.conn.ExecContext(ctx, `INSERT INTO hosted_account_asset(organization_id,kind,asset_id,hashboard_id,device_id,client_id) VALUES($1,7,$2,$2,$3,$4)`, f.target.OrganizationID, historical, f.target.DeviceID, client)
 				require.NoError(t, err)
 				before := f.state(t)
-				shared, err := f.service.authorizeSharedWorkflow(ctx, f.service.queries, before)
+				shared, err := f.service.authorizeSharedWorkflow(ctx, f.service.queries, before, map[string]string{})
 				require.NoError(t, err, "the current selected board must retain its host authority")
 				require.True(t, shared, "the fixture must exercise shared assignment authority")
 				_, err = f.service.liveIntent(ctx, f.service.queries, before, nil)
@@ -86,4 +73,25 @@ func TestSharedHistoricalBoardAuthorityLossRetiresOnlyUnsentWork(t *testing.T) {
 			})
 		}
 	}
+}
+
+func addRetainedBoard(t *testing.T, ctx context.Context, f retryFixture, saved poolconfigurations.ReviewedSave) (int64, string) {
+	t.Helper()
+	var selected, historical, installation int64
+	var snapshot string
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT i.hashboard_id,t.group_snapshot_id FROM pool_configuration_operation_target t JOIN hashboard_installation i ON i.id=t.target_id WHERE t.organization_id=$1 AND t.operation_id=$2`, f.target.OrganizationID, saved.Operation.ID).Scan(&selected, &snapshot))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, f.target.OrganizationID).Scan(&historical))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at,site_id,metadata)
+ SELECT $1,module_id,2,now(),now(),site_id,jsonb_build_object('macAddress',$3::text) FROM hashboard_installation WHERE hashboard_id=$2 AND removed_at IS NULL RETURNING id`, historical, selected, historicalBoardMAC).Scan(&installation))
+	_, err := f.conn.ExecContext(ctx, `UPDATE hashboard_slot SET hashboard_id=$1,occupancy='occupied' WHERE module_id=(SELECT module_id FROM hashboard_installation WHERE id=$2) AND position=2`, historical, installation)
+	require.NoError(t, err)
+	publishSharedBoardInventory(t, ctx, f)
+	// This board has an established assignment, but it is not a target
+	// of the current operation. Only a group-wide step must authorize it.
+	_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at)
+ SELECT organization_id,target_kind,$1,device_id,configuration_id,revision_id,1,now() FROM pool_configuration_assignment WHERE organization_id=$2 AND target_id=$3 AND target_kind='hashboard_installation'`, installation, f.target.OrganizationID, saved.Operation.Targets[0].ID)
+	require.NoError(t, err)
+	_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_board_intent(organization_id,installation_id,device_id,hashboard_id,mac_address,group_snapshot_id,adopted_at) VALUES($1,$2,$3,$4,$5,$6,now())`, f.target.OrganizationID, installation, f.target.DeviceID, historical, historicalBoardMAC, snapshot)
+	require.NoError(t, err)
+	return historical, snapshot
 }
