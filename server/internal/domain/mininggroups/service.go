@@ -66,10 +66,11 @@ type binding struct {
 	Inherited  bool   `json:"inherited,omitempty"`
 }
 type savedStep struct {
-	MiningReview *miningCapture `json:"mining_review,omitempty"`
-	Ciphertext   string         `json:"ciphertext"`
-	ConfigID     string         `json:"config_id"`
-	AffectedMACs []string       `json:"affected_macs"`
+	ScopedPoolPlan bool           `json:"scoped_pool_plan,omitempty"`
+	MiningReview   *miningCapture `json:"mining_review,omitempty"`
+	Ciphertext     string         `json:"ciphertext"`
+	ConfigID       string         `json:"config_id"`
+	AffectedMACs   []string       `json:"affected_macs"`
 }
 
 func active(status string) bool {

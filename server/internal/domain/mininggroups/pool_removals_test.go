@@ -106,7 +106,16 @@ func TestBoardPoolRemovalRegroupsAndPreservesOtherAssignments(t *testing.T) {
 	review, err := service.ReviewBoards(ctx, "", config1.ID, config1.Version, poolconfigurations.BoardSelection{HashboardIDs: boards[:2]})
 	require.NoError(t, err)
 	applyReview(review)
-	review, err = service.ReviewBoards(ctx, "", config2.ID, config2.Version, poolconfigurations.BoardSelection{HashboardIDs: boards[2:]})
+	review, err = service.ReviewBoards(ctx, "", config2.ID, config2.Version, poolconfigurations.BoardSelection{HashboardIDs: boards[2:3]})
+	require.NoError(t, err)
+	applyReview(review)
+	// A tuned group and an ordinary group share the same pool snapshot.
+	for i, group := range firmware.snapshot.Groups {
+		if slices.Contains(group.MACs, macC) {
+			firmware.snapshot.Groups[i].CustomPolicy = true
+		}
+	}
+	review, err = service.ReviewBoards(ctx, "", config2.ID, config2.Version, poolconfigurations.BoardSelection{HashboardIDs: boards[3:]})
 	require.NoError(t, err)
 	applyReview(review)
 	groupFor := func(mac string) sdk.MiningGroup {
@@ -122,7 +131,11 @@ func TestBoardPoolRemovalRegroupsAndPreservesOtherAssignments(t *testing.T) {
 	}
 	first, second := groupFor(macA), groupFor(macC)
 	require.ElementsMatch(t, []string{macA, macB}, first.MACs)
-	require.ElementsMatch(t, []string{macC, macD}, second.MACs)
+	third := groupFor(macD)
+	require.Equal(t, []string{macC}, second.MACs)
+	require.Equal(t, []string{macD}, third.MACs)
+	require.NotEqual(t, second.ID, third.ID)
+	require.Equal(t, second.Pools, third.Pools)
 	var installation int64
 	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[1]).Scan(&installation))
 	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: f.target.DeviceID}
@@ -183,12 +196,13 @@ func TestBoardPoolRemovalRegroupsAndPreservesOtherAssignments(t *testing.T) {
 	require.Equal(t, "clear_device_pools_and_unassign", auditEvent)
 	require.Equal(t, []string{macA}, groupFor(macA).MACs)
 	require.Equal(t, first.Pools, groupFor(macA).Pools)
-	require.Equal(t, second, groupFor(macC), "C/D group must not be touched")
+	require.Equal(t, second, groupFor(macC))
+	require.Equal(t, third, groupFor(macD))
 	cleared := groupFor(macB)
 	require.Empty(t, cleared.Pools)
 	require.False(t, cleared.Mining)
 	require.Equal(t, []string{macB}, cleared.MACs)
-	require.Len(t, firmware.snapshot.Groups, 4, "three desired groups plus firmware's empty default group")
+	require.Len(t, firmware.snapshot.Groups, 5, "four desired groups plus firmware's empty default group")
 	// Editing the old configuration must not restore pools on the cleared board.
 	emptyPassword := ""
 	edit, err := service.ReviewEdit(ctx, "", config1.ID, config1.Version, poolconfigurations.RevisionOptions{Name: "One", Slots: []poolconfigurations.SlotOptions{{ID: config1.Slots[0].ID, URL: "stratum+tcp://updated.example:3333", Username: "one", Password: &emptyPassword}}})
@@ -203,7 +217,7 @@ func TestBoardPoolRemovalRegroupsAndPreservesOtherAssignments(t *testing.T) {
 	require.NoError(t, err)
 	applyReview(review)
 	require.Equal(t, groupFor(macA).ID, groupFor(macB).ID)
-	require.Len(t, firmware.snapshot.Groups, 3)
+	require.Len(t, firmware.snapshot.Groups, 4)
 }
 
 func mustRemoval(t *testing.T, ctx context.Context, service *poolconfigurations.Service, id string) poolconfigurations.Removal {

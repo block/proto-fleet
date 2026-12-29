@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -329,7 +328,7 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 		}
 		if assigned {
 			state = resultVerified
-			if readback.UnsupportedPoolSettings || !slices.Equal(readback.Pools, expected) {
+			if !readback.matches(expected) {
 				state, code = resultDifferent, codeSettingsDiffer
 			}
 		}

@@ -254,8 +254,8 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			if row.OperationKind == operationDeactivate {
 				permission = authz.PermMinerDeactivateMiningGroups
 			}
-			applyTargets := make(map[string]string)
-			shared, authorityErr := s.authorizeSharedWorkflow(ctx, q, row, applyTargets)
+			reviewedTargets := make(map[string]string)
+			shared, authorityErr := s.authorizeSharedWorkflow(ctx, q, row, reviewedTargets)
 			if authorityErr == nil && !shared {
 				authorityErr = authorize(ctx, q, row.ActorID.Int64, orgID, target.SiteID, permission, authz.PermMinerStartMining, authz.PermMinerStopMining)
 			}
@@ -294,6 +294,15 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 				return s.reconcileActivation(ctx, q, row)
 			}
 			if row.Step.Valid {
+				if shared {
+					replan, err := replanUnsentPoolStep(ctx, q, row)
+					if err != nil {
+						return err
+					}
+					if replan {
+						return finishStep(ctx, q, row)
+					}
+				}
 				return s.apply(ctx, q, row, desired)
 			}
 			observed, err := s.call(ctx, deviceID, sdk.MiningGroupRequest{Action: "observe"})
@@ -328,7 +337,7 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			if shared && observed.Suspended {
 				return s.block(ctx, q, row, "Controller is suspended with unfinished work; waiting for a settled observation")
 			}
-			snapshot.applyTargets = applyTargets
+			snapshot.reviewedTargets = reviewedTargets
 			step, err := Plan(desired, snapshot)
 			if err == nil && step.Kind != Wait && step.Kind != Done {
 				// A changed policy may block a later transfer even when this next
@@ -565,6 +574,20 @@ func replacementPoolSlots(existing []sdk.MiningGroupPool, count int) ([]int32, [
 		return nil, nil
 	}
 	return ids, names
+}
+
+// Older pool plans can include unselected members of a tuned group.
+// Replan only if dispatch never started. Otherwise keep the original request
+// and key for receipt recovery.
+func replanUnsentPoolStep(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState) (bool, error) {
+	var step savedStep
+	if err := decode(row.Step.RawMessage, &step); err != nil {
+		return false, err
+	}
+	if step.ScopedPoolPlan {
+		return false, nil
+	}
+	return q.MiningGroupStepIsUnsent(ctx, sqlc.MiningGroupStepIsUnsentParams{StepKey: row.StepKey.UUID, AttemptID: row.AttemptID.UUID})
 }
 
 func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, desired map[string]string) error {
@@ -816,7 +839,7 @@ func (s *Service) prepareStep(ctx context.Context, q sqlc.Querier, row sqlc.Cont
 	if err != nil {
 		return err
 	}
-	journal, err := encode(savedStep{Ciphertext: ciphertext, ConfigID: config, AffectedMACs: affected})
+	journal, err := encode(savedStep{Ciphertext: ciphertext, ConfigID: config, AffectedMACs: affected, ScopedPoolPlan: row.OperationKind == "pools"})
 	if err != nil {
 		return err
 	}

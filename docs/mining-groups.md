@@ -151,9 +151,11 @@ a module with different or partially assigned boards displays mixed configuratio
 Mining groups support ordered TCP Stratum V1 pools. Fleet appends the controller's
 existing worker name when the configuration uses hardware-managed worker names,
 and freezes the rendered usernames in an encrypted execution snapshot. Imported
-fixed usernames retain their original values. Each controller/configuration
-revision/rendering has its own group identity; equal credentials in independently
-owned configurations do not merge their groups. Passwords are write-only in MDK,
+fixed usernames retain their original values. Fleet identifies each pool
+snapshot by controller, configuration revision, and rendered usernames.
+Groups with custom settings can share a snapshot and stay separate. Fleet keeps
+independently owned configurations separate even when credentials match.
+Passwords are write-only in MDK,
 encrypted at rest and encrypted for Fleet Node transport. Successful application
 is reported as **verified** once the readable pool settings and board membership
 match the intended configuration. Passwords are compared when firmware exposes
@@ -162,7 +164,7 @@ unverified.
 
 Custom power and tuning settings do not affect pool verification. Fleet reports
 a difference if a pool is disabled or has a share weight. It also reports a
-difference if the pool order, URL, or username differs from the saved settings.
+difference if the pool priority, URL, or username differs from the saved settings.
 
 ## Pairing, import, and worker names
 
@@ -196,6 +198,9 @@ not include that board in your selection. Fleet replaces the pools in place
 and preserves group membership, mining state, and tuning. Other groups with
 custom settings stay separate even if they use the same configuration.
 Fleet cannot use this operation to rewrite Default or an unmanaged group.
+When you clear pools, Fleet also keeps unrelated tuned groups separate.
+Clearing requires known group membership. An installed board without a group
+can still join an ordinary group through an explicit assignment.
 
 The planner returns one mutation at a time. It reuses the destination group,
 reconfigures an entire selected group in place where possible, and otherwise
@@ -208,10 +213,13 @@ split or merged. Container suspension remains an independent interlock. Once gro
 Fleet labels its legacy sleep/wake action as applying to the default group only;
 use the controller interface to suspend all groups.
 
-Before I/O, Fleet commits the exact encrypted request and idempotency key. A
-lost response or process restart replays that request. A confirmed revision
-conflict permits a fresh observation and new plan; a timeout does not. Async
-transfers retain their operation receipt until Frigate reports a terminal result.
+Before dispatch, Fleet saves the encrypted request and its idempotency key.
+After an upgrade, Fleet checks older shared pool steps that lack a record of
+the selection check. If the dispatch record shows that Fleet never sent the
+step, Fleet plans it again with the current group membership. If delivery is
+uncertain, Fleet retries the original request with the same key. A confirmed
+revision conflict permits a new observation and plan. A timeout does not.
+Transfers keep their operation receipt until Frigate reports a terminal result.
 An explicit `FAILED` result retires that transfer identity. Fleet observes current
 ownership before planning another attempt with fresh revisions and a new key.
 The workflow permits two automatic retries (three confirmed transfer failures

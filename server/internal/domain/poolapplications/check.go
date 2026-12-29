@@ -233,7 +233,7 @@ func CheckBoardPools(observed sdk.MiningGroupResult, mac string, expected []pool
 	if !readback.Available {
 		return resultUnverified, codeReadbackUnavailable, nil
 	}
-	if readback.UnsupportedPoolSettings || !slices.Equal(readback.Pools, expected) {
+	if !readback.matches(expected) {
 		return resultDifferent, codeSettingsDiffer, readback.Pools
 	}
 	return resultVerified, "", readback.Pools
@@ -243,6 +243,10 @@ type boardPoolReadback struct {
 	Pools                   []poolconfigurations.PoolReading
 	Available               bool
 	UnsupportedPoolSettings bool
+}
+
+func (r boardPoolReadback) matches(expected []poolconfigurations.PoolReading) bool {
+	return r.Available && !r.UnsupportedPoolSettings && slices.Equal(r.Pools, expected)
 }
 
 func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolReadback {

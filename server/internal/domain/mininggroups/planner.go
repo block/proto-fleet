@@ -36,13 +36,13 @@ type Group struct {
 	Members        []string `json:"members"`
 }
 type Snapshot struct {
-	// Only shared pool applications have reviewed targets. Rebuild these on
+	// Shared pool edits and clears have reviewed targets. Rebuild these on
 	// each pass from the authorized attempt, never from saved assignments.
-	applyTargets map[string]string
-	Enabled      bool    `json:"enabled"`
-	MaxGroups    int     `json:"max_groups"`
-	Pending      bool    `json:"pending"`
-	Groups       []Group `json:"groups"`
+	reviewedTargets map[string]string
+	Enabled         bool    `json:"enabled"`
+	MaxGroups       int     `json:"max_groups"`
+	Pending         bool    `json:"pending"`
+	Groups          []Group `json:"groups"`
 }
 
 // An unsupported assignment requires a new request or an operator policy
@@ -102,15 +102,17 @@ func Plan(desired map[string]string, observed Snapshot) (Step, error) {
 		}
 		remaining[mac] = key
 	}
-	if len(observed.applyTargets) > 0 {
-		for mac, key := range observed.applyTargets {
-			if desired[mac] != key || key == "" || membership[mac].ID == "" {
+	if len(observed.reviewedTargets) > 0 {
+		for mac, key := range observed.reviewedTargets {
+			// An installed board can join a group without a source group.
+			// Clearing requires a known group for runtime verification.
+			if mac == "" || key == "" || desired[mac] != key || (poolconfigurations.IsClearedPoolIntent(key) && membership[mac].ID == "") {
 				return Step{}, fmt.Errorf("selected board or pool configuration is missing")
 			}
 		}
 		// A tuned group is never a destination for other boards. The controller
 		// still counts it against capacity, even when it needs no pool write.
-		step, err := planCustomPools(groups, observed.applyTargets, remaining)
+		step, err := planCustomPools(groups, observed.reviewedTargets, remaining)
 		if err != nil || step.Kind != "" {
 			return step, err
 		}
@@ -233,11 +235,18 @@ func planCustomPools(groups []Group, targets, remaining map[string]string) (Step
 			selected++
 		}
 		tunedTargets += selected
-		if selected == 0 || (g.Managed && g.Configured && g.ConfigRevision == key && (g.ID != "default" || g.Inherited)) {
+		if selected == 0 {
+			continue
+		}
+		matched := g.Managed && g.Configured && g.ConfigRevision == key && (g.ID != "default" || g.Inherited)
+		if matched && !(poolconfigurations.IsClearedPoolIntent(key) && g.Mining) {
 			continue
 		}
 		if !g.Managed || g.ID == "default" || selected != len(g.Members) {
 			return Step{}, &unsupportedAssignmentError{"moving boards with custom operator policy requires operator policy review"}
+		}
+		if matched {
+			return Step{Kind: Stop, GroupID: g.ID, ExpectedRevision: g.Revision, ConfigRevision: key}, nil
 		}
 		return Step{Kind: Configure, GroupID: g.ID, ExpectedRevision: g.Revision, ConfigRevision: key}, nil
 	}

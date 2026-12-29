@@ -5,6 +5,7 @@ import (
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
+	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
 )
@@ -174,7 +175,7 @@ func TestPoolWorkPreservesExplicitGroupStop(t *testing.T) {
 }
 
 func TestSharedApplyKeepsTunedGroupsSeparate(t *testing.T) {
-	s := Snapshot{Enabled: true, MaxGroups: 4, applyTargets: map[string]string{"a": "new", "b": "new"}, Groups: []Group{
+	s := Snapshot{Enabled: true, MaxGroups: 4, reviewedTargets: map[string]string{"a": "new", "b": "new"}, Groups: []Group{
 		{ID: "a", Revision: 10, Managed: true, CustomPolicy: true, Members: []string{"a"}, ConfigRevision: "old", Configured: true},
 		{ID: "b", Managed: true, CustomPolicy: true, Members: []string{"b"}, ConfigRevision: "new", Configured: true},
 		{ID: "c", CustomPolicy: true, Members: []string{"c"}},
@@ -205,7 +206,7 @@ func TestSharedApplyProtectsTunedMembers(t *testing.T) {
 		{"default", "default", true, map[string]string{"a": "new", "b": "new"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := Snapshot{Enabled: true, MaxGroups: 3, applyTargets: tc.targets, Groups: []Group{
+			s := Snapshot{Enabled: true, MaxGroups: 3, reviewedTargets: tc.targets, Groups: []Group{
 				{ID: tc.id, Managed: tc.managed, CustomPolicy: true, Members: []string{"a", "b"}},
 			}}
 			desired := map[string]string{"a": "new", "b": "new"}
@@ -218,7 +219,7 @@ func TestSharedApplyProtectsTunedMembers(t *testing.T) {
 }
 
 func TestSharedApplyCountsTunedGroupsButDoesNotReuseThem(t *testing.T) {
-	s := Snapshot{Enabled: true, MaxGroups: 2, applyTargets: map[string]string{"a": "new"}, Groups: []Group{
+	s := Snapshot{Enabled: true, MaxGroups: 2, reviewedTargets: map[string]string{"a": "new"}, Groups: []Group{
 		{ID: "default", Members: []string{"a"}},
 		{ID: "tuned", Managed: true, CustomPolicy: true, Members: []string{"b"}, ConfigRevision: "new", Configured: true},
 	}}
@@ -229,8 +230,29 @@ func TestSharedApplyCountsTunedGroupsButDoesNotReuseThem(t *testing.T) {
 	step, err := Plan(desired, s)
 	require.NoError(t, err)
 	require.Equal(t, Create, step.Kind)
-	s.applyTargets["b"] = "new"
+	s.reviewedTargets["b"] = "new"
 	s.Groups[1].Configured = false
 	s.MaxGroups--
 	require.ErrorContains(t, ValidateAssignment(desired, s), "capacity", "detect a later failure before the first pool write")
+}
+
+func TestSharedClearRequiresCompleteTunedGroup(t *testing.T) {
+	key := poolconfigurations.ClearedPoolIntent(0)
+	desired := map[string]string{"a": key}
+	s := Snapshot{Enabled: true, MaxGroups: 2, reviewedTargets: desired, Groups: []Group{
+		{ID: "tuned", Revision: 10, Managed: true, CustomPolicy: true, Mining: true, Members: []string{"a", "b"}, ConfigRevision: "old", Configured: true},
+	}}
+	require.ErrorContains(t, ValidateAssignment(desired, s), "operator policy")
+	s.Groups[0].Members = []string{"a"}
+	require.NoError(t, ValidateAssignment(desired, s))
+	step, err := Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Configure, GroupID: "tuned", ExpectedRevision: 10, ConfigRevision: key}, step)
+	s.Groups[0].ConfigRevision = key
+	s.Groups[0].Revision++
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Stop, GroupID: "tuned", ExpectedRevision: 11, ConfigRevision: key}, step)
+	s.Groups[0].Members = nil
+	require.ErrorContains(t, ValidateAssignment(desired, s), "missing")
 }
