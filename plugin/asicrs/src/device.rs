@@ -1000,8 +1000,9 @@ pub async fn validate_write_access(
     );
     match strategy {
         WriteAccessProbeStrategy::Led => {
-            probe_led(miner, true).await?;
-            let _ = probe_led(miner, false).await;
+            if probe_led(miner, true).await? {
+                let _ = probe_led(miner, false).await;
+            }
             Ok(())
         }
         WriteAccessProbeStrategy::Hostname => probe_hostname(miner, cached_data).await,
@@ -1058,44 +1059,51 @@ async fn probe_recovery_led(
             "[unavailable] fault-light state is unknown, cannot safely probe write access"
         )
     })?;
-    probe_led(miner, light_flashing).await
+    probe_led(miner, light_flashing).await?;
+    Ok(())
+}
+
+fn is_unsupported_led_probe_error(err: &anyhow::Error) -> bool {
+    err.to_string()
+        .to_ascii_lowercase()
+        .contains("unknown option")
 }
 
 /// Probe write access by setting the fault light to the requested state.
 /// LED is auth-gated on stock, Braiins, and LuxOS firmware.
+/// Returns `Ok(true)` when the LED command succeeded and `Ok(false)` when the
+/// miner reports the LED option as unsupported and the probe is skipped.
 async fn probe_led(
     miner: &(impl SetFaultLight + Sync + ?Sized),
     flashing: bool,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let result = catch_panic(tokio::time::timeout(
         WRITE_PROBE_TIMEOUT,
         miner.set_fault_light(flashing),
     ))
     .await;
     match result {
-        Ok(Ok(Ok(true))) => {}
-        Ok(Ok(Ok(false))) => {
-            return Err(anyhow::anyhow!(
-                "[unauthenticated] LED command returned false, credentials may lack write permission"
-            ));
+        Ok(Ok(Ok(true))) => Ok(true),
+        Ok(Ok(Ok(false))) => Err(anyhow::anyhow!(
+            "[unauthenticated] LED command returned false, credentials may lack write permission"
+        )),
+        Ok(Ok(Err(e))) if is_unsupported_led_probe_error(&e) => {
+            tracing::warn!(
+                error = %e,
+                "LED probe unsupported by miner, skipping write-access check"
+            );
+            Ok(false)
         }
-        Ok(Ok(Err(e))) => {
-            return Err(anyhow::anyhow!(
-                "[unauthenticated] LED probe failed: {e}, credentials may lack write permission"
-            ));
-        }
-        Ok(Err(_)) => {
-            return Err(anyhow::anyhow!(
-                "[unavailable] LED probe timed out, cannot confirm write permission"
-            ));
-        }
-        Err(e) => {
-            return Err(anyhow::anyhow!(
-                "[unavailable] LED probe panicked: {e}, cannot confirm write permission"
-            ));
-        }
+        Ok(Ok(Err(e))) => Err(anyhow::anyhow!(
+            "[unauthenticated] LED probe failed: {e}, credentials may lack write permission"
+        )),
+        Ok(Err(_)) => Err(anyhow::anyhow!(
+            "[unavailable] LED probe timed out, cannot confirm write permission"
+        )),
+        Err(e) => Err(anyhow::anyhow!(
+            "[unavailable] LED probe panicked: {e}, cannot confirm write permission"
+        )),
     }
-    Ok(())
 }
 
 /// Probe write access via hostname check.
@@ -1638,6 +1646,45 @@ mod tests {
             assert!(err.to_string().contains("[unauthenticated]"));
             assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
         }
+    }
+
+    #[tokio::test]
+    async fn probe_led_skips_when_command_is_unsupported() {
+        let miner = ProbeLight {
+            calls: Default::default(),
+            result: Err(
+                "Command returned with error status: ASC 0 set failed: Unknown option: led",
+            ),
+        };
+
+        assert!(probe_led(&miner, true).await.is_ok());
+        assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
+    }
+
+    #[tokio::test]
+    async fn probe_led_still_rejects_authentication_errors() {
+        let miner = ProbeLight {
+            calls: Default::default(),
+            result: Err("authentication rejected"),
+        };
+
+        let err = probe_led(&miner, true).await.unwrap_err();
+
+        assert!(err.to_string().contains("[unauthenticated]"));
+        assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
+    }
+
+    #[tokio::test]
+    async fn recovery_led_skips_when_command_is_unsupported() {
+        let miner = ProbeLight {
+            calls: Default::default(),
+            result: Err(
+                "Command returned with error status: ASC 0 set failed: Unknown option: led",
+            ),
+        };
+
+        probe_recovery_led(&miner, Some(true)).await.unwrap();
+        assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
     }
 
     #[test]
