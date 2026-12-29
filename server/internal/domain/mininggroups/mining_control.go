@@ -445,6 +445,7 @@ func (s *Service) finishMining(ctx context.Context, q sqlc.Querier, row sqlc.Con
 		}
 		if existing, managed := bindings[step.MiningReview.Group.ID]; managed {
 			existing.Paused = !step.MiningReview.Mining
+			existing.ResumeAttempt = ""
 			bindings[step.MiningReview.Group.ID] = existing
 			var err error
 			row.Bindings, err = encode(bindings)

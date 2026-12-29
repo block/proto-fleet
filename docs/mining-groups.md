@@ -198,9 +198,13 @@ not include that board in your selection. Fleet replaces the pools in place
 and preserves group membership, mining state, and tuning. Other groups with
 custom settings stay separate even if they use the same configuration.
 Fleet cannot use this operation to rewrite Default or an unmanaged group.
-When you clear pools, Fleet also keeps unrelated tuned groups separate.
-Clearing requires known group membership. An installed board without a group
-can still join an ordinary group through an explicit assignment.
+
+When you clear pools on a complete tuned group, Fleet stops the group and
+leaves other tuned groups unchanged. When you assign pools to the cleared
+group again, Fleet resumes mining unless you explicitly paused the group.
+A regular pool edit preserves the stopped state of a tuned group. Clearing
+requires known group membership. An installed board without a group can
+still join an ordinary group through an explicit assignment.
 
 The planner returns one mutation at a time. It reuses the destination group,
 reconfigures an entire selected group in place where possible, and otherwise

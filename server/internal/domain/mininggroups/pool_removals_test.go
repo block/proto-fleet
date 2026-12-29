@@ -320,3 +320,113 @@ func TestBoardPoolRemovalInPlaceAndRevokedAuthority(t *testing.T) {
 		})
 	}
 }
+
+func TestTunedGroupReassignmentAfterClear(t *testing.T) {
+	for _, scenario := range []string{"restart and lost reply", "operator paused", "start permission revoked"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx, f := newIdleRetryFixture(t)
+			service, saved, firmware := newConfirmedSharedBoardApplication(t, ctx, f)
+			repo := f.service.sharedRepository
+			// Complete the inventory transition created by the fixture before manual mining control.
+			_, err := f.conn.ExecContext(ctx, `UPDATE pool_lifecycle_transition SET state='completed' WHERE device_id=$1`, f.target.DeviceID)
+			require.NoError(t, err)
+			reviewer := poolapplications.NewReviewer(f.service.pools, removalCapabilities{})
+			checker := poolapplications.NewChecker(f.conn, reviewer, firmware, f.service.secrets, f.service.pools)
+			f.service.WithPoolRemovals(checker)
+			service.WithChecker(checker)
+			settle := func() {
+				t.Helper()
+				for i := 0; i < 30 && active(f.state(t).Status); i++ {
+					f.reconcile(t, ctx)
+				}
+				require.Equal(t, "complete", f.state(t).Status, f.state(t).Message)
+			}
+			require.NoError(t, f.service.ExecutePoolConfiguration(ctx, f.target.OrganizationID, saved.Operation.ID, f.target.DeviceID))
+			settle()
+			group := &firmware.snapshot.Groups[1]
+			group.CustomPolicy = true
+			require.True(t, group.Mining)
+			target := poolconfigurations.AssignmentTarget{Kind: saved.Operation.Targets[0].Kind, ID: saved.Operation.Targets[0].ID, DeviceID: f.target.DeviceID}
+			var board int64
+			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT hashboard_id FROM hashboard_installation WHERE id=$1`, target.ID).Scan(&board))
+			selection := []int64{board}
+			if scenario == "operator paused" {
+				reviews, err := f.service.ReviewMining(ctx, nil, selection, false)
+				require.NoError(t, err)
+				require.Len(t, reviews, 1)
+				_, err = f.service.SetMining(ctx, reviews[0].Identifier, group.ID, reviews[0].Token, uuid.NewString(), selection, false)
+				require.NoError(t, err)
+				settle()
+				require.False(t, group.Mining)
+			}
+
+			removal, err := service.ReviewRemoval(ctx, "", target)
+			require.NoError(t, err)
+			require.True(t, removal.ClearSupported)
+			p, err := f.service.pools.AuthorizePoolConfiguration(ctx, sqlc.New(f.conn), "", poolconfigurations.Read)
+			require.NoError(t, err)
+			require.NoError(t, db.WithTransactionNoResult(ctx, f.conn, func(q sqlc.Querier) error {
+				return checker.EnqueueRemoval(ctx, q, p, removal.ID, false)
+			}))
+			worker := poolapplications.NewWorker(f.conn, repo, reviewer, firmware, f.service.secrets).WithRemovals(checker)
+			require.NoError(t, worker.Execute(ctx, f.target.OrganizationID, removal.ID, target))
+			settle()
+			require.False(t, group.Mining)
+			require.Empty(t, group.Pools)
+			require.Equal(t, "completed", mustRemoval(t, ctx, service, removal.ID).State)
+
+			review, err := service.ReviewBoards(ctx, "", saved.Configuration.ID, saved.Configuration.Version, poolconfigurations.BoardSelection{HashboardIDs: selection})
+			require.NoError(t, err)
+			reassigned, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) (poolconfigurations.ReviewedSave, error) {
+				return repo.ConfirmReview(ctx, q, p.Scope, p.ActorID, review.ID, f.service.sharedReviewer, nil)
+			})
+			require.NoError(t, err)
+			require.NoError(t, f.service.ExecutePoolConfiguration(ctx, f.target.OrganizationID, reassigned.Operation.ID, f.target.DeviceID))
+			f.reconcile(t, ctx) // Prepare the replacement.
+			f.reconcile(t, ctx) // Save the replacement receipt.
+			require.Len(t, group.Pools, 1)
+			require.False(t, group.Mining)
+			firmware.calls = nil
+			lost := &lostMiningReply{simulatedGroups: firmware}
+			f.service = NewService(f.conn, lost, f.service.pools, f.service.secrets).WithPoolConfigurations(repo, f.service.sharedReviewer).WithPoolRemovals(checker)
+			f.reconcile(t, ctx)
+			state := f.state(t)
+			switch scenario {
+			case "operator paused":
+				require.Equal(t, "complete", state.Status)
+			case "start permission revoked":
+				require.True(t, state.Step.Valid)
+				setMiningGroupPermissions(t, ctx, f, []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermPoolRead, authz.PermMinerUpdatePools, authz.PermMinerStopMining})
+				f.reconcile(t, ctx)
+				require.Equal(t, "failed", f.state(t).Status)
+				// A later operation must not inherit the interrupted start.
+				state.AttemptID.UUID = uuid.New()
+				snapshot, err := f.service.plannerSnapshot(ctx, f.service.queries, state, firmware.snapshot, nil)
+				require.NoError(t, err)
+				require.False(t, snapshot.Groups[1].resumeAfterClear)
+			case "restart and lost reply":
+				require.True(t, state.Step.Valid, "reassignment must prepare a start before completion")
+				revision := group.Revision
+				settle()
+				require.True(t, lost.lost)
+				require.True(t, group.Mining)
+				require.Equal(t, revision+1, group.Revision)
+				for _, call := range firmware.calls {
+					if !call.ReadOnly() {
+						require.Equal(t, "start", call.Action)
+						require.Equal(t, state.StepKey.UUID.String(), call.Key)
+						require.Equal(t, group.ID, call.GroupID)
+					}
+				}
+				var bindings map[string]binding
+				require.NoError(t, decode(f.state(t).Bindings, &bindings))
+				require.Empty(t, bindings[group.ID].ResumeAttempt)
+				return
+			}
+			require.False(t, group.Mining)
+			for _, call := range firmware.calls {
+				require.True(t, call.ReadOnly(), "unexpected %s", call.Action)
+			}
+		})
+	}
+}

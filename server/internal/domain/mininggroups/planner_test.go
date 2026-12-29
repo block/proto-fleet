@@ -255,4 +255,31 @@ func TestSharedClearRequiresCompleteTunedGroup(t *testing.T) {
 	require.Equal(t, Step{Kind: Stop, GroupID: "tuned", ExpectedRevision: 11, ConfigRevision: key}, step)
 	s.Groups[0].Members = nil
 	require.ErrorContains(t, ValidateAssignment(desired, s), "missing")
+
+	// Fleet stopped this group to clear its pools. Assign pools to it again.
+	group := &s.Groups[0]
+	group.Members = []string{"a"}
+	group.Mining = false
+	group.Revision++
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Done, step.Kind)
+	desired["a"] = "new"
+	require.NoError(t, ValidateAssignment(desired, s))
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Configure, GroupID: "tuned", ExpectedRevision: 12, ConfigRevision: "new"}, step)
+	group.resumeAfterClear = resumeAfterPoolChange(group.ConfigRevision, step.ConfigRevision, false, group.Paused)
+	group.ConfigRevision = step.ConfigRevision
+	group.Revision++
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Start, GroupID: "tuned", ExpectedRevision: 13, ConfigRevision: "new"}, step)
+	group.Members = []string{"a", "b"}
+	require.ErrorContains(t, ValidateAssignment(desired, s), "operator policy", "do not start an unselected member")
+	group.Members = []string{"a"}
+	group.Mining = true
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Done, step.Kind)
 }

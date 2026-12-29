@@ -519,7 +519,12 @@ func (s *Service) plannerSnapshot(ctx context.Context, q sqlc.Querier, row sqlc.
 			}
 			configured = poolsMatch(g.Pools, pools)
 		}
-		snapshot.Groups = append(snapshot.Groups, Group{ID: g.ID, Revision: g.Revision, ConfigRevision: b.ConfigID, Managed: managed, Configured: configured, Inherited: b.Inherited, Paused: b.Paused, Mining: g.Mining, CustomPolicy: g.CustomPolicy, Members: g.MACs})
+		snapshot.Groups = append(snapshot.Groups, Group{
+			ID: g.ID, Revision: g.Revision, ConfigRevision: b.ConfigID,
+			Managed: managed, Configured: configured, Inherited: b.Inherited, Paused: b.Paused,
+			Mining: g.Mining, CustomPolicy: g.CustomPolicy, Members: g.MACs,
+			resumeAfterClear: b.ResumeAttempt != "" && row.AttemptID.Valid && b.ResumeAttempt == row.AttemptID.UUID.String(),
+		})
 	}
 	return snapshot, nil
 }
@@ -672,7 +677,13 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 		if response.Group == nil || response.Group.ID != request.GroupID {
 			return s.block(ctx, q, row, "Waiting for a valid pool configuration receipt")
 		}
-		bindings[request.GroupID] = binding{ConfigID: step.ConfigID, Configured: true, Paused: bindings[request.GroupID].Paused}
+		previous := bindings[request.GroupID]
+		updated := binding{ConfigID: step.ConfigID, Configured: true, Paused: previous.Paused}
+		attempt := row.AttemptID.UUID.String()
+		if !response.Group.Mining && resumeAfterPoolChange(previous.ConfigID, step.ConfigID, previous.ResumeAttempt == attempt, previous.Paused) {
+			updated.ResumeAttempt = attempt
+		}
+		bindings[request.GroupID] = updated
 		if !poolconfigurations.IsClearedPoolIntent(step.ConfigID) && poolsMatch(response.Group.Pools, request.Pools) {
 			if err := q.RetainAppliedPoolGroupIntents(ctx, sqlc.RetainAppliedPoolGroupIntentsParams{OrganizationID: row.OrganizationID, PhysicalAttemptID: row.AttemptID, GroupSnapshotID: sql.NullString{String: step.ConfigID, Valid: true}, MacAddresses: response.Group.MACs}); err != nil {
 				return err
@@ -685,6 +696,10 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 	case "start":
 		if response.Group == nil || response.Group.ID != request.GroupID || !response.Group.Mining {
 			return s.block(ctx, q, row, "Waiting for a valid mining intent receipt")
+		}
+		if current, ok := bindings[request.GroupID]; ok {
+			current.ResumeAttempt = ""
+			bindings[request.GroupID] = current
 		}
 	case operationActivate:
 		if !response.Enabled {

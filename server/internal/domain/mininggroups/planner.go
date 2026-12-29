@@ -24,6 +24,8 @@ const (
 // ConfigRevision identifies a Fleet configuration, never a hash of credentials.
 // Managed and Configured come from durable Fleet application receipts, not names.
 type Group struct {
+	resumeAfterClear bool
+
 	Paused         bool     `json:"paused,omitempty"`
 	ID             string   `json:"id"`
 	Revision       int64    `json:"revision"`
@@ -212,6 +214,13 @@ func Plan(desired map[string]string, observed Snapshot) (Step, error) {
 	return Step{Kind: Done}, nil
 }
 
+// A pool edit must preserve an existing stop. Replacing cleared pools is the
+// exception. Keep that intent if the same attempt must replace the pools again.
+func resumeAfterPoolChange(previous, next string, pending, paused bool) bool {
+	return !paused && !poolconfigurations.IsClearedPoolIntent(next) &&
+		(poolconfigurations.IsClearedPoolIntent(previous) || pending)
+}
+
 // planCustomPools keeps each tuned group independent, even when several groups
 // use the same configuration. Remove its members from ordinary consolidation.
 func planCustomPools(groups []Group, targets, remaining map[string]string) (Step, error) {
@@ -239,16 +248,21 @@ func planCustomPools(groups []Group, targets, remaining map[string]string) (Step
 			continue
 		}
 		matched := g.Managed && g.Configured && g.ConfigRevision == key && (g.ID != "default" || g.Inherited)
-		if matched && !(poolconfigurations.IsClearedPoolIntent(key) && g.Mining) {
-			continue
+		kind := Configure
+		if matched {
+			switch {
+			case poolconfigurations.IsClearedPoolIntent(key) && g.Mining:
+				kind = Stop
+			case !poolconfigurations.IsClearedPoolIntent(key) && g.resumeAfterClear && !g.Paused && !g.Mining:
+				kind = Start
+			default:
+				continue
+			}
 		}
 		if !g.Managed || g.ID == "default" || selected != len(g.Members) {
 			return Step{}, &unsupportedAssignmentError{"moving boards with custom operator policy requires operator policy review"}
 		}
-		if matched {
-			return Step{Kind: Stop, GroupID: g.ID, ExpectedRevision: g.Revision, ConfigRevision: key}, nil
-		}
-		return Step{Kind: Configure, GroupID: g.ID, ExpectedRevision: g.Revision, ConfigRevision: key}, nil
+		return Step{Kind: kind, GroupID: g.ID, ExpectedRevision: g.Revision, ConfigRevision: key}, nil
 	}
 	// A pool-only edit of tuned groups must not reconcile unrelated groups.
 	if tunedTargets == len(targets) {

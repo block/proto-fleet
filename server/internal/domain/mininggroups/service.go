@@ -59,6 +59,8 @@ type State struct {
 	CanReturnToDefault        bool
 }
 type binding struct {
+	// Only the assignment that replaced cleared pools may resume the group.
+	ResumeAttempt string `json:"resume_attempt,omitempty"`
 	// An explicit group stop must survive later pool reconciliation.
 	Paused     bool   `json:"paused,omitempty"`
 	ConfigID   string `json:"config_id"`
