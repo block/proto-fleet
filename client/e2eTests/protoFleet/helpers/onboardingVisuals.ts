@@ -270,11 +270,12 @@ export class OnboardingVisualHelper {
     await this.waitForCompleteSetupModuleReady();
   }
 
-  async captureCompleteSetupModule() {
+  async captureCompleteSetupModule(minersNeedingPools: number) {
     const { homePage, snapshots } = this.deps;
-    const module = homePage.getCompleteSetupModule();
+    // The miners report one at a time after pairing, so wait for the final count.
+    await homePage.validateMinersNeedingPools(minersNeedingPools);
     await this.waitForCompleteSetupModuleReady();
-    await snapshots.captureLocator(module, VISUAL_SNAPSHOTS.completeSetup, { maxDiffPixels: 5000 });
+    await snapshots.captureLocator(homePage.getCompleteSetupModule(), VISUAL_SNAPSHOTS.completeSetup);
   }
 
   async openSingleProtoRigActionsMenu() {

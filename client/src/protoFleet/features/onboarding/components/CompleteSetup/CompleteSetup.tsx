@@ -14,6 +14,15 @@ import Button from "@/shared/components/Button";
 import { useReactiveLocalStorage } from "@/shared/hooks/useReactiveLocalStorage";
 import { countLabel } from "@/shared/utils/countLabel";
 
+const STATUS_POLL_INITIAL_DELAY_MS = 1_000;
+const STATUS_POLL_INTERVAL_MS = 2_000;
+// By default, the server reads the status of each miner at least every 20
+// seconds. If the count stays the same for that time, all miners have reported.
+const MAX_UNCHANGED_STATUS_POLLS = 10;
+// Limits the polling when the count does not settle, for example because miners
+// without a pool go online and offline.
+const MAX_STATUS_POLLS = 60;
+
 type TaskCardProps = {
   icon: ReactNode;
   title: string;
@@ -204,13 +213,20 @@ const CompleteSetup = ({
   // State for showing pool selection modal
   const [showPoolSelectionModal, setShowPoolSelectionModal] = useState(false);
 
-  // State for tracking when we're polling after pool assignment
-  const [isRefreshingEquipment, setIsRefreshingEquipment] = useState(false);
+  // The active polling cycle. Null when no cycle is active. The first change of
+  // the pool count is the first report. `hasReport` stays true if the count
+  // then returns to its start value.
+  const [pollingCycle, setPollingCycle] = useState<{ startCount: number; hasReport: boolean } | null>(null);
+  if (pollingCycle && !pollingCycle.hasReport && pollingCycle.startCount !== poolNeededCount) {
+    setPollingCycle({ ...pollingCycle, hasReport: true });
+  }
+  const isAwaitingFirstReport = pollingCycle?.hasReport === false;
+  const isPoolCountSettling = pollingCycle?.hasReport === true;
 
-  // Store cleanup function to stop polling when status is detected
-  const pollingCleanupRef = useRef<(() => void) | null>(null);
-  // Track pool count when polling starts to detect changes
-  const poolCountWhenPollingStartedRef = useRef<number | null>(null);
+  // Stops the active polling cycle
+  const stopPollingRef = useRef<(() => void) | null>(null);
+  // Polls since the pool count changed
+  const unchangedPollsRef = useRef(0);
   const refetchMiners = onRefetchMiners;
 
   // Track latest poolNeededCount to avoid stale closure in callbacks
@@ -219,66 +235,57 @@ const CompleteSetup = ({
     poolNeededCountRef.current = poolNeededCount;
   }, [poolNeededCount]);
 
-  // Polls for status updates with fixed 2s intervals after 1s initial delay.
-  // Returns cleanup function to cancel pending polls.
+  // Polls for status updates after pairing or pool assignment. Miners report
+  // one at a time, so the count can change more than once. The polling stops
+  // when the count settles, or when no miner needs a pool.
+  // Returns a function that stops the polling.
   const pollForStatusUpdates = useCallback(() => {
-    setIsRefreshingEquipment(true);
-    poolCountWhenPollingStartedRef.current = poolNeededCountRef.current;
+    stopPollingRef.current?.();
+    setPollingCycle({ startCount: poolNeededCountRef.current, hasReport: false });
+    unchangedPollsRef.current = 0;
 
     let pollCount = 0;
-    const maxPolls = 10;
-    const pollIntervalMs = 2000;
-    const initialDelayMs = 1000;
-    const timeouts: ReturnType<typeof setTimeout>[] = [];
-    let cancelled = false;
+    let stopped = false;
 
-    const resetPollingState = () => {
-      pollingCleanupRef.current = null;
-      poolCountWhenPollingStartedRef.current = null;
-      setIsRefreshingEquipment(false);
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(timeout);
+      stopPollingRef.current = null;
+      setPollingCycle(null);
     };
 
     const poll = () => {
-      if (cancelled) return;
-
       refetchAuthNeededMiners();
       refetchPoolNeededCount();
       pollCount += 1;
+      unchangedPollsRef.current += 1;
 
-      if (pollCount < maxPolls) {
-        timeouts.push(setTimeout(poll, pollIntervalMs));
+      if (unchangedPollsRef.current < MAX_UNCHANGED_STATUS_POLLS && pollCount < MAX_STATUS_POLLS) {
+        timeout = setTimeout(poll, STATUS_POLL_INTERVAL_MS);
       } else {
-        // Max polls reached - finalize and reset
-        resetPollingState();
+        stop();
       }
     };
 
-    // Initial delay gives backend time to process updates
-    timeouts.push(setTimeout(poll, initialDelayMs));
+    // The initial delay gives the server time to process updates.
+    let timeout = setTimeout(poll, STATUS_POLL_INITIAL_DELAY_MS);
 
-    const cleanup = () => {
-      cancelled = true;
-      timeouts.forEach(clearTimeout);
-      resetPollingState();
-    };
-
-    pollingCleanupRef.current = cleanup;
-    return cleanup;
+    stopPollingRef.current = stop;
+    return stop;
   }, [refetchAuthNeededMiners, refetchPoolNeededCount]);
 
   useEffect(() => {
-    if (
-      pollingCleanupRef.current &&
-      poolCountWhenPollingStartedRef.current !== null &&
-      poolCountWhenPollingStartedRef.current !== poolNeededCount
-    )
-      pollingCleanupRef.current();
+    unchangedPollsRef.current = 0;
+    if (poolNeededCount === 0) {
+      stopPollingRef.current?.();
+    }
   }, [poolNeededCount]);
 
   // Ensure polling is cleaned up if the component unmounts while polling is active
   useEffect(() => {
     return () => {
-      pollingCleanupRef.current?.();
+      stopPollingRef.current?.();
     };
   }, []);
 
@@ -360,7 +367,8 @@ const CompleteSetup = ({
 
                         setShowPoolSelectionModal(true);
                       }}
-                      isLoading={isLoadingPoolNeeded || isRefreshingEquipment}
+                      // While the count settles, the polls must not disable the button again.
+                      isLoading={isAwaitingFirstReport || (isLoadingPoolNeeded && !isPoolCountSettling)}
                     />
                   </motion.div>
                 ) : null}
