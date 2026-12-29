@@ -329,7 +329,7 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 		}
 		if assigned {
 			state = resultVerified
-			if readback.UnsupportedPolicy || !slices.Equal(readback.Pools, expected) {
+			if readback.UnsupportedPoolSettings || !slices.Equal(readback.Pools, expected) {
 				state, code = resultDifferent, codeSettingsDiffer
 			}
 		}

@@ -282,7 +282,8 @@ func (s *Service) groupCredentials(ctx context.Context, q sqlc.Querier, orgID, d
 
 // Every new mutation rechecks the initiating user's current account authority,
 // ownership and exact physical installation. Receipt polling stays read-only.
-func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState) (bool, error) {
+// Record the reviewed boards separately from retained controller-wide intent.
+func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, applyTargets map[string]string) (bool, error) {
 	targets, err := q.ListPoolGroupAttemptTargets(ctx, sqlc.ListPoolGroupAttemptTargetsParams{OrganizationID: row.OrganizationID, PhysicalAttemptID: row.AttemptID})
 	if err != nil {
 		return false, err
@@ -339,6 +340,10 @@ func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, r
 		if len(boards) != 1 || boards[0].MacAddress != saved.Board.MAC || boards[0].DeviceID != row.DeviceID || boards[0].WorkerName != saved.Board.WorkerName || boards[0].WorkerNameSet != saved.Board.WorkerNameSet || boards[0].WorkerNameMode != saved.Board.WorkerNameMode || boards[0].InheritedWorkerName != saved.Board.InheritedWorkerName {
 			return true, newWorkflowChangedError("Board installation or worker settings changed. Review the boards again.")
 		}
+		if _, duplicate := applyTargets[saved.Board.MAC]; duplicate || !target.GroupSnapshotID.Valid || target.GroupSnapshotID.String == "" {
+			return true, newWorkflowChangedError("Board assignment changed. Review the boards again.")
+		}
+		applyTargets[saved.Board.MAC] = target.GroupSnapshotID.String
 	}
 	return true, nil
 }

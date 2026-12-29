@@ -467,3 +467,59 @@ func TestSharedBoardApplicationActivityRetainsControllerSite(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedPoolEditPreservesCustomGroups(t *testing.T) {
+	ctx, f := newIdleRetryFixture(t)
+	service, saved, firmware := newConfirmedSharedBoardApplication(t, ctx, f)
+	checker := poolapplications.NewChecker(f.conn, f.service.sharedReviewer, firmware, f.service.secrets, f.service.pools)
+	service.WithChecker(checker)
+	require.NoError(t, f.service.ExecutePoolConfiguration(ctx, f.target.OrganizationID, saved.Operation.ID, f.target.DeviceID))
+	_, snapshot := addRetainedBoard(t, ctx, f, saved)
+	// Both boards have the same saved intent. Only the first group is Fleet-managed and selected.
+	neighbor := sdk.MiningGroup{ID: "imported", Revision: 4, CustomPolicy: true, Mining: true, MACs: []string{historicalBoardMAC}}
+	firmware.snapshot.Groups = []sdk.MiningGroup{
+		{ID: "default", Revision: 1},
+		{ID: "configured", Revision: 10, CustomPolicy: true, Mining: true, MACs: []string{"02:00:00:00:00:01"}, Pools: []sdk.MiningGroupPool{{ID: 38, URL: "stratum+tcp://pool.example:3333", Username: "old", Enabled: true}}},
+		neighbor,
+	}
+	bindings, err := encode(map[string]binding{"configured": {ConfigID: snapshot, Configured: true}})
+	require.NoError(t, err)
+	_, err = f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET bindings=$1 WHERE device_id=$2`, bindings, f.target.DeviceID)
+	require.NoError(t, err)
+	firmware.calls = nil
+	for i := 0; i < 10 && active(f.state(t).Status); i++ {
+		f.reconcile(t, ctx)
+	}
+	state := f.state(t)
+	require.Equal(t, "complete", state.Status, state.Message)
+	var writes []sdk.MiningGroupRequest
+	for _, call := range firmware.calls {
+		if !call.ReadOnly() {
+			writes = append(writes, call)
+		}
+	}
+	require.Len(t, writes, 1)
+	require.Equal(t, actionReplacePools, writes[0].Action)
+	require.Equal(t, "configured", writes[0].GroupID)
+	require.EqualValues(t, 10, writes[0].Revision)
+	require.Equal(t, []int32{38}, writes[0].PoolIDs)
+	require.Equal(t, neighbor, firmware.snapshot.Groups[2])
+	require.True(t, firmware.snapshot.Groups[1].CustomPolicy)
+	require.True(t, firmware.snapshot.Groups[1].Mining)
+	target := saved.Operation.Targets[0]
+	checked, err := service.CheckConfiguration(ctx, "", saved.Configuration.ID, poolconfigurations.AssignmentTarget{Kind: target.Kind, ID: target.ID})
+	require.NoError(t, err)
+	require.Equal(t, "verified", checked.State)
+	require.Equal(t, checked.Expected, checked.Reported)
+
+	// Settle the placement transition created by the fixture before scheduled reads.
+	_, err = f.conn.ExecContext(ctx, `UPDATE pool_lifecycle_transition SET state='superseded' WHERE device_id=$1`, f.target.DeviceID)
+	require.NoError(t, err)
+	for _, tc := range []struct{ worker, state string }{{"other", "different"}, {"worker", "verified"}} {
+		firmware.snapshot.Groups[1].Pools[0].Username = tc.worker
+		require.NoError(t, checker.CheckControllerPools(ctx, f.target.DeviceID))
+		var status string
+		require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT state FROM pool_hashboard_readback WHERE installation_id=$1`, target.ID).Scan(&status))
+		require.Equal(t, tc.state, status)
+	}
+}

@@ -172,3 +172,65 @@ func TestPoolWorkPreservesExplicitGroupStop(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, Transfer, step.Kind, "new members keep the destination group's stopped state")
 }
+
+func TestSharedApplyKeepsTunedGroupsSeparate(t *testing.T) {
+	s := Snapshot{Enabled: true, MaxGroups: 4, applyTargets: map[string]string{"a": "new", "b": "new"}, Groups: []Group{
+		{ID: "a", Revision: 10, Managed: true, CustomPolicy: true, Members: []string{"a"}, ConfigRevision: "old", Configured: true},
+		{ID: "b", Managed: true, CustomPolicy: true, Members: []string{"b"}, ConfigRevision: "new", Configured: true},
+		{ID: "c", CustomPolicy: true, Members: []string{"c"}},
+		{ID: "ordinary", Managed: true, Members: []string{"d"}, ConfigRevision: "new", Configured: true},
+	}}
+	desired := map[string]string{"a": "new", "b": "new", "c": "new", "d": "new"}
+	require.NoError(t, ValidateAssignment(desired, s))
+	step, err := Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Step{Kind: Configure, GroupID: "a", ExpectedRevision: 10, ConfigRevision: "new"}, step)
+	s.Groups[0].ConfigRevision = "new"
+	step, err = Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Done, step.Kind, "do not merge groups or start a stopped group")
+	require.Len(t, desired, 4)
+}
+
+func TestSharedApplyProtectsTunedMembers(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		id      string
+		managed bool
+		targets map[string]string
+	}{
+		{"retained intent does not select sibling", "owned", true, map[string]string{"a": "new"}},
+		{"different revisions", "owned", true, map[string]string{"a": "new", "b": "other"}},
+		{"unmanaged", "imported", false, map[string]string{"a": "new", "b": "new"}},
+		{"default", "default", true, map[string]string{"a": "new", "b": "new"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Snapshot{Enabled: true, MaxGroups: 3, applyTargets: tc.targets, Groups: []Group{
+				{ID: tc.id, Managed: tc.managed, CustomPolicy: true, Members: []string{"a", "b"}},
+			}}
+			desired := map[string]string{"a": "new", "b": "new"}
+			if tc.targets["b"] != "" {
+				desired["b"] = tc.targets["b"]
+			}
+			require.ErrorContains(t, ValidateAssignment(desired, s), "operator policy")
+		})
+	}
+}
+
+func TestSharedApplyCountsTunedGroupsButDoesNotReuseThem(t *testing.T) {
+	s := Snapshot{Enabled: true, MaxGroups: 2, applyTargets: map[string]string{"a": "new"}, Groups: []Group{
+		{ID: "default", Members: []string{"a"}},
+		{ID: "tuned", Managed: true, CustomPolicy: true, Members: []string{"b"}, ConfigRevision: "new", Configured: true},
+	}}
+	desired := map[string]string{"a": "new", "b": "new"}
+	require.ErrorContains(t, ValidateAssignment(desired, s), "capacity")
+	s.MaxGroups++
+	require.NoError(t, ValidateAssignment(desired, s))
+	step, err := Plan(desired, s)
+	require.NoError(t, err)
+	require.Equal(t, Create, step.Kind)
+	s.applyTargets["b"] = "new"
+	s.Groups[1].Configured = false
+	s.MaxGroups--
+	require.ErrorContains(t, ValidateAssignment(desired, s), "capacity", "detect a later failure before the first pool write")
+}

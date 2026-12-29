@@ -160,6 +160,10 @@ match the intended configuration. Passwords are compared when firmware exposes
 them; write-only passwords do not prevent verification. A failed readback remains
 unverified.
 
+Custom power and tuning settings do not affect pool verification. Fleet reports
+a difference if a pool is disabled or has a share weight. It also reports a
+difference if the pool order, URL, or username differs from the saved settings.
+
 ## Pairing, import, and worker names
 
 Ordinary miners have a Fleet worker name independent of shared pool configurations.
@@ -180,12 +184,18 @@ Imported fixed pool usernames retain the full username without an inferred suffi
 
 ## Reconciliation and recovery
 
-After shared assignment confirmation, the worker projects the complete sequence
-with the same planner used for reconciliation, before admitting a controller
-workflow. Unsupported custom-policy moves or insufficient group capacity mark
-the accepted operation failed without dispatching firmware writes. Whole-group pool changes that preserve
-custom policy remain supported. A pending controller transfer requires a refresh
-after it finishes before a new assignment can be accepted.
+After you confirm a shared assignment, Fleet checks the complete sequence before
+the first controller write. If a move would change custom policy or exceed group
+capacity, Fleet fails the operation without a write. If a transfer is pending,
+wait for it to finish and refresh the controller.
+
+To change pools on a Fleet-managed group with custom power or tuning settings,
+select every board in that group. All selected members must use the same
+configuration and rendered username. A saved assignment on another board does
+not include that board in your selection. Fleet replaces the pools in place
+and preserves group membership, mining state, and tuning. Other groups with
+custom settings stay separate even if they use the same configuration.
+Fleet cannot use this operation to rewrite Default or an unmanaged group.
 
 The planner returns one mutation at a time. It reuses the destination group,
 reconfigures an entire selected group in place where possible, and otherwise

@@ -254,7 +254,8 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			if row.OperationKind == operationDeactivate {
 				permission = authz.PermMinerDeactivateMiningGroups
 			}
-			shared, authorityErr := s.authorizeSharedWorkflow(ctx, q, row)
+			applyTargets := make(map[string]string)
+			shared, authorityErr := s.authorizeSharedWorkflow(ctx, q, row, applyTargets)
 			if authorityErr == nil && !shared {
 				authorityErr = authorize(ctx, q, row.ActorID.Int64, orgID, target.SiteID, permission, authz.PermMinerStartMining, authz.PermMinerStopMining)
 			}
@@ -327,6 +328,7 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			if shared && observed.Suspended {
 				return s.block(ctx, q, row, "Controller is suspended with unfinished work; waiting for a settled observation")
 			}
+			snapshot.applyTargets = applyTargets
 			step, err := Plan(desired, snapshot)
 			if err == nil && step.Kind != Wait && step.Kind != Done {
 				// A changed policy may block a later transfer even when this next

@@ -36,10 +36,13 @@ type Group struct {
 	Members        []string `json:"members"`
 }
 type Snapshot struct {
-	Enabled   bool    `json:"enabled"`
-	MaxGroups int     `json:"max_groups"`
-	Pending   bool    `json:"pending"`
-	Groups    []Group `json:"groups"`
+	// Only shared pool applications have reviewed targets. Rebuild these on
+	// each pass from the authorized attempt, never from saved assignments.
+	applyTargets map[string]string
+	Enabled      bool    `json:"enabled"`
+	MaxGroups    int     `json:"max_groups"`
+	Pending      bool    `json:"pending"`
+	Groups       []Group `json:"groups"`
 }
 
 // An unsupported assignment requires a new request or an operator policy
@@ -99,6 +102,20 @@ func Plan(desired map[string]string, observed Snapshot) (Step, error) {
 		}
 		remaining[mac] = key
 	}
+	if len(observed.applyTargets) > 0 {
+		for mac, key := range observed.applyTargets {
+			if desired[mac] != key || key == "" || membership[mac].ID == "" {
+				return Step{}, fmt.Errorf("selected board or pool configuration is missing")
+			}
+		}
+		// A tuned group is never a destination for other boards. The controller
+		// still counts it against capacity, even when it needs no pool write.
+		step, err := planCustomPools(groups, observed.applyTargets, remaining)
+		if err != nil || step.Kind != "" {
+			return step, err
+		}
+		groups = slices.DeleteFunc(groups, func(g Group) bool { return g.CustomPolicy })
+	}
 	desired = remaining
 	keys := make([]string, 0, len(desired))
 	for mac, key := range desired {
@@ -149,7 +166,7 @@ func Plan(desired map[string]string, observed Snapshot) (Step, error) {
 					return Step{}, &unsupportedAssignmentError{"splitting a group with custom operator policy requires operator policy review"}
 				}
 			}
-			if observed.MaxGroups <= 0 || len(groups) >= observed.MaxGroups {
+			if observed.MaxGroups <= 0 || len(observed.Groups) >= observed.MaxGroups {
 				return Step{}, &unsupportedAssignmentError{"mining group capacity reached"}
 			}
 			return Step{Kind: Create, ConfigRevision: key}, nil
@@ -191,4 +208,42 @@ func Plan(desired map[string]string, observed Snapshot) (Step, error) {
 		}
 	}
 	return Step{Kind: Done}, nil
+}
+
+// planCustomPools keeps each tuned group independent, even when several groups
+// use the same configuration. Remove its members from ordinary consolidation.
+func planCustomPools(groups []Group, targets, remaining map[string]string) (Step, error) {
+	tunedTargets := 0
+	for _, g := range groups {
+		if !g.CustomPolicy {
+			continue
+		}
+		var key string
+		selected := 0
+		for _, mac := range g.Members {
+			delete(remaining, mac)
+			want, ok := targets[mac]
+			if !ok {
+				continue
+			}
+			if key != "" && key != want {
+				return Step{}, &unsupportedAssignmentError{"splitting a group with custom operator policy requires operator policy review"}
+			}
+			key = want
+			selected++
+		}
+		tunedTargets += selected
+		if selected == 0 || (g.Managed && g.Configured && g.ConfigRevision == key && (g.ID != "default" || g.Inherited)) {
+			continue
+		}
+		if !g.Managed || g.ID == "default" || selected != len(g.Members) {
+			return Step{}, &unsupportedAssignmentError{"moving boards with custom operator policy requires operator policy review"}
+		}
+		return Step{Kind: Configure, GroupID: g.ID, ExpectedRevision: g.Revision, ConfigRevision: key}, nil
+	}
+	// A pool-only edit of tuned groups must not reconcile unrelated groups.
+	if tunedTargets == len(targets) {
+		return Step{Kind: Done}, nil
+	}
+	return Step{}, nil
 }
