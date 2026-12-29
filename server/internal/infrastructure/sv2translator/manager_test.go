@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -1179,4 +1180,90 @@ func TestManagerRetriesStartupWhenVIPAddressBecomesAvailable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, fmt.Sprintf("stratum+tcp://127.0.0.1:%d", port), localURL)
 	assert.GreaterOrEqual(t, attempts.Load(), int32(3))
+}
+
+func TestManagerSlowRouteStartupDoesNotBlockUnrelatedLiveRoutesOrContextCancellation(t *testing.T) {
+	conn := dbtest.GetTestDB(t)
+	q := sqlc.New(conn)
+	orgID, err := q.CreateOrganization(t.Context(), sqlc.CreateOrganizationParams{
+		OrgID: uuid.NewString(),
+		Name:  "SV2 Concurrent Startup Org",
+	})
+	require.NoError(t, err)
+
+	basePort := reserveBridgeTestPort(t)
+	for range 20 {
+		ln, listenErr := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(basePort+1))))
+		if listenErr == nil {
+			_ = ln.Close()
+			break
+		}
+		basePort = reserveBridgeTestPort(t)
+	}
+	store, err := NewSQLRouteStoreWithPortRange(conn, basePort, basePort+4)
+	require.NoError(t, err)
+
+	liveUpstream := "stratum2+tcp://live-route.example.com:3336/" + testAuthorityKey
+	slowUpstream := "stratum2+tcp://slow-route.example.com:3336/" + testAuthorityKey
+
+	slowEntered := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	baseStarter := tcpFakeStarter(t, nil)
+	starter := func(bin, cfgPath string) (func() error, func(), error) {
+		raw, readErr := os.ReadFile(cfgPath) // #nosec G304 -- test-created temp config path.
+		if readErr == nil && strings.Contains(string(raw), "slow-route.example.com") {
+			close(slowEntered)
+			<-releaseSlow
+		}
+		return baseStarter(bin, cfgPath)
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		PortMin:       basePort,
+		PortMax:       basePort + 4,
+		StartTimeout:  3 * time.Second,
+	}, store, starter)
+	require.NoError(t, err)
+	t.Cleanup(mgr.stopAll)
+
+	// 1. Start the live route first so it is already listening.
+	liveURL, _, err := mgr.EnsureRoute(t.Context(), orgID, liveUpstream, "alice", "127.0.0.1")
+	require.NoError(t, err)
+
+	// 2. Launch a brand-new slow route that blocks for >500ms during startup.
+	slowDone := make(chan error, 1)
+	go func() {
+		_, _, slowErr := mgr.EnsureRoute(t.Context(), orgID, slowUpstream, "bob", "127.0.0.1")
+		slowDone <- slowErr
+	}()
+	<-slowEntered
+
+	// 3. A request for the unrelated already-live route with a 100ms deadline
+	// must complete immediately without queuing behind the slow startup.
+	liveCtx, cancelLive := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancelLive()
+	startLive := time.Now()
+	gotLiveURL, _, err := mgr.EnsureRoute(liveCtx, orgID, liveUpstream, "alice", "127.0.0.1")
+	liveElapsed := time.Since(startLive)
+	require.NoError(t, err)
+	assert.Equal(t, liveURL, gotLiveURL)
+	assert.Less(t, liveElapsed, 100*time.Millisecond)
+
+	// 4. A concurrent caller for the SAME slow route with a 80ms deadline must
+	// observe its own context cancellation promptly instead of blocking until releaseSlow.
+	sameCtx, cancelSame := context.WithTimeout(t.Context(), 80*time.Millisecond)
+	defer cancelSame()
+	startSame := time.Now()
+	_, _, sameErr := mgr.EnsureRoute(sameCtx, orgID, slowUpstream, "bob", "127.0.0.1")
+	sameElapsed := time.Since(startSame)
+	require.ErrorIs(t, sameErr, context.DeadlineExceeded)
+	assert.Less(t, sameElapsed, 250*time.Millisecond)
+
+	// 5. Release the slow route and confirm the original startup finishes cleanly.
+	close(releaseSlow)
+	require.NoError(t, <-slowDone)
 }

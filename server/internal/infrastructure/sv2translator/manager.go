@@ -74,6 +74,17 @@ type activeRoute struct {
 	lastUsed   time.Time
 }
 
+type routeKey struct {
+	organizationID int64
+	upstreamURL    string
+	username       string
+}
+
+type routeGate struct {
+	sem  chan struct{}
+	refs int
+}
+
 type Manager struct {
 	cfg               Config
 	routes            RouteStore
@@ -90,11 +101,13 @@ type Manager struct {
 	restartDelay      time.Duration
 	starter           ProcessStarter
 
-	allocMu  sync.Mutex
-	mu       sync.Mutex
-	stopped  bool
-	active   map[int32]*activeRoute
-	stopping map[int32]*activeRoute
+	allocMu    sync.Mutex
+	gateMu     sync.Mutex
+	routeGates map[routeKey]*routeGate
+	mu         sync.Mutex
+	stopped    bool
+	active     map[int32]*activeRoute
+	stopping   map[int32]*activeRoute
 }
 
 func NewManager(cfg Config, routes RouteStore) (*Manager, error) {
@@ -188,6 +201,7 @@ func newManager(cfg Config, routes RouteStore, starter ProcessStarter) (*Manager
 		portQuarantine:    defaultPortQuarantine,
 		restartDelay:      restartBackoff,
 		starter:           starter,
+		routeGates:        make(map[routeKey]*routeGate),
 		active:            make(map[int32]*activeRoute),
 		stopping:          make(map[int32]*activeRoute),
 	}, nil
@@ -224,33 +238,117 @@ func (m *Manager) EnsureRoute(
 	return formatLocalURL(host, route.ListenPort), localPoolPassword, nil
 }
 
+func (m *Manager) acquireRouteGate(ctx context.Context, key routeKey) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("waiting for SV2 translation bridge route allocation: %w", err)
+	}
+	m.gateMu.Lock()
+	gate := m.routeGates[key]
+	if gate == nil {
+		gate = &routeGate{sem: make(chan struct{}, 1)}
+		gate.sem <- struct{}{}
+		m.routeGates[key] = gate
+	}
+	gate.refs++
+	m.gateMu.Unlock()
+
+	select {
+	case <-gate.sem:
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				gate.sem <- struct{}{}
+				m.gateMu.Lock()
+				gate.refs--
+				if gate.refs == 0 {
+					delete(m.routeGates, key)
+				}
+				m.gateMu.Unlock()
+			})
+		}, nil
+	case <-ctx.Done():
+		m.gateMu.Lock()
+		gate.refs--
+		if gate.refs == 0 {
+			delete(m.routeGates, key)
+		}
+		m.gateMu.Unlock()
+		return nil, fmt.Errorf("waiting for SV2 translation bridge route allocation: %w", ctx.Err())
+	}
+}
+
+func (m *Manager) allocateStoreRoute(
+	ctx context.Context,
+	organizationID int64,
+	upstreamURL string,
+	username string,
+	excluded []int32,
+) (Route, bool, error) {
+	m.allocMu.Lock()
+	defer m.allocMu.Unlock()
+	return m.routes.Allocate(ctx, organizationID, upstreamURL, username, excluded)
+}
+
+func (m *Manager) releaseStoreNewPort(
+	ctx context.Context,
+	organizationID int64,
+	upstreamURL string,
+	username string,
+	listenPort int32,
+) error {
+	m.allocMu.Lock()
+	defer m.allocMu.Unlock()
+	return m.routes.ReleaseNewPort(ctx, organizationID, upstreamURL, username, listenPort)
+}
+
+func (m *Manager) isPortActive(port int32) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.active[port]
+	if entry == nil {
+		return false
+	}
+	select {
+	case <-entry.stopped:
+		return false
+	default:
+		return true
+	}
+}
+
 func (m *Manager) allocateAndEnsureProcess(
 	ctx context.Context,
 	organizationID int64,
 	upstreamURL string,
 	username string,
 ) (Route, error) {
-	m.allocMu.Lock()
+	releaseGate, err := m.acquireRouteGate(ctx, routeKey{
+		organizationID: organizationID,
+		upstreamURL:    upstreamURL,
+		username:       username,
+	})
+	if err != nil {
+		return Route{}, err
+	}
+	defer releaseGate()
+
 	var excluded []int32
 	for {
-		route, newlyAllocated, err := m.routes.Allocate(ctx, organizationID, upstreamURL, username, excluded)
+		route, newlyAllocated, err := m.allocateStoreRoute(ctx, organizationID, upstreamURL, username, excluded)
 		if err != nil {
-			m.allocMu.Unlock()
 			return Route{}, fmt.Errorf("allocate SV2 translator route: %w", err)
 		}
 		if m.enforcePortRange && (route.ListenPort < m.portMin || route.ListenPort > m.portMax) {
 			if newlyAllocated {
 				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				_ = m.routes.ReleaseNewPort(releaseCtx, organizationID, upstreamURL, username, route.ListenPort)
+				_ = m.releaseStoreNewPort(releaseCtx, organizationID, upstreamURL, username, route.ListenPort)
 				cancel()
 			}
-			m.allocMu.Unlock()
 			return Route{}, fmt.Errorf("allocated SV2 translator port %d is outside configured range %d-%d", route.ListenPort, m.portMin, m.portMax)
 		}
 		if !newlyAllocated {
 			// Preserve port mappings that already exist in the route store because
 			// miners or earlier attempts may already reference them.
-			m.allocMu.Unlock()
 			if err := m.ensureRouteProcess(ctx, route); err != nil {
 				return Route{}, err
 			}
@@ -258,21 +356,18 @@ func (m *Manager) allocateAndEnsureProcess(
 		}
 		startErr := m.ensureRouteProcess(ctx, route)
 		if startErr == nil {
-			m.allocMu.Unlock()
 			return route, nil
 		}
-		if isAddrInUse(startErr) || isAddrInUse(m.checkPortAvailable(route.ListenPort)) {
+		if ctx.Err() == nil && (isAddrInUse(startErr) || (!m.isPortActive(route.ListenPort) && isAddrInUse(m.checkPortAvailable(route.ListenPort)))) {
 			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			releaseErr := m.routes.ReleaseNewPort(releaseCtx, organizationID, upstreamURL, username, route.ListenPort)
+			releaseErr := m.releaseStoreNewPort(releaseCtx, organizationID, upstreamURL, username, route.ListenPort)
 			cancel()
 			if releaseErr != nil {
-				m.allocMu.Unlock()
 				return Route{}, fmt.Errorf("release occupied SV2 translator port %d: %w", route.ListenPort, releaseErr)
 			}
 			excluded = append(excluded, route.ListenPort)
 			continue
 		}
-		m.allocMu.Unlock()
 		return Route{}, startErr
 	}
 }

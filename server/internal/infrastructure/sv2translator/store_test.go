@@ -1522,7 +1522,7 @@ func TestSQLRouteStoreAutomaticOwnershipClearRetiresBridgeWhileNoOpPairingDoesNo
 		ParentID:       sql.NullInt64{Int64: rootAccount.ID, Valid: true},
 		Depth:          1,
 		Name:           "Customer A",
-		Capabilities:   0,
+		Capabilities:   1,
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.RetireAssignment(ctx, q, scope, target, 1))
