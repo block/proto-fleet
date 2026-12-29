@@ -118,6 +118,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /deployment-files/server
+      - /plugin/asicrs
       - /plugin/example-python
       - /server
       - /server/devtools/modbussim

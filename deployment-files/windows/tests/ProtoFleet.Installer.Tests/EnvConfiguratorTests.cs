@@ -94,7 +94,7 @@ public sealed class EnvConfiguratorTests : IDisposable
         }
         Assert.Equal(ForkRepository, persisted[ReleaseSource.EnvironmentKey]);
         Assert.Equal($"{ReleaseSource.EnvironmentKey}={ForkRepository}",
-            Assert.Single(File.ReadAllLines(envPath).Where(line => line.Contains(ReleaseSource.EnvironmentKey, StringComparison.Ordinal))));
+            Assert.Single(File.ReadAllLines(envPath), line => line.Contains(ReleaseSource.EnvironmentKey, StringComparison.Ordinal)));
         ReleaseSource.CheckEnvironment(File.ReadAllText(envPath), ForkRepository);
         if (suppliedConfig)
         {

@@ -114,7 +114,8 @@ test.describe("Proto Fleet - Visual coverage @visual", () => {
 
     await test.step("Find miners, continue with 14 miners, and capture complete setup", async () => {
       await visuals.findAndContinueWithMiners(14);
-      await visuals.captureCompleteSetupModule();
+      // The six simulated Proto rigs start without a pool.
+      await visuals.captureCompleteSetupModule(6);
     });
   });
 

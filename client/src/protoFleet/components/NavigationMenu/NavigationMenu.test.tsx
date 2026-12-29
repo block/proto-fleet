@@ -11,6 +11,7 @@ import { AccountSchema } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import { NavItem, primaryNavItems } from "@/protoFleet/config/navItems";
 import { HostedAccountsContext } from "@/protoFleet/features/hostedAccounts/HostedAccountsContext";
 import type { ActiveSite } from "@/protoFleet/store/types/activeSite";
+import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 // The default poll interval is 50 ms. That interval is most of the run time of this file.
 const waitFor: typeof waitForDefault = (callback, options) => waitForDefault(callback, { interval: 1, ...options });
@@ -66,6 +67,7 @@ describe("Navigation Menu", () => {
       isPhone: false,
       isTablet: false,
     });
+    useFleetStore.getState().auth.setPermissions([], {});
     permissionsMock.current = [];
     activeSiteMock.current = { kind: "all" };
     accountMock.username = "achen";
@@ -390,6 +392,56 @@ describe("Navigation Menu", () => {
 
     beforeEach(() => {
       activeSiteMock.current = { kind: "site", id: "1", slug: "alpha" };
+    });
+
+    it("shows Fleet for site inventory reads without unlocking other navigation", () => {
+      useFleetStore
+        .getState()
+        .auth.setPermissions([], { "1": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+      render(
+        <MemoryRouter>
+          <NavigationMenu items={primaryNavItems} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/alpha/fleet");
+      expect(screen.queryByRole("link", { name: "Groups" })).not.toBeInTheDocument();
+    });
+
+    it("links back to All sites when the saved Unassigned scope is unavailable", () => {
+      activeSiteMock.current = { kind: "unassigned" };
+      useFleetStore
+        .getState()
+        .auth.setPermissions([], { "1": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+      render(
+        <MemoryRouter>
+          <NavigationMenu items={primaryNavItems} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/fleet");
+    });
+
+    it("keeps the selected site for other Fleet tabs when only another site grants inventory", () => {
+      permissionsMock.current = ["site:read"];
+      useFleetStore
+        .getState()
+        .auth.setPermissions([], { "2": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+      render(
+        <MemoryRouter>
+          <NavigationMenu items={primaryNavItems} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/alpha/fleet");
+    });
+
+    it("drops a saved Fleet slug when a site assignment removes site:read", () => {
+      permissionsMock.current = ["site:read", "fleet:read", "miner:read"];
+      useFleetStore.getState().auth.setPermissions([], { "1": { permissions: ["fleet:read", "miner:read"] } });
+      render(
+        <MemoryRouter>
+          <NavigationMenu items={primaryNavItems} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "Fleet" })).toHaveAttribute("href", "/fleet");
     });
 
     it("scopes the link to the active site when the role can read sites", () => {

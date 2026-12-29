@@ -344,8 +344,9 @@ WHERE d.org_id=$1
  AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.is_active AND dd.device_class<>2
  AND dp.pairing_status IN ('PAIRED','AUTHENTICATION_NEEDED','DEFAULT_PASSWORD')
  AND NOT EXISTS (
-   SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS a(org_wide boolean, sites bigint[])
-   WHERE NOT (CASE WHEN a.org_wide THEN d.site_id IS NULL OR NOT (d.site_id=ANY(a.sites))
+   SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS a(org_wide boolean, sites bigint[], module_only boolean)
+   WHERE NOT COALESCE(a.module_only,FALSE)
+     AND NOT (CASE WHEN a.org_wide THEN d.site_id IS NULL OR NOT (d.site_id=ANY(a.sites))
                   ELSE COALESCE(d.site_id=ANY(a.sites),FALSE) END)
  )
 `

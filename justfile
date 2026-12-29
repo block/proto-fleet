@@ -486,7 +486,7 @@ update-go-deps:
   mkdir -p .cache/go-work-sync && touch .cache/go-work-sync/stamp
   echo "All Go dependencies updated successfully"
 
-govulncheck_version := "v1.9.0"
+govulncheck_version := "v1.11.0"
 # osv-scanner v2.6.0 and later require Go 1.27.
 osv_scanner_version := "v2.5.1"
 

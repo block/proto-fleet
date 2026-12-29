@@ -24,9 +24,13 @@ request after checking the release notes. The OpenTelemetry collector image
 is updated by hand entirely, because Dependabot mistakes its
 single-architecture tags (such as `0.150.1-386`) for patch releases.
 
+Each external image in a Dockerfile or Compose file has a tag and a digest.
+Docker uses the digest and ignores the tag. When you change a tag by hand,
+replace the digest with the multi-architecture index digest of the new tag.
+
 Dependabot cannot move the Go toolchain. When a module requires a newer Go
-release, update the Hermit `go` package, the `go` line in `go.work`, and every
-`golang:` base image together in the dependency pull request.
+release, update the Hermit `go` package, the `go` line in `go.work`, and the tag
+and digest of every `golang:` base image together in the dependency pull request.
 
 ## Vulnerability scanning
 
