@@ -224,11 +224,12 @@ it.each(["device_configuration", "container_configuration"])(
       </PoolAssignments>,
     );
     if (state === "container_configuration") {
-      expect(await screen.findAllByRole("button", { name: "pool.example:3333 shared" })).toHaveLength(2);
+      expect(await screen.findAllByRole("button", { name: "pool.example:3333" })).toHaveLength(2);
     } else {
       expect(await screen.findByRole("button", { name: "Mixed configurations" })).toBeVisible();
-      expect(screen.getByRole("button", { name: "pool.example:3333 user.101" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "pool.example:3333" })).toBeVisible();
     }
+    expect(screen.queryByText(/^(shared|user\.101)$/)).not.toBeInTheDocument();
     mocks.accountId = "other-client";
     mocks.getAssignments.mockResolvedValue(create(GetAssignmentsResponseSchema));
     view.rerender(

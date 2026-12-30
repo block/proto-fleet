@@ -67,7 +67,7 @@ export const BoardPoolConfigurationCell = ({ moduleId, hashboardId }: { moduleId
       status={status}
       name={assigned[0]?.name}
       showAssignmentName={showAssignmentName}
-      primaryPool={primaryPool}
+      primaryPoolUrl={primaryPool?.url}
       onDetails={() =>
         usePoolAssignmentProgress.setState({
           detailsJobId: undefined,

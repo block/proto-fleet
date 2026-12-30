@@ -4,17 +4,18 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 export const PoolStatus = ({
   status,
   name,
-  primaryPool,
+  primaryPoolUrl,
   showAssignmentName,
   onDetails,
 }: {
   status: string;
   name?: string;
   showAssignmentName?: boolean;
-  primaryPool?: { url: string; username: string };
+  primaryPoolUrl?: string;
   onDetails: () => void;
 }) => {
-  const reported = status === "Device configuration" || status === "Container configuration" ? primaryPool : undefined;
+  const reportedUrl =
+    status === "Device configuration" || status === "Container configuration" ? primaryPoolUrl : undefined;
   if (
     poolStatusIsProblem(status) ||
     ["Verified", "Device configuration", "Container configuration", "Mixed configurations"].includes(status)
@@ -26,16 +27,9 @@ export const PoolStatus = ({
         aria-haspopup="dialog"
         onClick={onDetails}
       >
-        {reported?.url ? (
-          <span className="block max-w-48" data-dd-privacy="mask">
-            <span className="block truncate" title={reported.url}>
-              {reported.url.replace(/^stratum2?\+(tcp|ssl|ws):\/\//i, "").split("/")[0]}
-            </span>{" "}
-            {reported.username ? (
-              <span className="block truncate text-200 text-text-primary-70" title={reported.username}>
-                {reported.username}
-              </span>
-            ) : null}
+        {reportedUrl ? (
+          <span className="block max-w-48 truncate" data-dd-privacy="mask" title={reportedUrl}>
+            {reportedUrl.replace(/^stratum2?\+(tcp|ssl|ws):\/\//i, "").split("/")[0]}
           </span>
         ) : showAssignmentName && name && (status === "Not verified" || status === "Settings differ") ? (
           <span className="block max-w-48">

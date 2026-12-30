@@ -46,7 +46,7 @@ export const PoolConfigurationCell = ({
       status={status}
       name={local ? job.name : assignment?.name}
       showAssignmentName={showAssignmentName}
-      primaryPool={local ? undefined : assignment?.primaryPool}
+      primaryPoolUrl={local ? undefined : assignment?.primaryPool?.url}
       onDetails={() =>
         usePoolAssignmentProgress.setState({
           detailsJobId: undefined,

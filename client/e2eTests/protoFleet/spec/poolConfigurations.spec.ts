@@ -459,8 +459,9 @@ test("clients can save reported pools after a failed controller batch", async ({
     });
   });
   await page.goto(`/accounts/${clientA}/assets`);
-  const devicePool = page.getByRole("button", { name: "device.example:3333 device.worker", exact: true });
+  const devicePool = page.getByRole("button", { name: "device.example:3333", exact: true });
   await expect(devicePool).toBeVisible();
+  await expect(page.getByText("device.worker", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Unavailable", exact: true })).toHaveCount(5);
   expect(batches).toEqual([
     {

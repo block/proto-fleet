@@ -24,7 +24,7 @@ export const DeviceConfiguration: Story = { args: { status: "Device configuratio
 export const ClientDevicePools: Story = {
   args: {
     status: "Device configuration",
-    primaryPool: { url: "stratum+tcp://pool.example:3333", username: "payout.worker-01" },
+    primaryPoolUrl: "stratum+tcp://pool.example:3333",
   },
 };
 export const Updating: Story = { args: { status: "Updating…" } };

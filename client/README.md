@@ -1304,8 +1304,8 @@ Mining assets shows only the selected account’s allocation, including its
 subclients. Its Name, Model, Status, Hashrate, Efficiency, Power, and Temp columns
 use Fleet's labels, widths, metric cells, and module coverage presentation.
 For equipment without a saved assignment, the **Pool configuration** column
-shows the primary pool address and username reported by the device. Select
-the entry to see the public URLs and backup pools. Fleet hides private
+shows the primary pool address reported by the device. Select the entry
+to see the public URLs, usernames, and backup pools. Fleet hides private
 parts of reported URLs. If Fleet shortens any URL, you cannot save the
 configuration to the library. Expand a module with
 **Mixed configurations** to check individual hashboards.
