@@ -3,13 +3,14 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ModuleGrid } from "../types";
 import ModuleStateGrid from "./ModuleStateGrid";
+import { ct1ModulePosition } from "@/shared/utils/ct1ModulePosition";
 
-const module = (column: number, state: ModuleGrid["tanks"][number]["modules"][number]["state"]) => ({
-  id: `module:${column}`,
-  label: String(column).padStart(2, "0"),
-  position: { row: 2, column },
-  name: `Tank 1 module ${column}`,
-  to: `/modules/1/${column}`,
+const module = (slot: number, state: ModuleGrid["tanks"][number]["modules"][number]["state"]) => ({
+  id: `module:${slot}`,
+  label: String(slot).padStart(2, "0"),
+  position: ct1ModulePosition(slot),
+  name: `Tank 1 module ${slot}`,
+  to: `/modules/1/${slot}`,
   state,
   boards: ["healthy", "healthy", "healthy"] as ModuleGrid["tanks"][number]["modules"][number]["boards"],
 });
@@ -29,6 +30,8 @@ describe("ModuleStateGrid", () => {
     );
     const healthy = screen.getByRole("button", { name: "Tank 1 module 1, Hashing" });
     const faulty = screen.getByRole("button", { name: "Tank 1 module 2, Needs attention" });
+    expect(healthy).toHaveStyle({ gridRow: "1", gridColumn: "1" });
+    expect(faulty).toHaveStyle({ gridRow: "2", gridColumn: "1" });
     expect(within(healthy).queryByTestId("module-state-marker")).toBeNull();
     expect(within(faulty).getByTestId("module-state-marker")).toBeInTheDocument();
     expect(screen.getByText("1 module needs attention")).toBeInTheDocument();
@@ -69,7 +72,7 @@ describe("ModuleStateGrid", () => {
       expect(tank.parentElement).toBe(diagram.children[Math.floor((slot - 1) / 3)]);
       const link = within(tank).getByRole("button", { name: `Tank ${slot} module 1, Hashing` });
       expect(link).toHaveTextContent("01");
-      expect(link).toHaveStyle({ gridRow: "2", gridColumn: "1" });
+      expect(link).toHaveStyle({ gridRow: "1", gridColumn: "1" });
     }
   });
 });
@@ -104,7 +107,7 @@ it("keeps both modules selectable when they report the same position", () => {
   const physicalGrid = screen.getByRole("group", { name: "Tank 1 module positions" });
   const firstTile = within(physicalGrid).getByRole("button", { name: "Tank 1 module 1, Hashing" });
   expect(within(physicalGrid).getAllByRole("button")).toEqual([firstTile]);
-  expect(firstTile).toHaveStyle({ gridRow: "2", gridColumn: "1" });
+  expect(firstTile).toHaveStyle({ gridRow: "1", gridColumn: "1" });
 
   const unknownPosition = screen.getByRole("group", { name: "Modules without a known position" });
   const duplicateTile = within(unknownPosition).getByRole("button", { name: "Tank 1 module 1, Needs attention" });
@@ -154,7 +157,7 @@ it("renders blank slots, offline dots, and unknown question marks without moving
     "bg-intent-warning-fill",
   );
   const unknown = screen.getByRole("button", { name: /module 3, Unknown/ });
-  expect(unknown).toHaveStyle({ gridColumn: "3" });
+  expect(unknown).toHaveStyle({ gridRow: "1", gridColumn: "2" });
   expect(unknown.querySelector('[data-board-state="unknown"]')).toHaveTextContent("?");
   expect(within(unknown).getByTestId("module-state-marker")).toHaveTextContent("?");
   const sleeping = screen.getByRole("button", { name: /module 4, Sleeping/ });

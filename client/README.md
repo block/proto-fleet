@@ -703,8 +703,8 @@ These two endpoints do not report disk transfer rates, database query rates, dat
 ### ProtoOS container Home
 
 The CT1 tank diagram appears in standalone ProtoOS and in Fleet's embedded
-ProtoOS view. Even module positions run across the top row from 2 to 16.
-Odd positions run across the bottom row from 1 to 15. Modules without a known
+ProtoOS view. Odd module positions run across the top row from 1 to 15.
+Even positions run across the bottom row from 2 to 16. Modules without a known
 position appear below the diagram.
 
 #### CT1 module status

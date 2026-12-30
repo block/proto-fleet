@@ -89,13 +89,13 @@ describe("container summary", () => {
     expect(summary.groups.map((group) => group.affected)).toEqual(["2 PSUs", "1 location"]);
   });
 
-  it("uses reported tank and module positions without closing gaps", () => {
+  it("places odd modules above even modules and preserves gaps in each tank", () => {
     const { hardware, telemetry } = toCanonicalContainer(
       {
         containerMap: {
           tanks: [1, 3, 6].map((id) => ({
             id,
-            modules: [1, 2, 3, 9, 16].map((slot) => ({
+            modules: [1, 2, 3, 9, 15, 16].map((slot) => ({
               id: slot,
               slots: [{ hashboard: { serial: `HB-${id}-${slot}` } }],
             })),
@@ -111,11 +111,12 @@ describe("container summary", () => {
     expect(grid?.tanks.map((tank) => tank.slot)).toEqual([1, 3, 6]);
     expect(grid?.tanks[0]).toMatchObject({ columns: 8, rows: 2 });
     expect(grid?.tanks[0].modules.map((module) => ({ label: module.label, position: module.position }))).toEqual([
-      { label: "01", position: { row: 2, column: 1 } },
-      { label: "02", position: { row: 1, column: 1 } },
-      { label: "03", position: { row: 2, column: 2 } },
-      { label: "09", position: { row: 2, column: 5 } },
-      { label: "16", position: { row: 1, column: 8 } },
+      { label: "01", position: { row: 1, column: 1 } },
+      { label: "02", position: { row: 2, column: 1 } },
+      { label: "03", position: { row: 1, column: 2 } },
+      { label: "09", position: { row: 1, column: 5 } },
+      { label: "15", position: { row: 1, column: 8 } },
+      { label: "16", position: { row: 2, column: 8 } },
     ]);
     expect(grid?.tanks[0].modules[0].boards).toHaveLength(3);
   });
