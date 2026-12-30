@@ -104,11 +104,11 @@ func (r *Reconciler) confirmTarget(ctx context.Context, ev *models.Event, target
 		r.recordDispatchedObservationFailure(ctx, ev, target, "device is no longer paired-like", missingFailureState)
 		return
 	}
-	observed := isCurtailed(candidate.LatestPowerW, target.BaselinePowerW, candidate.LatestHashRateHS, r.cfg.DriftThresholdFactor, true)
+	observed := candidateCurtailed(candidate, target, r.cfg.DriftThresholdFactor, true)
 	timeoutSec := r.cfg.CurtailDispatchTimeoutSec
 	retryState := models.TargetStateDispatching
 	if restore {
-		observed = isRestored(candidate.LatestPowerW, target.BaselinePowerW, candidate.LatestHashRateHS, r.cfg.DriftThresholdFactor)
+		observed = candidateRestored(candidate, target, r.cfg.DriftThresholdFactor)
 		timeoutSec = r.cfg.RestoreDispatchTimeoutSec
 		retryState = models.TargetStatePending
 	}
@@ -408,6 +408,18 @@ func (r *Reconciler) curtailBatchIntervalElapsed(ev *models.Event) bool {
 	}
 	interval := time.Duration(ev.CurtailBatchIntervalSec) * time.Second
 	return ev.LastCurtailPendingDispatchAt == nil || r.now().Sub(*ev.LastCurtailPendingDispatchAt) >= interval
+}
+
+// candidateCurtailed is isCurtailed for the stored state of a device.
+func candidateCurtailed(c *models.Candidate, target *models.Target, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
+	return curtailment.ContainerReportsStopped(c) ||
+		isCurtailed(c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, driftThresholdFactor, requirePositiveEvidence)
+}
+
+// candidateRestored is isRestored for the stored state of a device.
+func candidateRestored(c *models.Candidate, target *models.Target, restoreThresholdFactor float64) bool {
+	return !curtailment.ContainerReportsStopped(c) &&
+		isRestored(c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, restoreThresholdFactor)
 }
 
 // isCurtailed decides whether telemetry shows the target is curtailed.

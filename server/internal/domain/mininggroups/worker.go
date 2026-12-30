@@ -244,6 +244,16 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			if err != nil {
 				return err
 			}
+			// This is the lock that also refuses operator commands. A mode change
+			// during an event would leave the restore nothing to resume, and a
+			// group start would run boards.
+			curtailed, err := q.ListActiveCurtailedDevicesByOrg(ctx, orgID)
+			if err != nil {
+				return err
+			}
+			if slices.Contains(curtailed, identifier) {
+				return s.block(ctx, q, row, curtailmentHoldMessage)
+			}
 			if row.OperationKind == operationMining {
 				return s.reconcileMining(ctx, q, row)
 			}

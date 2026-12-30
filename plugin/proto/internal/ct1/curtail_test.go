@@ -2,7 +2,10 @@ package ct1
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"net/http"
+	"strings"
 	"testing"
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
@@ -130,6 +133,38 @@ func TestResumeEndsOnlyASuspension(t *testing.T) {
 		require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
 		require.Empty(t, f.writes)
 	})
+}
+
+// The controller counts a board under individual test as mining. An operator who
+// stopped the container must not find it started by the end of an event.
+func TestIsolatedBoardsDoNotMakeAStoppedContainerActive(t *testing.T) {
+	board := func(state string, isolated bool) string {
+		return fmt.Sprintf(`{"occupied":true,"hashboard":{"serial":"%s-%t","miningState":"MINING_STATE_%s","isolated":%t}}`, state, isolated, state, isolated)
+	}
+	for name, tc := range map[string]struct {
+		slots  []string
+		active bool
+	}{
+		"only an isolated board mines":   {[]string{board("IDLE", false), board("MINING", true)}, false},
+		"another board mines":            {[]string{board("MINING", false), board("MINING", true)}, true},
+		"no board state supports it yet": {[]string{board("IDLE", false)}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := fixtureClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v2/container/map":
+					_, _ = fmt.Fprintf(w, `{"containerMap":{"tanks":[{"id":1,"modules":[{"id":1,"slots":[%s]}]}]}}`, strings.Join(tc.slots, ","))
+				case "/api/v2/mining/status":
+					_, _ = w.Write([]byte(`{"mining":true}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			got, err := client.Collect(t.Context(), "controller")
+			require.NoError(t, err)
+			require.Equal(t, tc.active, got.Health != sdk.HealthHealthyInactive, "got %v", got.Health)
+		})
+	}
 }
 
 func TestCurtailFailsClosedWhenModeOrResultIsUncertain(t *testing.T) {

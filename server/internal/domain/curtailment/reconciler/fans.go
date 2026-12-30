@@ -112,7 +112,7 @@ func hasFreshCurtailedFanEvidence(c *models.Candidate, target *models.Target, dr
 	if c == nil || target == nil || c.LatestMetricsAt == nil {
 		return false
 	}
-	return isCurtailed(c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, driftThresholdFactor, true)
+	return candidateCurtailed(c, target, driftThresholdFactor, true)
 }
 
 func hasFreshTelemetry(c *models.Candidate) bool {

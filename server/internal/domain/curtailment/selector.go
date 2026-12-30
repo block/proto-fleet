@@ -27,8 +27,8 @@ const (
 	SkipMaintenance              SkipReason = "maintenance"
 	SkipNonActionableStatus      SkipReason = "non_actionable_status"
 	SkipPairing                  SkipReason = "pairing"
-	// Containers and candidates missing driver metadata are skipped with this
-	// reason.
+	// Candidates missing driver metadata, and containers in a fixed-kW event, are
+	// skipped with this reason.
 	SkipCurtailFullUnsupported SkipReason = "curtail_full_unsupported"
 	SkipCooldown               SkipReason = "cooldown"
 	SkipActiveEvent            SkipReason = "active_event"
@@ -256,7 +256,6 @@ const (
 	allPairedUnavailableAuthenticationNeeded = "authentication_needed"
 	allPairedUnavailableUnpaired             = "unpaired"
 	allPairedUnavailableNoDriver             = "no_driver"
-	allPairedUnavailableCurtailUnsupported   = string(SkipCurtailFullUnsupported)
 	allPairedUnavailableMissingStatus        = "missing_status"
 	allPairedUnavailableOffline              = "offline"
 	allPairedUnavailableUpdating             = "updating"
@@ -383,15 +382,6 @@ func AllPairedPolicyTargetState(c *models.Candidate, includeMaintenance bool) (m
 	if c.DriverName == nil || *c.DriverName == "" {
 		return models.TargetStateUnavailable, allPairedUnavailableNoDriver
 	}
-	if c.IsContainer {
-		return models.TargetStateUnavailable, allPairedUnavailableCurtailUnsupported
-	}
-	return allPairedPolicyStatusTargetState(c, includeMaintenance)
-}
-
-// allPairedPolicyStatusTargetState applies only the device status rules, which
-// curtail admission and restore share.
-func allPairedPolicyStatusTargetState(c *models.Candidate, includeMaintenance bool) (models.TargetState, string) {
 	switch c.DeviceStatus {
 	case "":
 		return models.TargetStateUnavailable, allPairedUnavailableMissingStatus
@@ -421,6 +411,13 @@ func allPairedPolicyStatusTargetState(c *models.Candidate, includeMaintenance bo
 	default:
 		return models.TargetStatePending, ""
 	}
+}
+
+// ContainerReportsStopped reports that the controller of a container says that no
+// board mines. This ranks above power. Pumps and fans run on after a stop, so when
+// few boards were mining, power cannot show a stop or a start.
+func ContainerReportsStopped(c *models.Candidate) bool {
+	return c.IsContainer && c.DeviceStatus == deviceStatusInactive && c.LatestMetricsAt != nil
 }
 
 func IsAllPairedPolicyPairingStatus(status string) bool {
@@ -453,7 +450,7 @@ func AllPairedPolicyRestoreTargetState(c *models.Candidate) (models.TargetState,
 	if c.DeviceStatus == deviceStatusInactive || c.DeviceStatus == deviceStatusNeedsMiningPool {
 		return models.TargetStatePending, ""
 	}
-	return allPairedPolicyStatusTargetState(c, true)
+	return AllPairedPolicyTargetState(c, true)
 }
 
 // AllPairedPromotionBaselinePowerW returns the pre-curtail baseline to

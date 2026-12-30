@@ -274,6 +274,63 @@ func (q *Queries) ListBoardIdentifyTargets(ctx context.Context, arg ListBoardIde
 	return items, nil
 }
 
+const listContainerCurtailReadiness = `-- name: ListContainerCurtailReadiness :many
+SELECT d.device_identifier, fn.id AS fleet_node_id,
+       COALESCE(dd.firmware_version, '')::text AS controller_version,
+       COALESCE((mg.observed->>'enabled')::boolean, FALSE)::boolean AS mining_groups_enabled
+FROM device d
+JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+LEFT JOIN container_mining_group_state mg ON mg.device_id = d.id AND mg.organization_id = d.org_id
+LEFT JOIN fleet_node_device fnd ON fnd.device_id = d.id AND fnd.org_id = d.org_id
+LEFT JOIN fleet_node_live fn ON fn.id = fnd.fleet_node_id AND fn.org_id = fnd.org_id
+  AND fn.deleted_at IS NULL AND fn.enrollment_status = 'CONFIRMED'
+WHERE d.org_id = $1 AND d.deleted_at IS NULL
+  AND dd.deleted_at IS NULL AND dd.device_class = 2
+  AND d.device_identifier = ANY($2::text[])
+`
+
+type ListContainerCurtailReadinessParams struct {
+	OrgID             int64
+	DeviceIdentifiers []string
+}
+
+type ListContainerCurtailReadinessRow struct {
+	DeviceIdentifier    string
+	FleetNodeID         sql.NullInt64
+	ControllerVersion   string
+	MiningGroupsEnabled bool
+}
+
+// The node route, the controller version and the mining-group mode decide if
+// Fleet can stop a container and reliably start it again.
+func (q *Queries) ListContainerCurtailReadiness(ctx context.Context, arg ListContainerCurtailReadinessParams) ([]ListContainerCurtailReadinessRow, error) {
+	rows, err := q.query(ctx, q.listContainerCurtailReadinessStmt, listContainerCurtailReadiness, arg.OrgID, pq.Array(arg.DeviceIdentifiers))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContainerCurtailReadinessRow
+	for rows.Next() {
+		var i ListContainerCurtailReadinessRow
+		if err := rows.Scan(
+			&i.DeviceIdentifier,
+			&i.FleetNodeID,
+			&i.ControllerVersion,
+			&i.MiningGroupsEnabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listContainerPlacements = `-- name: ListContainerPlacements :many
 SELECT d.device_identifier, d.site_id,
        COALESCE(NULLIF(d.custom_name, ''), 'Container ' || COALESCE(d.serial_number, ''))::text AS name,

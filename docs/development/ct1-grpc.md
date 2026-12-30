@@ -922,7 +922,19 @@ mining-group mode before each curtail or restore command.
 
 If the plugin cannot read the mode, it sends no command. A repeated command does
 not send a second suspension write, because each accepted write advances the state
-revision of the controller. A node-owned controller requires node protocol V24.
+revision of the controller.
+
+Fleet does not stop a container that it cannot start again. The event target fails
+immediately and shows the reason in these conditions:
+
+- A Fleet Node owns the controller, and the node protocol is older than V24.
+- Mining groups are enabled, and the controller software is older than 0.2.36.
+  With an older version, one board that goes offline during the event prevents the
+  start of the container.
+
+The controller reports a container as mining while an isolated board mines. If only
+isolated boards mine, the plugin reports the container as stopped. Thus an event
+does not select, and does not start, a container that an operator stopped.
 
 ## Allocation and mining-group mode
 

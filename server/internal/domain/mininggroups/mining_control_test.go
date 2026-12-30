@@ -3,14 +3,17 @@ package mininggroups
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
+	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
+	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -56,6 +59,85 @@ func TestMiningControlRequestsGroupIntent(t *testing.T) {
 	f.reconcile(t, ctx)
 	require.Equal(t, "complete", f.state(t).Status)
 	require.True(t, firmware.snapshot.Groups[1].Mining)
+}
+
+// curtail starts an event that locks the fixture's container. An automation
+// locks its whole scope, also before it claims a device as a target.
+func (f retryFixture) curtail(t *testing.T, claimed bool) (end func(models.TargetState)) {
+	t.Helper()
+	loop, targets := models.LoopTypeClosed, []models.InsertTargetParams(nil)
+	if claimed {
+		loop = models.LoopTypeOpen
+		targets = []models.InsertTargetParams{{DeviceIdentifier: f.target.DeviceIdentifier, TargetType: "miner", State: models.TargetStateConfirmed, DesiredState: models.DesiredStateCurtailed}}
+	}
+	info, err := f.service.queries.GetMiningGroupState(t.Context(), sqlc.GetMiningGroupStateParams{DeviceID: f.target.DeviceID, OrganizationID: f.target.OrganizationID})
+	require.NoError(t, err)
+	actor := "guard-test"
+	event, err := sqlstores.NewSQLCurtailmentStore(f.conn).InsertEventWithTargets(t.Context(), models.InsertEventParams{
+		EventUUID: uuid.New(), OrgID: f.target.OrganizationID, State: models.EventStateActive, Mode: models.ModeFullFleet, Strategy: models.StrategyLeastEfficientFirst,
+		Level: models.LevelFull, Priority: models.PriorityNormal, LoopType: loop, ScopeType: models.ScopeTypeWholeOrg, ScopeJSON: []byte(`{}`), ModeParamsJSON: []byte(`{}`),
+		DecisionSnapshotJSON: []byte(`{}`), RestoreBatchSize: 10, EffectiveBatchSize: 10, SourceActorType: models.SourceActorUser, SourceActorID: &actor, Reason: actor, CreatedByUserID: info.ActorID.Int64,
+	}, targets)
+	require.NoError(t, err)
+	return func(state models.TargetState) {
+		_, err := f.conn.ExecContext(t.Context(), `UPDATE curtailment_target SET state=$2 WHERE curtailment_event_id=$1`, event.ID, string(state))
+		require.NoError(t, err)
+		if !claimed {
+			_, err = f.conn.ExecContext(t.Context(), `UPDATE curtailment_event SET state='completed',ended_at=now() WHERE id=$1`, event.ID)
+			require.NoError(t, err)
+		}
+	}
+}
+
+// A started group would run boards during the event. An enabled mode would
+// leave the restore nothing to resume, so the container would stay off.
+func TestCurtailmentHoldsMiningGroupChangesUntilTheTargetSettles(t *testing.T) {
+	for _, claimed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("group start, container claimed %t", claimed), func(t *testing.T) {
+			ctx, f, firmware, ids := newMiningControlFixture(t)
+			reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+			require.NoError(t, err)
+			_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, true)
+			require.NoError(t, err)
+			end := f.curtail(t, claimed)
+			firmware.calls = nil
+			for range 2 {
+				f.reconcile(t, ctx)
+				require.Equal(t, "blocked", f.state(t).Status)
+				require.Equal(t, curtailmentHoldMessage, f.state(t).Message)
+			}
+			require.Empty(t, firmware.calls)
+			end(models.TargetStateResolved)
+			f.reconcile(t, ctx)
+			require.Equal(t, "complete", f.state(t).Status)
+			require.True(t, firmware.snapshot.Groups[1].Mining, "the accepted request must still apply")
+		})
+	}
+	t.Run("enable mining groups", func(t *testing.T) {
+		ctx, f := newIdleRetryFixture(t)
+		_, err := f.service.Activate(ctx, f.target.DeviceIdentifier, uuid.NewString())
+		require.NoError(t, err)
+		end := f.curtail(t, true)
+		f.miner.calls = nil
+		f.reconcile(t, ctx)
+		require.Equal(t, curtailmentHoldMessage, f.state(t).Message)
+		require.Empty(t, f.miner.calls)
+		// A failed restore hands the container back to the operator.
+		end(models.TargetStateRestoreFailed)
+		f.reconcile(t, ctx)
+		require.NotEmpty(t, f.miner.calls)
+	})
+	t.Run("enable mining groups in a long event", func(t *testing.T) {
+		ctx, f := newIdleRetryFixture(t)
+		_, err := f.service.Activate(ctx, f.target.DeviceIdentifier, uuid.NewString())
+		require.NoError(t, err)
+		f.curtail(t, true)
+		f.reconcile(t, ctx)
+		expireActivationDeadline(t, f)
+		f.reconcile(t, ctx)
+		require.Equal(t, "failed", f.state(t).Status)
+		require.Equal(t, activationCurtailedMessage, f.state(t).Message, "the operator must see that the event is the cause")
+	})
 }
 
 func TestMiningControlDefaultRequiresContainerControls(t *testing.T) {

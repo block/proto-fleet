@@ -219,6 +219,14 @@ use the controller interface to suspend all groups. While a container is
 suspended, the menu shows **Resume container mining** in place of the wake action.
 It ends the suspension, and each group returns to its own mining state.
 
+A full-fleet curtailment event stops all boards in a container, which includes the
+boards of clients. While an event locks the container, Fleet holds its mining-group
+operations and shows **Waiting for the curtailment event on this container to
+end**. Fleet continues them within five minutes after the event ends. A board
+transfer that the controller already accepted is not held. A request to enable
+mining groups fails if the hold is longer than five minutes. Try again after the
+event ends.
+
 Before dispatch, Fleet saves the encrypted request and its idempotency key.
 After an upgrade, Fleet checks older shared pool steps that lack a record of
 the selection check. If the dispatch record shows that Fleet never sent the

@@ -203,6 +203,29 @@ func (c *Client) Discover(ctx context.Context, info sdk.DeviceInfo) (sdk.DeviceI
 	return info, nil
 }
 
+// onlyIsolatedBoardsMine reports a container that is stopped except for boards
+// under individual test. The controller still counts those boards as mining. If
+// Fleet did too, curtailment could select a container that an operator stopped,
+// and the restore would then start all of it.
+func onlyIsolatedBoardsMine(container *mdk.ContainerMap) bool {
+	isolated := false
+	for _, tank := range container.GetTanks() {
+		for _, module := range tank.GetModules() {
+			for _, slot := range module.GetSlots() {
+				board := slot.GetHashboard()
+				if board.GetMiningState() != mdk.MiningState_MINING_STATE_MINING {
+					continue
+				}
+				if !board.GetIsolated() {
+					return false
+				}
+				isolated = true
+			}
+		}
+	}
+	return isolated
+}
+
 func (c *Client) Collect(ctx context.Context, id string) (sdk.DeviceMetrics, error) {
 	metrics, _, err := c.collect(ctx, id)
 	return metrics, err
@@ -262,6 +285,9 @@ func (c *Client) collect(ctx context.Context, id string) (sdk.DeviceMetrics, *er
 	if err := miningErr; err != nil {
 		slog.WarnContext(ctx, "CT1 mining totals unavailable", "device_id", id, "error", err)
 	} else {
+		if onlyIsolatedBoardsMine(wire.GetContainerMap()) {
+			mining.Mining = false
+		}
 		result.Health = sdk.HealthHealthyInactive
 		if mining.Mining {
 			result.Health = sdk.HealthHealthyActive

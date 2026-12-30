@@ -2214,6 +2214,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listCompletedTicketsStmt, err = db.PrepareContext(ctx, listCompletedTickets); err != nil {
 		return nil, fmt.Errorf("error preparing query ListCompletedTickets: %w", err)
 	}
+	if q.listContainerCurtailReadinessStmt, err = db.PrepareContext(ctx, listContainerCurtailReadiness); err != nil {
+		return nil, fmt.Errorf("error preparing query ListContainerCurtailReadiness: %w", err)
+	}
 	if q.listContainerHashboardInstallationsStmt, err = db.PrepareContext(ctx, listContainerHashboardInstallations); err != nil {
 		return nil, fmt.Errorf("error preparing query ListContainerHashboardInstallations: %w", err)
 	}
@@ -7894,6 +7897,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listCompletedTicketsStmt: %w", cerr)
 		}
 	}
+	if q.listContainerCurtailReadinessStmt != nil {
+		if cerr := q.listContainerCurtailReadinessStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listContainerCurtailReadinessStmt: %w", cerr)
+		}
+	}
 	if q.listContainerHashboardInstallationsStmt != nil {
 		if cerr := q.listContainerHashboardInstallationsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listContainerHashboardInstallationsStmt: %w", cerr)
@@ -12038,6 +12046,7 @@ type Queries struct {
 	listClearedBoardPoolIntentsStmt                             *sql.Stmt
 	listCompletedTicketAssigneesStmt                            *sql.Stmt
 	listCompletedTicketsStmt                                    *sql.Stmt
+	listContainerCurtailReadinessStmt                           *sql.Stmt
 	listContainerHashboardInstallationsStmt                     *sql.Stmt
 	listContainerMeterReportingHoursStmt                        *sql.Stmt
 	listContainerModuleHistoryStmt                              *sql.Stmt
@@ -13449,6 +13458,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listClearedBoardPoolIntentsStmt:                             q.listClearedBoardPoolIntentsStmt,
 		listCompletedTicketAssigneesStmt:                            q.listCompletedTicketAssigneesStmt,
 		listCompletedTicketsStmt:                                    q.listCompletedTicketsStmt,
+		listContainerCurtailReadinessStmt:                           q.listContainerCurtailReadinessStmt,
 		listContainerHashboardInstallationsStmt:                     q.listContainerHashboardInstallationsStmt,
 		listContainerMeterReportingHoursStmt:                        q.listContainerMeterReportingHoursStmt,
 		listContainerModuleHistoryStmt:                              q.listContainerModuleHistoryStmt,

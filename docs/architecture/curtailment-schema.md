@@ -81,9 +81,17 @@ reports failures even when that later restore succeeds. Deleted all-paired
 topology restore targets terminalize as failures; live temporarily unavailable
 policy targets can remain parked until commandable.
 
-Fleet cannot curtail containers. Selection uses the stored device class to skip
-them, with the reason `curtail_full_unsupported`. An all-paired policy keeps a
-container `unavailable` with the same reason.
+A full-fleet event or an all-paired policy also curtails the containers in its
+scope. A container is one target, and its power is the facility power. A fixed-kW
+event uses the stored device class to skip containers, with the reason
+`curtail_full_unsupported`, because one container can use about 1 MW.
+
+Fleet compares power with half of the baseline to confirm a stop or a restore. For
+a container, a report from the controller that no board mines has priority: the
+stop is confirmed, and the restore is not. Pumps and fans continue to operate
+after a stop. If few boards were mining, power cannot show the difference. See
+[container curtailment](../development/ct1-grpc.md#container-curtailment) for the
+controls and the necessary versions.
 
 Selection does not examine if a miner supports curtailment. Command admission
 refuses a miner that does not support the requested level, and its target becomes

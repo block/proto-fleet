@@ -370,6 +370,8 @@ func (r *Reconciler) confirmationUpdateFromSample(
 	}
 
 	powerW, hashRateHS := sampleMeasurements(sample.Metrics)
+	// The live form of curtailment.ContainerReportsStopped.
+	containerStopped := sample.Metrics.Container != nil && sample.Metrics.Health == modelsV2.HealthHealthyInactive
 	now := r.now()
 	update := interfaces.ConfirmationUpdate{
 		DeviceDatabaseID: item.DeviceDatabaseID,
@@ -388,12 +390,12 @@ func (r *Reconciler) confirmationUpdateFromSample(
 		if item.ForceIncludeAllPairedMiners && !curtailment.IsAllPairedPolicyPairingStatus(item.PairingStatus) {
 			return interfaces.ConfirmationUpdate{}, false
 		}
-		if !isCurtailed(powerW, item.BaselinePowerW, hashRateHS, r.cfg.DriftThresholdFactor, true) {
+		if !containerStopped && !isCurtailed(powerW, item.BaselinePowerW, hashRateHS, r.cfg.DriftThresholdFactor, true) {
 			return interfaces.ConfirmationUpdate{}, false
 		}
 		update.Phase = models.TargetPhaseCurtail
 	case models.DesiredStateActive:
-		if !isRestored(powerW, item.BaselinePowerW, hashRateHS, r.cfg.DriftThresholdFactor) {
+		if containerStopped || !isRestored(powerW, item.BaselinePowerW, hashRateHS, r.cfg.DriftThresholdFactor) {
 			return interfaces.ConfirmationUpdate{}, false
 		}
 		update.Phase = models.TargetPhaseRestore

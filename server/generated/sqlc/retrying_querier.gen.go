@@ -8120,6 +8120,18 @@ func (q *retryingQuerier) ListCompletedTickets(ctx context.Context, arg ListComp
 	return result, err
 }
 
+func (q *retryingQuerier) ListContainerCurtailReadiness(ctx context.Context, arg ListContainerCurtailReadinessParams) ([]ListContainerCurtailReadinessRow, error) {
+	var result []ListContainerCurtailReadinessRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerCurtailReadiness", func() error {
+		callResult, callErr := q.next.ListContainerCurtailReadiness(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error) {
 	var result []ListContainerHashboardInstallationsRow
 	err := q.retrier.RetryQuery(ctx, "ListContainerHashboardInstallations", func() error {

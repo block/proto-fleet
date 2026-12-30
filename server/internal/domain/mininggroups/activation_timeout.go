@@ -12,6 +12,7 @@ import (
 )
 
 const activationPreparationTimeoutMessage = "Activation preparation timed out after five minutes. Fleet did not send the activation request. Check the controller connection and stop any remaining mining, including isolated boards, then try again."
+const activationCurtailedMessage = "Fleet did not enable mining groups, because a curtailment event controls this container. Try again after the event ends."
 
 // Expire preparation before controller I/O or prerequisite checks. A failed read,
 // stale inventory, or lost stop reply must not prevent timeout cleanup. Once
@@ -85,6 +86,9 @@ func (s *Service) expireLockedActivation(ctx context.Context, q sqlc.Querier, ro
 		}
 	}
 	message, resultCode, outcome := activationPreparationTimeoutMessage, "activation_preparation_timeout", "not_sent"
+	if row.Message == curtailmentHoldMessage {
+		message = activationCurtailedMessage
+	}
 	writeOutcome, err := encode(map[string]string{"activation": outcome, "reason": resultCode, "stop_outcome": "unconfirmed"})
 	if err != nil {
 		return false, err
