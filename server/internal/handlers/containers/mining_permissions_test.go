@@ -20,6 +20,7 @@ func TestContainerMiningRequiresTheRequestedActionAtCurrentSite(t *testing.T) {
 	}{
 		{sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(true)}, authz.PermMinerStartMining},
 		{sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(false)}, authz.PermMinerStopMining},
+		{sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume}, authz.PermMinerStartMining},
 		{sdk.ContainerMiningRequest{Action: "set_power_target", Power: &sdk.ContainerPowerTarget{Watts: 2500}}, authz.PermMinerSetPowerTarget},
 	} {
 		all := []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, tc.permission}

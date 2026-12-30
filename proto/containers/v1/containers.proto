@@ -116,6 +116,8 @@ message MiningGroupObservation {
   google.protobuf.Timestamp observed_at = 3;
   string status = 4;
   bool can_resume_deactivation = 5;
+  // All mining in the container is suspended, whatever each group's own state.
+  bool suspended = 6;
 }
 
 message Container {
@@ -555,6 +557,14 @@ message GetPowerTargetResponse {
 message SetMiningRequest {
   string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
   optional bool mining = 2 [(buf.validate.field).required = true];
+  // Ends a container-wide suspension, which an aborted curtailment can leave
+  // behind. Each mining group returns to its own mining state.
+  bool resume_suspended = 3;
+  option (buf.validate.message).cel = {
+    id: "set_mining.resume_requires_mining"
+    message: "resume_suspended requires mining=true"
+    expression: "!this.resume_suspended || this.mining"
+  };
 }
 message SetPowerTargetRequest {
   string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];

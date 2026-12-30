@@ -798,11 +798,14 @@ func (s *ContainerState) miningStatusDTO() miningStatusResponse {
 	var (
 		hashrate, ideal, power, asicTempSum, boardTempSum float64
 		active, total                                     int
+		mining                                            bool
 	)
 	byState := map[string]int32{}
 	for _, b := range s.eachBoard() {
 		total++
 		byState[b.State]++
+		// The controller counts an isolated board as mining.
+		mining = mining || b.State == miningStateMining
 		ideal += boardIdealHashrateTHS
 		if b.isMining() {
 			active++
@@ -831,16 +834,12 @@ func (s *ContainerState) miningStatusDTO() miningStatusResponse {
 		ActivePool:                   defaultActivePool,
 		UptimeSeconds:                int64str(s.sampleTime.Sub(s.StartTime).Seconds()),
 		Efficiency:                   efficiency,
-		Mining:                       active > 0,
+		Mining:                       mining,
 		BoardsByState:                byState,
 		ShareAcceptanceRate:          s.shareAcceptanceRate(),
 		OperatingState:               operatingState(active, total),
 		AverageAsicTemperatureC:      avgAsic,
 		AverageHashboardTemperatureC: avgBoard,
-	}
-
-	if s.miningGroups != nil && s.miningGroups.capability.Enabled {
-		resp.Mining = s.miningGroups.groups["default"].DesiredMining
 	}
 
 	resp.CurrentMeasurements.EvaluatedAt = time.Now().UTC()
@@ -885,6 +884,9 @@ func (s *ContainerState) setGlobalMining(mining bool) error {
 		return nil
 	}
 	for _, b := range s.eachBoard() {
+		if b.Isolated {
+			continue
+		}
 		if mining {
 			if b.canMine() {
 				b.State = miningStateMining

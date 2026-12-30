@@ -15,6 +15,7 @@ func ProjectMiningGroupObservation(data json.RawMessage) *pb.MiningGroupObservat
 	var observed struct {
 		Supported             *bool     `json:"supported"`
 		Enabled               *bool     `json:"enabled"`
+		Suspended             bool      `json:"suspended"`
 		ObservedAt            time.Time `json:"observed_at"`
 		Status                string    `json:"status"`
 		CanResumeDeactivation bool      `json:"can_resume_deactivation"`
@@ -22,5 +23,5 @@ func ProjectMiningGroupObservation(data json.RawMessage) *pb.MiningGroupObservat
 	if json.Unmarshal(data, &observed) != nil || observed.Supported == nil || observed.Enabled == nil || observed.ObservedAt.IsZero() {
 		return nil
 	}
-	return &pb.MiningGroupObservation{Supported: *observed.Supported, Enabled: *observed.Enabled, ObservedAt: timestamppb.New(observed.ObservedAt), Status: observed.Status, CanResumeDeactivation: observed.CanResumeDeactivation}
+	return &pb.MiningGroupObservation{Supported: *observed.Supported, Enabled: *observed.Enabled, Suspended: observed.Suspended, ObservedAt: timestamppb.New(observed.ObservedAt), Status: observed.Status, CanResumeDeactivation: observed.CanResumeDeactivation}
 }

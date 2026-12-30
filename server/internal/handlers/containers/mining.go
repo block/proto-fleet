@@ -23,6 +23,8 @@ func authorizeContainerMining(ctx context.Context, site *int64, req sdk.Containe
 		} else {
 			permissions = append(permissions, authz.PermMinerStopMining)
 		}
+	case sdk.ContainerMiningResume:
+		permissions = append(permissions, authz.PermMinerStartMining)
 	case "set_power_target":
 		permissions = append(permissions, authz.PermMinerSetPowerTarget)
 	}
@@ -58,7 +60,11 @@ func (h *Handler) SetMining(ctx context.Context, req *connect.Request[pb.SetMini
 	if h.commands == nil {
 		return nil, fleeterror.NewUnimplementedError("container commands unavailable")
 	}
-	result, err := h.commands.SetContainerMining(ctx, req.Msg.DeviceIdentifier, sdk.ContainerMiningRequest{Action: "set_mining", Mining: req.Msg.Mining}, authorizeContainerMining)
+	request := sdk.ContainerMiningRequest{Action: "set_mining", Mining: req.Msg.Mining}
+	if req.Msg.ResumeSuspended {
+		request = sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume}
+	}
+	result, err := h.commands.SetContainerMining(ctx, req.Msg.DeviceIdentifier, request, authorizeContainerMining)
 	if err != nil {
 		return nil, err
 	}

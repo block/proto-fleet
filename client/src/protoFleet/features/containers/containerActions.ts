@@ -6,6 +6,7 @@ import { containersClient } from "@/protoFleet/api/clients";
 export const CONTAINER_ACTIONS = [
   { label: "Sleep container", path: "mining/stop", permission: "miner:stop_mining", kind: "command" },
   { label: "Wake container", path: "mining/start", permission: "miner:start_mining", kind: "command" },
+  { label: "Resume container mining", path: "mining/resume", permission: "miner:start_mining", kind: "command" },
   { label: "Manage power", path: "mining/target-power", permission: "miner:set_power_target", kind: "power" },
 ] as const;
 
@@ -38,9 +39,13 @@ export async function requestContainerAction(
     return containersClient.getPowerTarget({ deviceIdentifier }, options);
   }
   let batchIdentifier: string;
-  if (method === "POST" && (path === "mining/start" || path === "mining/stop")) {
+  if (method === "POST" && (path === "mining/start" || path === "mining/stop" || path === "mining/resume")) {
     ({ batchIdentifier } = await containersClient.setMining(
-      { deviceIdentifier, mining: path === "mining/start" },
+      {
+        deviceIdentifier,
+        mining: path !== "mining/stop",
+        ...(path === "mining/resume" && { resumeSuspended: true }),
+      },
       options,
     ));
   } else if (method === "PUT" && path === "mining/target-power") {

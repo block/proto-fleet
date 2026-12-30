@@ -132,14 +132,18 @@ export default function ContainerActionsMenu({
     return () => abort.abort();
   }, [open, deviceIdentifier, hasControls]);
 
+  // Waking the default mining group cannot restart a paused container.
+  const miningCommand =
+    groups?.suspended && currentStatus?.command === "mining/start" ? "mining/resume" : currentStatus?.command;
   const commands: RowAction[] = permittedActions
-    .filter((entry) => entry.kind === "command" && entry.path === currentStatus?.command)
+    .filter((entry) => entry.kind === "command" && entry.path === miningCommand)
     .map((entry) => {
-      const verb = entry.path === "mining/start" ? "Wake" : "Sleep";
-      const label = groupsEnabled === undefined ? verb : groupsEnabled ? `${verb} default mining group` : entry.label;
+      const verb = entry.path === "mining/stop" ? "Sleep" : "Wake";
+      const groupLabel = groupsEnabled === undefined ? verb : `${verb} default mining group`;
+      const label = entry.path === "mining/resume" || groupsEnabled === false ? entry.label : groupLabel;
       return {
         label,
-        icon: entry.path === "mining/start" ? <Play /> : <Power />,
+        icon: entry.path === "mining/stop" ? <Power /> : <Play />,
         showGroupDivider: true,
         onClick: () => setAction({ ...entry, label }),
       };

@@ -344,6 +344,8 @@ enum CommandProtocolVersion {
     COMMAND_PROTOCOL_VERSION_V22 = 22;
     // V23 adds on-demand reads of a CT1 hashboard's recovery snapshots.
     COMMAND_PROTOCOL_VERSION_V23 = 23;
+    // V24 curtails, restores and resumes a CT1 container as one unit.
+    COMMAND_PROTOCOL_VERSION_V24 = 24;
 }
 
 message ControlHello {

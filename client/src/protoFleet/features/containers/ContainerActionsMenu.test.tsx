@@ -122,6 +122,7 @@ const observe = (value: Partial<MiningGroupObservation> & Record<string, unknown
   observation = create(MiningGroupObservationSchema, {
     supported: value.supported,
     enabled: value.enabled,
+    suspended: value.suspended,
     observedAt: value.observedAt,
     status: value.status,
     canResumeDeactivation: value.canResumeDeactivation,
@@ -736,6 +737,30 @@ it.each([true, false])("confirms default-group-only scope after activation (mini
     "Applies only to the default mining group. Other mining groups are unaffected.",
   );
   expect(screen.getByTestId("container-action-dialog")).not.toHaveTextContent("whole container");
+});
+
+it("resumes a paused container instead of waking only the default group", async () => {
+  observe({ enabled: true, suspended: true });
+  statusRequest.mockImplementation(async () => json({ mining: false }));
+  renderMenu();
+  await openAction("Resume container mining");
+  const dialog = screen.getByTestId("container-action-dialog");
+  expect(dialog).toHaveTextContent("Container mining is paused. Each mining group returns to its own mining state.");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(screen.queryByTestId("container-action-dialog")).not.toBeInTheDocument());
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    { deviceIdentifier: "ct1/board", mining: true, resumeSuspended: true },
+    expect.objectContaining({ timeoutMs: 10_000 }),
+  );
+});
+
+it("trusts the live status over an old paused observation", async () => {
+  observe({ enabled: true, suspended: true });
+  statusRequest.mockImplementation(async () => json({ mining: true }));
+  renderMenu();
+  fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+  expect(await screen.findByRole("button", { name: "Sleep default mining group" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Resume container mining" })).not.toBeInTheDocument();
 });
 
 it.each([true, false])("keeps legacy controls available when group observation fails (mining=%s)", async (mining) => {

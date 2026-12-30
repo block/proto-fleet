@@ -27,6 +27,8 @@ type simulatedMiningGroups struct {
 	operations map[string]*mdk.MiningGroupOperationRecord
 	receipts   map[string]miningGroupReceipt
 	sequence   int
+	// isolatedMining holds the isolated boards that a suspension stopped.
+	isolatedMining []*Hashboard
 }
 type miningGroupReceipt struct{ request, response proto.Message }
 
@@ -191,6 +193,41 @@ func (a *grpcAPI) DeactivateMiningGroups(ctx context.Context, r *mdk.DeactivateM
 		g.capability.Suspended = false
 		g.capability.StateRevision++
 		return &mdk.DeactivateMiningGroupsResponse{Capability: g.capability}, nil
+	})
+}
+
+// SetContainerMiningSuspended stops every board, including isolated ones, and
+// leaves each group's own mining intent alone. A stale revision and disabled
+// groups are both refused with Aborted. Every accepted write advances the state
+// revision, also when nothing changes.
+func (a *grpcAPI) SetContainerMiningSuspended(ctx context.Context, r *mdk.SetContainerMiningSuspendedRequest) (*mdk.SetContainerMiningSuspendedResponse, error) {
+	return miningGroupRPC(ctx, a, r.IdempotencyKey, r, func(s *ContainerState, g *simulatedMiningGroups) (*mdk.SetContainerMiningSuspendedResponse, error) {
+		if !g.capability.Enabled || r.ExpectedStateRevision != g.capability.StateRevision {
+			return nil, status.Error(codes.Aborted, "mining group state changed")
+		}
+		if r.Suspended && !g.capability.Suspended {
+			g.isolatedMining = nil
+			for _, b := range s.eachBoard() {
+				if b.Isolated && b.State == miningStateMining {
+					g.isolatedMining = append(g.isolatedMining, b)
+					b.State = miningStateIdle
+				}
+			}
+		}
+		if !r.Suspended {
+			for _, b := range g.isolatedMining {
+				if b.Isolated && b.State == miningStateIdle {
+					b.State = miningStateMining
+				}
+			}
+			g.isolatedMining = nil
+		}
+		g.capability.Suspended = r.Suspended
+		g.capability.StateRevision++
+		for id := range g.groups {
+			s.applyGroupMining(id)
+		}
+		return &mdk.SetContainerMiningSuspendedResponse{Capability: g.capability}, nil
 	})
 }
 func (a *grpcAPI) ActivateMiningGroups(ctx context.Context, r *mdk.ActivateMiningGroupsRequest) (*mdk.ActivateMiningGroupsResponse, error) {
