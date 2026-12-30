@@ -147,13 +147,16 @@ const useFleetNodes = () => {
   );
 
   const listFleetNodeDevices = useCallback(
-    async (fleetNodeId: string): Promise<FleetNodeDeviceSummary[]> => {
+    async (fleetNodeId: string, signal?: AbortSignal): Promise<FleetNodeDeviceSummary[]> => {
       try {
-        const response = await fleetNodeAdminClient.listFleetNodeDevices({ fleetNodeId: BigInt(fleetNodeId) });
+        const response = await fleetNodeAdminClient.listFleetNodeDevices(
+          { fleetNodeId: BigInt(fleetNodeId) },
+          { signal },
+        );
         return response.pairs;
       } catch (err) {
-        handleAuthErrors({ error: err });
-        throw toError(err, "Failed to load paired miners.");
+        if (!signal?.aborted) handleAuthErrors({ error: err });
+        throw toError(err, "Failed to load paired devices.");
       }
     },
     [handleAuthErrors],

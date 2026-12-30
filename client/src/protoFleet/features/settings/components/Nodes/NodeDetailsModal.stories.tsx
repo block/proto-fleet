@@ -38,6 +38,7 @@ const meta = {
     onRetry: undefined,
     canFindMiners: true,
     onDismiss: fn(),
+    onViewDevices: fn(),
     onFindMiners: fn(),
     onRevoke: fn(),
   },

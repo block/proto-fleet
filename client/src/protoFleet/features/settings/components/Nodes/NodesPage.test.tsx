@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import NodesPage from "./NodesPage";
 import { PairingStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import {
   DevicePairingResultSchema,
+  FleetNodeDeviceSummarySchema,
   FleetNodeDiscoveredDeviceSchema,
   FleetNodeEnrollmentStatus,
   FleetNodeHARole,
@@ -16,6 +18,7 @@ import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import type { ColConfig, ColTitles, ListAction, ListActionValue } from "@/shared/components/List/types";
 import { pushToast } from "@/shared/features/toaster";
 import { copyToClipboard } from "@/shared/utils/utility";
+import { createDeferred } from "@/tests/deferred";
 
 const permissionsMock = vi.hoisted(() => ({ current: [] as string[] }));
 const listFleetNodesMock = vi.hoisted(() => vi.fn());
@@ -27,6 +30,7 @@ const pairDiscoveredDevicesOnFleetNodeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/protoFleet/store", () => ({
   useHasPermission: (permission: string) => permissionsMock.current.includes(permission),
+  usePermissions: () => permissionsMock.current,
 }));
 
 vi.mock("@/protoFleet/api/useFleetNodes", () => ({
@@ -48,43 +52,6 @@ vi.mock("@/protoFleet/features/settings/components/Nodes/EnrollNodeModal", () =>
       <div data-testid="enroll-node-modal">{resumeNode ? `Resume ${resumeNode.name}` : "New enrollment"}</div>
     ) : null,
 }));
-
-vi.mock("@/protoFleet/features/settings/components/Nodes/NodeDetailsModal", () => {
-  return {
-    default: function MockNodeDetailsModal({
-      node,
-      canFindMiners,
-      onFindMiners,
-      onDismiss,
-      onRevoke,
-    }: {
-      node: FleetNodeItem;
-      canFindMiners: boolean;
-      onFindMiners: () => void;
-      onDismiss: () => void;
-      onRevoke?: () => void;
-    }) {
-      return (
-        <div role="dialog" aria-label="Node details">
-          {node.name}
-          {canFindMiners ? (
-            <button type="button" onClick={onFindMiners}>
-              Find miners
-            </button>
-          ) : null}
-          {onRevoke ? (
-            <button type="button" onClick={onRevoke}>
-              Revoke
-            </button>
-          ) : null}
-          <button type="button" onClick={onDismiss}>
-            Close details
-          </button>
-        </div>
-      );
-    },
-  };
-});
 
 vi.mock("@/shared/components/List", () => {
   const resolveActionValue = <Value,>(
@@ -168,6 +135,8 @@ const confirmedNode: FleetNodeItem = {
   commandProtocolUpgradeRecommended: false,
   controlStreamConnected: true,
   discoveryCoverageDegraded: false,
+  discoveryConfigReported: true,
+  discoveryRanges: ["192.0.2.0/24"],
   pairedDeviceCount: 0,
   haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_UNSPECIFIED,
   haPeerNodeId: null,
@@ -235,7 +204,7 @@ describe("NodesPage", () => {
 
   it("asks for an upgrade when a connected node has not reported ranges", async () => {
     permissionsMock.current = ["fleetnode:read"];
-    listFleetNodesMock.mockResolvedValue([{ ...confirmedNode, controlStreamConnected: true }]);
+    listFleetNodesMock.mockResolvedValue([{ ...confirmedNode, discoveryConfigReported: false }]);
     renderNodesPage();
     const label = await screen.findByText("Upgrade node to report ranges");
     expect(label).not.toHaveAttribute("title");
@@ -311,7 +280,7 @@ describe("NodesPage", () => {
       expect(mockPushToast).toHaveBeenCalledWith({ message: "IP address copied to clipboard", status: "success" }),
     );
     expect(mockCopyToClipboard).toHaveBeenCalledWith("192.168.1.7");
-    expect(screen.queryByRole("dialog", { name: "Node details" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("node-details-modal")).not.toBeInTheDocument();
   });
 
   it("reports an error toast when copying the IP address fails", async () => {
@@ -355,6 +324,88 @@ describe("NodesPage", () => {
     expect(screen.queryByRole("button", { name: "Confirm enrollment" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "View node-01" }));
     expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
+  });
+
+  describe("paired devices", () => {
+    const assigned = new Date("2026-08-02T09:15:00Z");
+    const device = create(FleetNodeDeviceSummarySchema, {
+      fleetNodeId: 7n,
+      deviceId: 100n,
+      deviceIdentifier: "rig:1&2",
+      model: "R2",
+      assignedAt: timestampFromDate(assigned),
+    });
+
+    beforeEach(() => {
+      permissionsMock.current = ["fleetnode:read"];
+      listFleetNodesMock.mockResolvedValue([{ ...confirmedNode, pairedDeviceCount: 1 }]);
+      listFleetNodeDevicesMock.mockResolvedValue([device]);
+    });
+
+    afterEach(() => {
+      expect(revokeFleetNodeMock).not.toHaveBeenCalled();
+      expect(discoverOnFleetNodeMock).not.toHaveBeenCalled();
+      expect(listFleetNodeDiscoveredDevicesMock).not.toHaveBeenCalled();
+      expect(pairDiscoveredDevicesOnFleetNodeMock).not.toHaveBeenCalled();
+    });
+
+    it("opens a read-only list from the count without exposing inventory links to node-only readers", async () => {
+      renderNodesPage();
+      fireEvent.click(await screen.findByRole("button", { name: "View paired devices for node-01 (1)" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Paired devices for node-01" }));
+      expect(await dialog.findByText("rig:1&2")).toBeVisible();
+      expect(dialog.getByText("R2")).toBeVisible();
+      expect(dialog.getByText("Assigned at")).toBeVisible();
+      expect(dialog.getByText(assigned.toLocaleString())).toBeVisible();
+      expect(dialog.queryByRole("link")).not.toBeInTheDocument();
+      expect(listFleetNodeDevicesMock).toHaveBeenCalledExactlyOnceWith("7", expect.any(AbortSignal));
+    });
+
+    it("opens inventory by identifier for a reader with inventory access and returns to details on close", async () => {
+      permissionsMock.current.push("site:read", "fleet:read", "miner:read");
+      renderNodesPage();
+      fireEvent.click(await screen.findByRole("button", { name: "View node-01" }));
+      const details = within(screen.getByTestId("node-details-modal"));
+      fireEvent.click(details.getByRole("button", { name: /View paired devices/ }));
+      expect(await screen.findByRole("link", { name: "rig:1&2" })).toHaveAttribute(
+        "href",
+        "/fleet/miners?search=rig%3A1%262",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+      expect(screen.getByTestId("node-details-modal")).toBeInTheDocument();
+    });
+
+    it("retries a failed read and displays the empty state", async () => {
+      listFleetNodesMock.mockResolvedValue([confirmedNode]);
+      listFleetNodeDevicesMock.mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValue([]);
+      renderNodesPage();
+      fireEvent.click(await screen.findByRole("button", { name: "View paired devices for node-01 (0)" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not load paired devices");
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("No devices are paired with this node.")).toBeVisible();
+      expect(listFleetNodeDevicesMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("ignores a delayed read for the previous node", async () => {
+      const slow = createDeferred<(typeof device)[]>();
+      listFleetNodesMock.mockResolvedValue([confirmedNode, { ...confirmedNode, fleetNodeId: "8", name: "node-02" }]);
+      listFleetNodeDevicesMock
+        .mockReturnValueOnce(slow.promise)
+        .mockResolvedValue([
+          create(FleetNodeDeviceSummarySchema, { fleetNodeId: 8n, deviceIdentifier: "other", deviceType: "asicrs" }),
+        ]);
+      renderNodesPage();
+      fireEvent.click(await screen.findByRole("button", { name: /View paired devices for node-01/ }));
+      expect(screen.getByText("Loading paired devices…")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+      fireEvent.click(screen.getByRole("button", { name: /View paired devices for node-02/ }));
+      expect(await screen.findByText("other")).toBeVisible();
+      await act(async () => slow.resolve([device]));
+      expect(screen.getByText("asicrs")).toBeVisible();
+      expect(screen.queryByText("rig:1&2")).not.toBeInTheDocument();
+      expect(listFleetNodeDevicesMock.mock.calls[0][1].aborted).toBe(true);
+      expect(listFleetNodeDevicesMock).toHaveBeenLastCalledWith("8", expect.any(AbortSignal));
+    });
   });
 
   it("shows an initial error instead of an empty inventory and retries the read", async () => {
@@ -462,7 +513,7 @@ describe("NodesPage", () => {
     expect(await screen.findByText("node-pending")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
     await openNodeRevoke("node-pending");
-    expect(screen.queryByRole("dialog", { name: "Node details" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("node-details-modal")).not.toBeInTheDocument();
     expect(screen.getByText("Revoke node?")).toBeInTheDocument();
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Revoke node" })).toBeEnabled());
@@ -478,7 +529,7 @@ describe("NodesPage", () => {
     await screen.findByText("node-01");
     fireEvent.click(screen.getByRole("button", { name: "View node-01" }));
     fireEvent.click(screen.getByRole("button", { name: "Find miners" }));
-    expect(screen.queryByRole("dialog", { name: "Node details" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("node-details-modal")).not.toBeInTheDocument();
     expect(screen.getByText("Add miners")).toBeInTheDocument();
     await waitFor(() =>
       expect(discoverOnFleetNodeMock).toHaveBeenCalledWith(
@@ -631,7 +682,8 @@ describe("NodesPage", () => {
     await act(async () => {
       renderNodesPage();
     });
-    const rowNames = () => screen.getAllByRole("button", { name: /^View / }).map((button) => button.textContent);
+    const rowNames = () =>
+      screen.getAllByRole("button", { name: /^View (?!paired devices)/ }).map((button) => button.textContent);
     expect(rowNames()).toEqual(["View node-01", "View standby-node", "View other-node"]);
 
     listFleetNodesMock.mockResolvedValue([

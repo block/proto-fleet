@@ -15,6 +15,7 @@ import NodeRefreshStatus from "@/protoFleet/features/settings/components/Nodes/N
 import NodeRole from "@/protoFleet/features/settings/components/Nodes/NodeRole";
 import NodeStatusBadge from "@/protoFleet/features/settings/components/Nodes/NodeStatusBadge";
 import NodeVersion from "@/protoFleet/features/settings/components/Nodes/NodeVersion";
+import { PairedDeviceCount, PairedDevicesModal } from "@/protoFleet/features/settings/components/Nodes/PairedDevices";
 import RevokeNodeDialog from "@/protoFleet/features/settings/components/Nodes/RevokeNodeDialog";
 import { useHasPermission } from "@/protoFleet/store";
 import { Checkmark, Copy } from "@/shared/assets/icons";
@@ -39,7 +40,7 @@ const colTitles: ColTitles<NodeColumns> = {
   role: "Role",
   status: "Connection",
   version: "Version",
-  miners: "Paired miners",
+  miners: "Paired devices",
   lastSeen: "Last heartbeat",
 };
 
@@ -86,6 +87,7 @@ const NodesPage = () => {
   const [showEnrollModal, setShowEnrollModal] = useState(false);
   const [resumeNode, setResumeNode] = useState<FleetNodeItem | null>(null);
   const [detailsNodeId, setDetailsNodeId] = useState<string | null>(null);
+  const [pairedNodeId, setPairedNodeId] = useState<string | null>(null);
   const [findingNodeId, setFindingNodeId] = useState<string | null>(null);
   const [finderRevisionByNode, setFinderRevisionByNode] = useState<Record<string, number>>({});
   const [blockedPairingByNode, setBlockedPairingByNode] = useState<Record<string, string[]>>({});
@@ -184,6 +186,7 @@ const NodesPage = () => {
   }, []);
 
   const detailsNode = nodes.find((node) => node.fleetNodeId === detailsNodeId) ?? null;
+  const pairedNode = nodes.find((node) => node.fleetNodeId === pairedNodeId);
   const findingNode = nodes.find((node) => node.fleetNodeId === findingNodeId) ?? null;
 
   const tableNodes = useMemo(() => {
@@ -340,8 +343,10 @@ const NodesPage = () => {
         width: "w-44",
       },
       miners: {
-        component: (node: FleetNodeItem) => <span>{node.pairedDeviceCount}</span>,
-        width: "w-32",
+        component: (node: FleetNodeItem) => (
+          <PairedDeviceCount node={node} onClick={() => setPairedNodeId(node.fleetNodeId)} />
+        ),
+        width: "w-36",
         align: "right",
       },
       lastSeen: {
@@ -417,7 +422,9 @@ const NodesPage = () => {
         onDismiss={handleEnrollDismiss}
         onUpdated={fetchNodes}
       />
-      {detailsNode ? (
+      {pairedNode ? (
+        <PairedDevicesModal node={pairedNode} onDismiss={() => setPairedNodeId(null)} />
+      ) : detailsNode ? (
         <NodeDetailsModal
           node={detailsNode}
           peerNode={nodes.find((node) => node.fleetNodeId === detailsNode.haPeerNodeId)}
@@ -425,6 +432,7 @@ const NodesPage = () => {
           onRetry={refreshFailed ? fetchNodes : undefined}
           canFindMiners={Boolean(canManageNodes)}
           onDismiss={() => setDetailsNodeId(null)}
+          onViewDevices={() => setPairedNodeId(detailsNode.fleetNodeId)}
           onFindMiners={() => {
             setDetailsNodeId(null);
             setFindingNodeId(detailsNode.fleetNodeId);
