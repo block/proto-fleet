@@ -242,12 +242,17 @@ it.each(["device_configuration", "container_configuration"])(
   },
 );
 
-it("shows the client copy name before Fleet verifies the device", async () => {
+it.each([
+  ["adopted", "Onboarding"],
+  ["applied_unverified", "Onboarding"],
+  ["verified", "Onboarding"],
+  ["different", "Settings differ"],
+])("shows one label for client miner and module assignments in state %s", async (state, label) => {
   mocks.accountId = "client";
   mocks.getAssignments.mockResolvedValue(
     create(GetAssignmentsResponseSchema, {
       assignments: [
-        { deviceId: 1n, configurationId: "copy", name: "Onboarding", state: "adopted" },
+        { deviceId: 1n, configurationId: "copy", name: "Onboarding", state },
         {
           deviceId: 5n,
           moduleId: 1n,
@@ -255,7 +260,7 @@ it("shows the client copy name before Fleet verifies the device", async () => {
           hashboardId: 11n,
           configurationId: "copy",
           name: "Onboarding",
-          state: "adopted",
+          state,
         },
       ],
     }),
@@ -266,7 +271,8 @@ it("shows the client copy name before Fleet verifies the device", async () => {
       <BoardPoolConfigurationCell moduleId={1n} />
     </PoolAssignments>,
   );
-  expect(await screen.findAllByRole("button", { name: "Onboarding Not verified" })).toHaveLength(2);
+  expect(await screen.findAllByRole("button", { name: label })).toHaveLength(2);
+  expect(screen.queryByText("Not verified")).not.toBeInTheDocument();
 });
 
 const RefreshAssignments = () => <button onClick={useSavedPoolAssignments()?.refresh}>Refresh pools</button>;

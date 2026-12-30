@@ -16,6 +16,7 @@ export const PoolStatus = ({
 }) => {
   const reportedUrl =
     status === "Device configuration" || status === "Container configuration" ? primaryPoolUrl : undefined;
+  const assignmentName = status === "Verified" || (showAssignmentName && status === "Not verified") ? name : undefined;
   if (
     poolStatusIsProblem(status) ||
     ["Verified", "Device configuration", "Container configuration", "Mixed configurations"].includes(status)
@@ -23,26 +24,15 @@ export const PoolStatus = ({
     return (
       <button
         type="button"
-        className="max-w-full cursor-pointer rounded-sm text-left text-text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-core-primary-fill"
+        className="block max-w-full cursor-pointer truncate rounded-sm text-left text-text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-core-primary-fill"
+        data-dd-privacy={reportedUrl ? "mask" : undefined}
+        title={reportedUrl || assignmentName || undefined}
         aria-haspopup="dialog"
         onClick={onDetails}
       >
-        {reportedUrl ? (
-          <span className="block max-w-48 truncate" data-dd-privacy="mask" title={reportedUrl}>
-            {reportedUrl.replace(/^stratum2?\+(tcp|ssl|ws):\/\//i, "").split("/")[0]}
-          </span>
-        ) : showAssignmentName && name && (status === "Not verified" || status === "Settings differ") ? (
-          <span className="block max-w-48">
-            <span className="block truncate" title={name}>
-              {name}
-            </span>{" "}
-            <span className="block text-200 text-text-primary-70">{status}</span>
-          </span>
-        ) : status === "Verified" ? (
-          name || status
-        ) : (
-          status
-        )}
+        {reportedUrl
+          ? reportedUrl.replace(/^stratum2?\+(tcp|ssl|ws):\/\//i, "").split("/")[0]
+          : assignmentName || status}
       </button>
     );
   return (

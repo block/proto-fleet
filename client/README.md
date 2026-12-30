@@ -1303,6 +1303,9 @@ retained samples. History does not create a separate historical detail page.
 Mining assets shows only the selected account’s allocation, including its
 subclients. Its Name, Model, Status, Hashrate, Efficiency, Power, and Temp columns
 use Fleet's labels, widths, metric cells, and module coverage presentation.
+The **Pool configuration** column keeps the saved name visible during verification.
+Select the name to check the result. If Fleet detects a mismatch, the column
+shows **Settings differ**.
 For equipment without a saved assignment, the **Pool configuration** column
 shows the primary pool address reported by the device. Select the entry
 to see the public URLs, usernames, and backup pools. Fleet hides private
