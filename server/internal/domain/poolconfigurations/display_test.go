@@ -5,6 +5,8 @@ import (
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+	"github.com/block/proto-fleet/server/internal/testutil/dbtest"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,4 +49,73 @@ func TestSavedAssignmentsFollowCurrentIntentAndRetirement(t *testing.T) {
 	// Another organization cannot retrieve the original device's assignment.
 	service = NewService(conn, repo, selectionAuthority{Principal{Scope: Scope{OrganizationID: scope.OrganizationID + 1}, ActorID: 1}}, nil)
 	require.Empty(t, read().Assignments)
+}
+
+func TestGetAssignmentsHandlesEmptyAndNonJSONReviewedBinding(t *testing.T) {
+	conn := dbtest.GetTestDB(t)
+	ctx := t.Context()
+	q := sqlc.New(conn)
+
+	orgID, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{OrgID: uuid.NewString(), Name: "Pools"})
+	require.NoError(t, err)
+	identifier := uuid.NewString()
+	discoveredID, err := q.UpsertDiscoveredDevice(ctx, sqlc.UpsertDiscoveredDeviceParams{
+		OrgID:            orgID,
+		DeviceIdentifier: identifier,
+		IpAddress:        "192.0.2.1",
+		Port:             "80",
+		UrlScheme:        "http",
+		IsActive:         true,
+		DriverName:       "proto",
+		DeviceClass:      1,
+	})
+	require.NoError(t, err)
+	deviceID, err := q.InsertDevice(ctx, sqlc.InsertDeviceParams{
+		OrgID:              orgID,
+		DeviceIdentifier:   identifier,
+		MacAddress:         "02:00:00:00:00:01",
+		DiscoveredDeviceID: discoveredID,
+	})
+	require.NoError(t, err)
+
+	scope := Scope{OrganizationID: orgID}
+	repo := NewRepository(testCipher(t))
+	target := AssignmentTarget{Kind: TargetDevice, ID: deviceID, DeviceID: deviceID}
+	config, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Configuration, error) {
+		return repo.Create(ctx, q, scope, RevisionOptions{
+			Name:  "Production",
+			Slots: []SlotOptions{{URL: "stratum+tcp://pool.example", Username: "payout"}},
+		})
+	})
+	require.NoError(t, err)
+	service := NewService(conn, repo, selectionAuthority{Principal{Scope: scope, ActorID: 1}}, nil)
+
+	// Assign with empty reviewed_binding (default for imported/internal targets).
+	_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Operation, error) {
+		return repo.Assign(ctx, q, scope, 1, config.ID, config.RevisionID, []AssignmentChange{{
+			Target:          target,
+			ReviewedBinding: "",
+		}})
+	})
+	require.NoError(t, err)
+
+	emptyResult, err := service.GetAssignments(ctx, "", nil, []int64{target.ID}, nil)
+	require.NoError(t, err)
+	require.Len(t, emptyResult.Assignments, 1)
+	require.False(t, emptyResult.Assignments[0].Sv2Translated)
+
+	// Reassign with a non-JSON opaque reviewed_binding.
+	_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Operation, error) {
+		return repo.Assign(ctx, q, scope, 1, config.ID, config.RevisionID, []AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: "device-epoch-1",
+		}})
+	})
+	require.NoError(t, err)
+
+	opaqueResult, err := service.GetAssignments(ctx, "", nil, []int64{target.ID}, nil)
+	require.NoError(t, err)
+	require.Len(t, opaqueResult.Assignments, 1)
+	require.False(t, opaqueResult.Assignments[0].Sv2Translated)
 }

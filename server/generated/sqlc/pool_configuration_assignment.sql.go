@@ -152,7 +152,7 @@ func (q *Queries) CreatePoolConfigurationOperation(ctx context.Context, arg Crea
 
 const createPoolConfigurationOperationTarget = `-- name: CreatePoolConfigurationOperationTarget :one
 INSERT INTO pool_configuration_operation_target(organization_id, operation_id, target_kind, target_id, assignment_version, reviewed_binding)
-VALUES($1, $2, $3, $4, $5, $6) RETURNING organization_id, operation_id, target_kind, target_id, assignment_version, state, attempts, result_code, updated_at, reviewed_binding, physical_attempt_id, group_snapshot_id
+VALUES($1, $2, $3, $4, $5, $6) RETURNING organization_id, operation_id, target_kind, target_id, assignment_version, state, attempts, result_code, updated_at, reviewed_binding, physical_attempt_id, group_snapshot_id, applied_at, confirmed_at
 `
 
 type CreatePoolConfigurationOperationTargetParams struct {
@@ -187,6 +187,8 @@ func (q *Queries) CreatePoolConfigurationOperationTarget(ctx context.Context, ar
 		&i.ReviewedBinding,
 		&i.PhysicalAttemptID,
 		&i.GroupSnapshotID,
+		&i.AppliedAt,
+		&i.ConfirmedAt,
 	)
 	return i, err
 }
@@ -373,7 +375,7 @@ func (q *Queries) HasPoolAssignmentKindConflict(ctx context.Context, arg HasPool
 }
 
 const listActivePoolAssignmentsForTargets = `-- name: ListActivePoolAssignmentsForTargets :many
-SELECT a.organization_id, a.target_kind, a.target_id, a.device_id, a.configuration_id, a.revision_id, a.version, a.operation_id, a.retired_at, a.updated_at, a.adopted_at, a.inherited_worker_name, c.account_id, COALESCE(t.state,'')::text AS work_state
+SELECT a.organization_id, a.target_kind, a.target_id, a.device_id, a.configuration_id, a.revision_id, a.version, a.operation_id, a.retired_at, a.updated_at, a.adopted_at, a.inherited_worker_name, c.account_id, COALESCE(t.state,'')::text AS work_state, pool_reviewed_binding_uses_sv2_bridge(t.reviewed_binding)::boolean AS sv2_bridge
 FROM pool_configuration_assignment a
 JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
 LEFT JOIN pool_configuration_operation_target t ON t.organization_id=a.organization_id AND t.operation_id=a.operation_id
@@ -404,6 +406,7 @@ type ListActivePoolAssignmentsForTargetsRow struct {
 	InheritedWorkerName sql.NullString
 	AccountID           sql.NullInt64
 	WorkState           string
+	Sv2Bridge           bool
 }
 
 func (q *Queries) ListActivePoolAssignmentsForTargets(ctx context.Context, arg ListActivePoolAssignmentsForTargetsParams) ([]ListActivePoolAssignmentsForTargetsRow, error) {
@@ -430,6 +433,7 @@ func (q *Queries) ListActivePoolAssignmentsForTargets(ctx context.Context, arg L
 			&i.InheritedWorkerName,
 			&i.AccountID,
 			&i.WorkState,
+			&i.Sv2Bridge,
 		); err != nil {
 			return nil, err
 		}
@@ -593,7 +597,7 @@ func (q *Queries) ListPoolConfigurationOperationSites(ctx context.Context, arg L
 }
 
 const listPoolConfigurationOperationTargets = `-- name: ListPoolConfigurationOperationTargets :many
-SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id, COALESCE(w.status,'')::text AS physical_attempt_status
+SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id, t.applied_at, t.confirmed_at, COALESCE(w.status,'')::text AS physical_attempt_status
 FROM pool_configuration_operation_target t
 LEFT JOIN device_write_attempt w ON w.attempt_id=t.physical_attempt_id AND w.organization_id=t.organization_id
 WHERE t.organization_id = $1 AND t.operation_id = $2 ORDER BY t.target_kind, t.target_id
@@ -631,6 +635,8 @@ func (q *Queries) ListPoolConfigurationOperationTargets(ctx context.Context, arg
 			&i.PoolConfigurationOperationTarget.ReviewedBinding,
 			&i.PoolConfigurationOperationTarget.PhysicalAttemptID,
 			&i.PoolConfigurationOperationTarget.GroupSnapshotID,
+			&i.PoolConfigurationOperationTarget.AppliedAt,
+			&i.PoolConfigurationOperationTarget.ConfirmedAt,
 			&i.PhysicalAttemptStatus,
 		); err != nil {
 			return nil, err

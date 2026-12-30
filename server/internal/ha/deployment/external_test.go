@@ -225,6 +225,41 @@ func TestExternalEndpointTimeoutAndFirewall(t *testing.T) {
 	require.Contains(t, rules, "tcp dport 2379 ip saddr @ha_nodes accept")
 	require.Contains(t, rules, "tcp dport { 5432, 8008 } ip saddr @database_nodes accept")
 	require.Contains(t, rules, "tcp dport 4000 drop")
+	require.Contains(t, rules, "tcp dport 24000-28999 drop")
+	require.NotContains(t, rules, "@mining_networks")
+
+	vipConfig := NodeConfig{
+		NodeName:         "ha-a",
+		NodeIP:           testHostIPs[0],
+		DatabaseAIP:      testHostIPs[0],
+		DatabaseBIP:      testHostIPs[1],
+		WitnessIP:        testHostIPs[2],
+		VirtualIP:        testVirtualIP,
+		NetworkInterface: "eth0",
+		MiningSubnets:    "10.40.0.0/24",
+	}
+	vipRules, err := renderFirewall(string(template), vipConfig)
+	require.NoError(t, err)
+	require.NotContains(t, vipRules, "${")
+	require.Contains(t, vipRules, "elements = { 10.40.0.0/24 }")
+	require.Contains(t, vipRules, `iifname "eth0" ip saddr @mining_networks ip daddr 10.40.0.100 tcp dport 24000-28999 accept`)
+	require.Contains(t, vipRules, "tcp dport 24000-28999 drop")
+
+	witnessConfig := vipConfig
+	witnessConfig.NodeName = "ha-c"
+	witnessConfig.NodeIP = testHostIPs[2]
+	witnessRules, err := renderFirewall(string(template), witnessConfig)
+	require.NoError(t, err)
+	require.NotContains(t, witnessRules, "@mining_networks")
+	require.Contains(t, witnessRules, "tcp dport 24000-28999 drop")
+
+	externalWithMining := config
+	externalWithMining.MiningSubnets = "10.0.10.0/24,10.0.20.0/24"
+	extMiningRules, err := renderFirewall(string(template), externalWithMining)
+	require.NoError(t, err)
+	require.Contains(t, extMiningRules, "elements = { 10.0.10.0/24, 10.0.20.0/24 }")
+	require.Contains(t, extMiningRules, "ip saddr @mining_networks tcp dport 24000-28999 accept")
+
 	_, err = renderKeepalivedConfig("", config)
 	require.ErrorContains(t, err, "does not use keepalived")
 }

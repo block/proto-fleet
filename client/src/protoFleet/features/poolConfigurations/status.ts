@@ -1,7 +1,7 @@
 import type { OperationTarget } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
-type Result = Pick<OperationTarget, "state" | "resultCode">;
+type Result = Pick<OperationTarget, "state" | "resultCode"> & { sv2Translated?: boolean };
 
 export const poolUpdateStatus = ({ state, resultCode }: Result): string => {
   if (state === "superseded") return "Replaced by a newer update";
@@ -55,7 +55,7 @@ export const poolStatusIsProblem = (status: string) =>
     "Recovery available",
   ].includes(status);
 
-export const poolStatusExplanation = ({ state, resultCode }: Result): string => {
+export const poolStatusExplanation = ({ state, resultCode, sv2Translated }: Result): string => {
   if (resultCode === "check_expired")
     return "The last comparison has expired. Check the configuration to read the current settings.";
   if (resultCode === "update_in_progress") return "Fleet is waiting for an earlier configuration command to finish.";
@@ -90,7 +90,9 @@ export const poolStatusExplanation = ({ state, resultCode }: Result): string => 
       adopted: "This configuration was imported from existing settings and has not been verified.",
       pending: "This update is waiting to start.",
       applying: "Applying this configuration to the equipment.",
-      verified: "The equipment’s reported pool settings matched this configuration when last checked.",
+      verified: sv2Translated
+        ? "The equipment’s reported Stratum V2 translation bridge settings matched this configuration when last checked."
+        : "The equipment’s reported pool settings matched this configuration when last checked.",
       applied_unverified: "The equipment accepted the update, but Fleet could not verify its pool settings.",
       different: "The equipment’s reported pool settings do not match this configuration.",
       "": "No Fleet pool configuration is assigned, and the device reports no pools.",

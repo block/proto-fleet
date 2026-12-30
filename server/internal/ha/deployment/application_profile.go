@@ -31,6 +31,13 @@ var fleetDeploymentEnvironmentKeys = []string{
 	"MARKET_DATA_COINGECKO_URL",
 	"MARKET_DATA_COINGECKO_API_KEY",
 	"MARKET_DATA_MEMPOOL_URL",
+	"SV2_TRANSLATOR_ENABLED",
+	"SV2_TRANSLATOR_LISTEN_ADDRESS",
+	"SV2_TRANSLATOR_ADVERTISE_HOST",
+	"SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS",
+	"SV2_TRANSLATOR_MINING_SUBNETS",
+	"SV2_TRANSLATOR_PORT_MIN",
+	"SV2_TRANSLATOR_PORT_MAX",
 }
 
 type fleetApplicationProfile map[string]string
@@ -94,13 +101,48 @@ func fleetApplicationProfileFromValues(values map[string]string, defaultBetaAler
 			profile[key] = value
 		}
 	}
-	for _, key := range []string{"MARKET_DATA_ENABLED", "TIMESCALEDB_TRACK_TELEMETRY_FRESHNESS", "FLEET_RUNTIME_METRICS_ENABLED"} {
+	for _, key := range []string{"MARKET_DATA_ENABLED", "TIMESCALEDB_TRACK_TELEMETRY_FRESHNESS", "FLEET_RUNTIME_METRICS_ENABLED", "SV2_TRANSLATOR_ENABLED"} {
 		if _, ok := profile[key]; ok {
 			enabled, err := fleetFeatureFlagOrDefault(profile, key, false)
 			if err != nil {
 				return nil, err
 			}
 			profile[key] = strconv.FormatBool(enabled)
+		}
+	}
+	if cidrs := profile["SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS"]; cidrs != "" {
+		for _, value := range strings.Split(cidrs, ",") {
+			if _, err := netip.ParsePrefix(strings.TrimSpace(value)); err != nil {
+				return nil, fmt.Errorf("SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS: %w", err)
+			}
+		}
+	}
+	if cidrs := profile["SV2_TRANSLATOR_MINING_SUBNETS"]; cidrs != "" {
+		var normalized []string
+		for _, value := range strings.Split(cidrs, ",") {
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(value))
+			if err != nil || !prefix.Addr().Is4() {
+				return nil, errors.New("SV2_TRANSLATOR_MINING_SUBNETS must contain comma-separated IPv4 CIDR prefixes")
+			}
+			normalized = append(normalized, prefix.Masked().String())
+		}
+		profile["SV2_TRANSLATOR_MINING_SUBNETS"] = strings.Join(normalized, ",")
+	}
+	for _, key := range []string{"SV2_TRANSLATOR_PORT_MIN", "SV2_TRANSLATOR_PORT_MAX"} {
+		if raw, ok := profile[key]; ok {
+			port, err := strconv.Atoi(raw)
+			if err != nil || port < 24000 || port > 28999 {
+				return nil, fmt.Errorf("%s must be an integer from 24000 to 28999", key)
+			}
+		}
+	}
+	if minRaw, hasMin := profile["SV2_TRANSLATOR_PORT_MIN"]; hasMin {
+		if maxRaw, hasMax := profile["SV2_TRANSLATOR_PORT_MAX"]; hasMax {
+			minPort, _ := strconv.Atoi(minRaw)
+			maxPort, _ := strconv.Atoi(maxRaw)
+			if minPort > maxPort {
+				return nil, errors.New("SV2_TRANSLATOR_PORT_MIN must not exceed SV2_TRANSLATOR_PORT_MAX")
+			}
 		}
 	}
 	if cidrs := profile["HTTP_TRUSTED_PROXY_CIDRS"]; cidrs != "" {

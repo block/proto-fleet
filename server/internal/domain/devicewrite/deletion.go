@@ -122,6 +122,13 @@ func PrepareDeletion(ctx context.Context, q sqlc.Querier, organizationID int64, 
 	if pending {
 		return fleeterror.NewFailedPreconditionError("A pool assignment transfer is pending. Complete placement recovery or remove the pending assignment with Keep device settings before deleting this container.")
 	}
+	bridged, err := q.AnyDeviceUsesSV2TranslatorBridge(ctx, sqlc.AnyDeviceUsesSV2TranslatorBridgeParams{OrganizationID: organizationID, DeviceIds: ids})
+	if err != nil {
+		return err
+	}
+	if bridged {
+		return fleeterror.NewFailedPreconditionError("Cannot unpair equipment while it uses a Stratum V2 translation bridge. Replace its pool configuration with a non-bridged pool or clear its pools first.")
+	}
 	// Only paired direct Proto adapters support the captured post-delete Unpair.
 	bindings, err := q.GetDeviceWriteDeletionBindings(ctx, sqlc.GetDeviceWriteDeletionBindingsParams{DeviceIds: ids, OrganizationID: organizationID})
 	if err != nil {

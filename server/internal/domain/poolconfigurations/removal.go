@@ -13,12 +13,13 @@ import (
 type RemovalReviewTarget = reviewedTarget
 
 type Removal struct {
-	ID                 string
-	Target             AssignmentTarget
-	VerificationState  string
-	ClearSupported     bool
-	State, ResultCode  string
-	KeepDeviceSettings bool
+	ID                    string
+	Target                AssignmentTarget
+	VerificationState     string
+	ClearSupported        bool
+	State, ResultCode     string
+	KeepDeviceSettings    bool
+	KeepSettingsSupported bool
 }
 
 type RemovalManager interface {

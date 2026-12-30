@@ -20,6 +20,7 @@ type PoolRemoval = {
   target: { kind: string; targetId: bigint };
   verificationState: string;
   clearSupported: boolean;
+  keepSettingsSupported?: boolean;
   state: string;
   resultCode?: string;
   keepDeviceSettings: boolean;
@@ -38,6 +39,7 @@ const operationResult = (r: PoolRemoval, result: GetOperationResponse): PoolRemo
 type Row = { label: string; removal?: PoolRemoval; error?: string; unknown?: boolean };
 const isAccepted = (r?: PoolRemoval) => !!r && r.state !== "reviewed";
 const canClear = (r?: PoolRemoval) => !!r?.clearSupported && ["verified", "different"].includes(r.verificationState);
+const canKeep = (r?: PoolRemoval) => r?.keepSettingsSupported !== false;
 
 const removalProgress = (row: Row, active: boolean, monitoring: boolean, accepted: boolean) => {
   const r = row.removal;
@@ -153,8 +155,9 @@ export const RemoveConfigurationDialog = ({
   );
   const query = useAccountQuery(load);
   const rows = results ?? query.data ?? [];
-  const keep =
-    rows.find((row) => isAccepted(row.removal))?.removal?.keepDeviceSettings ?? (assignmentOnly || keepChoice);
+  const keepRestricted = !query.loading && rows.some((row) => row.removal && !canKeep(row.removal));
+  const acceptedRemoval = rows.find((row) => isAccepted(row.removal))?.removal;
+  const keep = acceptedRemoval ? acceptedRemoval.keepDeviceSettings : assignmentOnly || (keepChoice && !keepRestricted);
   const accepted = rows.some((row) => isAccepted(row.removal) || row.unknown);
   const unresolved = rows.some(
     (row) => row.unknown || ["pending", "applying", "uncertain"].includes(row.removal?.state ?? ""),
@@ -170,7 +173,8 @@ export const RemoveConfigurationDialog = ({
         (row) =>
           !row.error &&
           (row.removal?.state === "completed" ||
-            (row.removal?.state === "reviewed" && (keep || canClear(row.removal)))),
+            (row.removal?.state === "reviewed" &&
+              ((keep && canKeep(row.removal)) || (!keep && canClear(row.removal))))),
       ));
   const submit = async (current: () => boolean) => {
     const reviewIds = rows.flatMap((row) =>
@@ -266,15 +270,23 @@ export const RemoveConfigurationDialog = ({
       </p>
       <p>The saved configuration will remain in your pool library.</p>
       {!assignmentOnly ? (
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={keep}
-            disabled={accepted}
-            onChange={(event) => setKeep(event.target.checked)}
-            ariaLabel="Keep the device’s current pool settings"
-          />
-          Keep the device’s current pool settings
-        </label>
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={keep}
+              disabled={accepted || keepRestricted}
+              onChange={(event) => setKeep(event.target.checked)}
+              ariaLabel="Keep the device’s current pool settings"
+            />
+            Keep the device’s current pool settings
+          </label>
+          {keepRestricted && rows.length > 1 ? (
+            <p className="text-text-subtle text-sm">
+              Keeping device settings is unavailable because at least one selected device uses a Stratum V2 translation
+              bridge that Fleet stops when unused.
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {query.loading ? (
         <div role="status" className="flex items-center gap-2">
@@ -304,10 +316,20 @@ export const RemoveConfigurationDialog = ({
                 <p>{progress.message}</p>
               </div>
             ) : null}
+            {r?.state === "reviewed" && assignmentOnly && !canKeep(r) ? (
+              <p>
+                Device settings cannot be kept for a Stratum V2 bridged container assignment because Fleet stops unused
+                local translation bridges. Restore container module membership and assign a replacement pool
+                configuration or clear pools first.
+              </p>
+            ) : null}
             {r?.state === "reviewed" && r.verificationState === "different" && !keep ? (
               <p>
                 The device’s current pools differ from the Fleet configuration. Clearing pools will also remove those
-                device settings. Select “Keep the device’s current pool settings” to preserve them.
+                device settings.{" "}
+                {canKeep(r)
+                  ? "Select “Keep the device’s current pool settings” to preserve them."
+                  : "Device settings cannot be kept for a Stratum V2 bridged assignment; assign a replacement pool configuration to switch pools without clearing."}
               </p>
             ) : null}
             {r?.state === "reviewed" &&
@@ -315,8 +337,9 @@ export const RemoveConfigurationDialog = ({
             !keep &&
             !["verified", "different"].includes(r.verificationState) ? (
               <p>
-                Fleet couldn’t verify the device’s current pool settings. Keep the device’s settings to remove only its
-                Fleet assignment, or close and reopen this dialog to check again.
+                {canKeep(r)
+                  ? "Fleet couldn’t verify the device’s current pool settings. Keep the device’s settings to remove only its Fleet assignment, or close and reopen this dialog to check again."
+                  : "Fleet couldn’t verify the device’s current pool settings, and device settings cannot be kept for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges. Close and reopen this dialog to check again, or assign a replacement pool configuration."}
               </p>
             ) : null}
             {r?.state === "reviewed" && !r.clearSupported && !keep ? (
@@ -324,7 +347,9 @@ export const RemoveConfigurationDialog = ({
                 {r.target?.kind === "hashboard_installation"
                   ? "The controller’s current software does not support verified pool clearing for selected hashboards."
                   : "Clearing all pools isn’t supported through Fleet for this equipment or firmware."}{" "}
-                Select “Keep the device’s current pool settings” to remove only the Fleet assignment.
+                {canKeep(r)
+                  ? "Select “Keep the device’s current pool settings” to remove only the Fleet assignment."
+                  : "Device settings cannot be kept for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges. Assign a replacement pool configuration instead."}
               </p>
             ) : null}
           </div>

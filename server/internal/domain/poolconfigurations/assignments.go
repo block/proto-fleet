@@ -42,6 +42,7 @@ type OperationTarget struct {
 	ID, AssignmentVersion   int64
 	State, ResultCode       string
 	Label, DeviceIdentifier string
+	SV2Bridge               bool
 }
 
 type Operation struct {
@@ -209,5 +210,5 @@ func publicOperationTarget(row sqlc.PoolConfigurationOperationTarget) OperationT
 	var display equipmentDisplay
 	// Only display identity leaves the private dispatch binding.
 	_ = json.Unmarshal([]byte(row.ReviewedBinding), &display)
-	return OperationTarget{UpdatedAt: row.UpdatedAt.UTC(), Kind: row.TargetKind, ID: row.TargetID, AssignmentVersion: row.AssignmentVersion, State: row.State, ResultCode: row.ResultCode, Label: display.Label, DeviceIdentifier: display.Device.DeviceIdentifier}
+	return OperationTarget{UpdatedAt: row.UpdatedAt.UTC(), Kind: row.TargetKind, ID: row.TargetID, AssignmentVersion: row.AssignmentVersion, State: row.State, ResultCode: row.ResultCode, Label: display.Label, DeviceIdentifier: display.Device.DeviceIdentifier, SV2Bridge: display.SV2Bridge}
 }

@@ -113,6 +113,7 @@ func (c *Checker) removalBinding(ctx context.Context, q sqlc.Querier, p poolconf
 	if device.State != "host" {
 		return a, binding, fleeterror.NewFailedPreconditionError("equipment is reserved for another operation")
 	}
+	var sv2Bridge bool
 	if a.OperationID.Valid {
 		work, err := q.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: p.Scope.OrganizationID, OperationID: a.OperationID.String, TargetKind: target.Kind, TargetID: target.ID})
 		if err != nil {
@@ -121,8 +122,31 @@ func (c *Checker) removalBinding(ctx context.Context, q sqlc.Querier, p poolconf
 		if work.State == "pending" || work.State == stateApplying {
 			return a, binding, fleeterror.NewFailedPreconditionError("wait for the pool configuration update to finish before removing it")
 		}
+		var workBinding Binding
+		if json.Unmarshal([]byte(work.ReviewedBinding), &workBinding) == nil && workBinding.SV2Bridge {
+			// Only pre-dispatch or all-rejected failures proven not to have left
+			// the bridge on hardware (unavailable, unsupported, rejected) can fall
+			// back to prior history; write_failed (DEVICE_WRITE_COMPLETED),
+			// write_uncertain, and interrupted physical writes may have left a
+			// bridged slot configured on the miner.
+			if work.State != "failed" || work.ResultCode == codeWriteFailed || work.ResultCode == codeWriteUncertain || work.ResultCode == codeInterrupted {
+				sv2Bridge = true
+			}
+		}
+		// If the current operation did not verify a non-bridged write, the
+		// device may still be hashing through a previously applied bridge.
+		if !sv2Bridge && target.Kind == poolconfigurations.TargetDevice && work.State != "verified" {
+			prevBridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+				OrganizationID: p.Scope.OrganizationID,
+				DeviceID:       a.DeviceID,
+			})
+			if err != nil {
+				return a, binding, err
+			}
+			sv2Bridge = prevBridged
+		}
 	}
-	binding = Binding{Version: 1, Ownership: owner, Device: device, ActivationHandoff: pending, RetainedRecovery: retained}
+	binding = Binding{Version: 1, Ownership: owner, Device: device, ActivationHandoff: pending, RetainedRecovery: retained, SV2Bridge: sv2Bridge}
 	if commonpb.DeviceClass(device.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
 		state, err := q.LockMiningGroupState(ctx, sqlc.LockMiningGroupStateParams{OrganizationID: p.Scope.OrganizationID, DeviceID: a.DeviceID})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -221,14 +245,19 @@ func (c *Checker) ReviewRemoval(ctx context.Context, p poolconfigurations.Princi
 		}
 	}
 	cancelObservation()
-	encoded, err := json.Marshal(binding)
-	if err != nil {
-		return poolconfigurations.Removal{}, fleeterror.NewInternalError("encode removal binding failed")
-	}
 	return db.WithTransaction(ctx, c.conn, func(q sqlc.Querier) (poolconfigurations.Removal, error) {
 		a, b, err := c.removalBinding(ctx, q, p, target, uuid.Nil)
 		if err != nil {
 			return poolconfigurations.Removal{}, err
+		}
+		// CheckConfiguration's verified observation can confirm the current
+		// assignment on hardware and update SV2Bridge while keeping the same
+		// assignment version, authority, and physical equipment identity.
+		expectedBinding := binding
+		expectedBinding.SV2Bridge = b.SV2Bridge
+		encoded, err := json.Marshal(expectedBinding)
+		if err != nil {
+			return poolconfigurations.Removal{}, fleeterror.NewInternalError("encode removal binding failed")
 		}
 		fresh, err := json.Marshal(b)
 		if err != nil {
@@ -258,11 +287,38 @@ func (c *Checker) ReviewRemoval(ctx context.Context, p poolconfigurations.Princi
 	})
 }
 
+func keepSettingsAllowance(binding Binding, clearSupported bool) (bool, string) {
+	if binding.SV2Bridge && !binding.ActivationHandoff {
+		if binding.RetainedRecovery {
+			return false, "cannot keep device settings for a Stratum V2 bridged container assignment because Fleet stops unused local translation bridges; restore container module membership and assign a Stratum V1 pool configuration or clear pools first"
+		}
+		if clearSupported {
+			return false, "cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; clear device pools or assign a different pool configuration first"
+		}
+		return false, "cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; assign a different pool configuration first"
+	}
+	return true, ""
+}
+
 func removalResult(r sqlc.GetPoolRemovalRow) poolconfigurations.Removal {
 	if (r.State == "applying" || r.State == removalUncertain) && r.AttemptStatus == "unknown" && !r.KeepDeviceSettings {
 		r.ResultCode = "operator_recovery_required"
 	}
-	return poolconfigurations.Removal{ID: r.RemovalID.String(), Target: poolconfigurations.AssignmentTarget{Kind: r.TargetKind, ID: r.TargetID, DeviceID: r.DeviceID}, VerificationState: r.VerificationState, ClearSupported: r.ClearSupported, State: r.State, ResultCode: r.ResultCode, KeepDeviceSettings: r.KeepDeviceSettings}
+	keepSupported := true
+	var binding Binding
+	if json.Unmarshal([]byte(r.ReviewedBinding), &binding) == nil {
+		keepSupported, _ = keepSettingsAllowance(binding, r.ClearSupported)
+	}
+	return poolconfigurations.Removal{
+		ID:                    r.RemovalID.String(),
+		Target:                poolconfigurations.AssignmentTarget{Kind: r.TargetKind, ID: r.TargetID, DeviceID: r.DeviceID},
+		VerificationState:     r.VerificationState,
+		ClearSupported:        r.ClearSupported,
+		State:                 r.State,
+		ResultCode:            r.ResultCode,
+		KeepDeviceSettings:    r.KeepDeviceSettings,
+		KeepSettingsSupported: keepSupported,
+	}
 }
 
 func (c *Checker) loadRemoval(ctx context.Context, q sqlc.Querier, p poolconfigurations.Principal, id string) (sqlc.GetPoolRemovalRow, error) {
@@ -344,6 +400,9 @@ func (c *Checker) EnqueueRemoval(ctx context.Context, q sqlc.Querier, p poolconf
 	}
 	if binding.RetainedRecovery && !keep {
 		return fleeterror.NewFailedPreconditionError("Keep device settings to remove this retained container assignment.")
+	}
+	if keepSupported, reason := keepSettingsAllowance(binding, row.ClearSupported); keep && !keepSupported {
+		return fleeterror.NewFailedPreconditionError(reason)
 	}
 	if !keep && (!row.ClearSupported || (row.VerificationState != "verified" && row.VerificationState != "different")) {
 		return fleeterror.NewFailedPreconditionError("recheck verification or keep the device settings to remove only the assignment")

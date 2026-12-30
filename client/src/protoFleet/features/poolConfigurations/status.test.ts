@@ -80,3 +80,12 @@ it("distinguishes inventory preparation from an active pool write", () => {
     "Waiting for current, complete container inventory and confirmed board ownership. This pool update has not started.",
   );
 });
+
+it("explains verified Stratum V2 translation bridge readback", () => {
+  expect(poolStatusExplanation({ state: "verified", resultCode: "", sv2Translated: true })).toBe(
+    "The equipment’s reported Stratum V2 translation bridge settings matched this configuration when last checked.",
+  );
+  expect(poolStatusExplanation({ state: "verified", resultCode: "", sv2Translated: false })).toBe(
+    "The equipment’s reported pool settings matched this configuration when last checked.",
+  );
+});

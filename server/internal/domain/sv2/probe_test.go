@@ -72,3 +72,20 @@ func TestPoolNoiseKeyFromURL_RejectsBadEncoding(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "32 bytes"))
 }
+
+func TestCanonicalAuthorityPublicKeyFromURL(t *testing.T) {
+	const sriKey = "9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	gotFromSRI, err := CanonicalAuthorityPublicKeyFromURL("stratum2+tcp://pool.example.com:3336/" + sriKey)
+	require.NoError(t, err)
+	assert.Equal(t, sriKey, gotFromSRI)
+
+	// Generator G X-only hex normalizes to a valid 38-byte SRI Base58Check key that round-trips.
+	const hexKey = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+	canonical, err := CanonicalAuthorityPublicKeyFromURL("stratum2+tcp://pool.example.com:3336/" + hexKey)
+	require.NoError(t, err)
+	raw, err := PoolNoiseKeyFromURL("stratum2+tcp://pool.example.com:3336/" + canonical)
+	require.NoError(t, err)
+	expected, err := PoolNoiseKeyFromURL("stratum2+tcp://pool.example.com:3336/" + hexKey)
+	require.NoError(t, err)
+	assert.Equal(t, expected, raw)
+}
