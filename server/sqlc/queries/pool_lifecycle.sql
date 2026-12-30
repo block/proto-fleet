@@ -341,6 +341,12 @@ JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configura
  AND c.account_id IS NULL AND NOT c.archived
 JOIN pool_configuration_revision r ON r.organization_id=a.organization_id AND r.configuration_id=a.configuration_id
  AND r.revision_id=a.revision_id
+-- A whole-container assignment can replace board settings without changing the retired board rows.
+WHERE NOT EXISTS (
+ SELECT 1 FROM pool_configuration_assignment active
+ WHERE active.organization_id=a.organization_id AND active.device_id=a.device_id
+  AND active.target_kind<>a.target_kind AND active.retired_at IS NULL
+)
 GROUP BY a.configuration_id, a.revision_id, c.name, r.slots
 ORDER BY min(s.position);
 

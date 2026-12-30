@@ -1563,6 +1563,7 @@ type Querier interface {
 	// SetHostedAccountAsset and the retirement trigger both use CURRENT_TIMESTAMP.
 	// Match the same transaction and the exact kept allocation, including for
 	// earlier allocations. An older tombstone or a later reassignment cannot match.
+	// A whole-container assignment can replace board settings without changing the retired board rows.
 	ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error)
 	ListApiKeysByOrganization(ctx context.Context, organizationID int64) ([]ListApiKeysByOrganizationRow, error)
 	// The role-delete handler uses this to refuse deletion while

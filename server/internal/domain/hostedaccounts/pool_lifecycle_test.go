@@ -415,6 +415,61 @@ func TestSyncAllocatedModuleSkipsNewerBoardAssignment(t *testing.T) {
 	require.False(t, current.AdoptedAt.Valid)
 }
 
+func TestSyncAllocatedPoolsSkipsBoardsWithWholeContainerAssignment(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	ctx := t.Context()
+	controller, _, installations := f.poolModuleBoards(t)
+	var module int64
+	require.NoError(t, f.db.QueryRowContext(ctx, "SELECT module_id FROM hashboard_installation WHERE id=$1", installations[0]).Scan(&module))
+	miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
+	f.hostPools(t, "Miner", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: miner, DeviceID: miner})
+	var boards []poolconfigurations.AssignmentTarget
+	for _, id := range installations {
+		boards = append(boards, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: id, DeviceID: controller})
+	}
+	f.hostPools(t, "Boards", boards...)
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID,
+		hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT, selected(5, miner, 0), selected(6, module, 0)))
+
+	// With mining groups disabled, the client assigns one configuration to the entire container.
+	clientCtx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), f.account.AccountID)
+	require.NoError(t, err)
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	device := &poolContainer{result: sdk.MiningGroupResult{Supported: true}}
+	reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
+	service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer).
+		WithReadiness(poolapplications.NewReadiness(f.db, reviewer, poolMinerGetter{device}))
+	config, err := service.Create(clientCtx, f.account.AccountID, poolconfigurations.RevisionOptions{
+		Name: "Client pools", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://client.example", Username: "client"}},
+	})
+	require.NoError(t, err)
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: controller, DeviceID: controller}
+	review, err := service.ReviewAssignment(clientCtx, f.account.AccountID, config.ID, config.Version, []poolconfigurations.AssignmentTarget{target})
+	require.NoError(t, err)
+	saved, err := service.ConfirmReview(clientCtx, f.account.AccountID, review.ID, poolconfigurations.Confirmation{Password: "actor-password"})
+	require.NoError(t, err)
+
+	result, err := f.svc.AssignAssets(ctx, f.host, f.org, &hostedpb.AssignAccountAssetsRequest{
+		AccountId: f.root, ChildAccountId: f.account.AccountID, Intent: hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS,
+		Assets: []*hostedpb.MiningAssetSelection{selected(5, miner, 1), f.moduleSelection(t, module)},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, result.SyncedPoolTargets)
+	require.EqualValues(t, len(installations), result.SkippedPoolTargets)
+	current, err := sqlc.New(f.db).GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{
+		OrganizationID: f.org, TargetKind: target.Kind, TargetID: controller,
+	})
+	require.NoError(t, err)
+	require.False(t, current.RetiredAt.Valid)
+	require.Equal(t, config.ID, current.ConfigurationID)
+	require.Equal(t, saved.Operation.ID, current.OperationID.String)
+	got, err := service.GetAssignments(clientCtx, f.account.AccountID, nil, []int64{miner}, nil)
+	require.NoError(t, err)
+	require.Len(t, got.Assignments, 1)
+	require.Equal(t, "Miner", got.Assignments[0].Name)
+	require.Empty(t, got.Assignments[0].OperationID)
+}
+
 func TestKeepDevicePoolsOnlyAffectsReviewedAllocation(t *testing.T) {
 	f := newPoolStepUpFixture(t)
 	ctx := t.Context()
