@@ -291,7 +291,7 @@ func checkResponse(result domain.CheckResult) *pb.CheckConfigurationResponse {
 	} // #nosec G115 -- bounded pool priorities.
 	for _, p := range result.Reported {
 		if p.Priority >= 0 {
-			response.Reported = append(response.Reported, &pb.ReportedPool{Priority: uint32(p.Priority), Url: p.URL, Username: p.Username})
+			response.Reported = append(response.Reported, &pb.ReportedPool{Priority: uint32(p.Priority), Url: domain.PublicPoolURL(p.URL), Username: p.Username})
 		}
 	} // #nosec G115 -- nonnegative int32 priority.
 	return response

@@ -6,6 +6,7 @@ import { useHostedAccounts } from "../HostedAccountsContext";
 import { allocationKey, type AssetReference, useFleetAccountInventory } from "../useFleetAccountInventory";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
+import { AllocationPoolOption } from "./AllocationPoolOption";
 import { AssetAssignmentIntent } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import type { BulkAction } from "@/protoFleet/features/fleetManagement/components/BulkActions/types";
 import { useFleetStore } from "@/protoFleet/store";
@@ -28,6 +29,7 @@ const AssignmentDialog = ({
   useEffect(() => () => onActionComplete(), [onActionComplete]);
   const inventory = useFleetAccountInventory(assets);
   const [target, setTarget] = useState("");
+  const [intent, setIntent] = useState(AssetAssignmentIntent.ASSIGN);
   const [stale, setStale] = useState(false);
   const rows = assets.flatMap((asset) => {
     const row = inventory.byAsset.get(allocationKey(asset));
@@ -54,7 +56,7 @@ const AssignmentDialog = ({
           await inventory.client.assignAccountAssets({
             accountId: inventory.root!.accountId,
             childAccountId: target,
-            intent: AssetAssignmentIntent.ASSIGN,
+            intent,
             assets: rows.map(reviewedAssetSelection),
           });
         } catch (error) {
@@ -91,13 +93,15 @@ const AssignmentDialog = ({
             label="Allocate to client"
             value={target}
             options={destinations.map((child) => ({ value: child.accountId, label: child.name }))}
-            onChange={setTarget}
+            onChange={(value) => {
+              if (value === target) return;
+              setTarget(value);
+              setIntent(AssetAssignmentIntent.ASSIGN);
+            }}
           />
         )
       ) : null}
-      <p className="text-200 text-text-primary-50">
-        Reporting only. Equipment location and pool configuration stay unchanged.
-      </p>
+      {eligible && target ? <AllocationPoolOption intent={intent} onChange={setIntent} /> : null}
     </ActionModal>
   );
 };

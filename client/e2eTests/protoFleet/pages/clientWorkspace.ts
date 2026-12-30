@@ -271,6 +271,10 @@ export class ClientWorkspacePage {
     await expect(dialog.getByText(`Allocate the selected assets to ${clientName}.`, { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "Allocate 1 asset", exact: true }).focus();
     await this.page.keyboard.press("Tab");
+    const keepPools = dialog.getByRole("checkbox", { name: "Keep current pools if the client has no default" });
+    await expect(keepPools).toBeFocused();
+    await expect(keepPools).not.toBeChecked();
+    await this.page.keyboard.press("Tab");
     await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await dialog.getByRole("button", { name: "Allocate 1 asset", exact: true }).click();
     await expect(picker).toHaveCount(0);

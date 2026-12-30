@@ -1388,6 +1388,18 @@ func (q *retryingQuerier) ContainerControlsChildrenMatch(ctx context.Context, ar
 	return result, err
 }
 
+func (q *retryingQuerier) ContainerHasPreservedBoardPools(ctx context.Context, arg ContainerHasPreservedBoardPoolsParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "ContainerHasPreservedBoardPools", func() error {
+		callResult, callErr := q.next.ContainerHasPreservedBoardPools(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ContainerOwnsCommandBatch(ctx context.Context, arg ContainerOwnsCommandBatchParams) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "ContainerOwnsCommandBatch", func() error {
@@ -12234,6 +12246,12 @@ func (q *retryingQuerier) PrepareTelemetrySeed(ctx context.Context, arg PrepareT
 		return callErr
 	})
 	return result, err
+}
+
+func (q *retryingQuerier) PreserveAllocatedDevicePools(ctx context.Context, arg PreserveAllocatedDevicePoolsParams) error {
+	return q.retrier.RetryQuery(ctx, "PreserveAllocatedDevicePools", func() error {
+		return q.next.PreserveAllocatedDevicePools(ctx, arg)
+	})
 }
 
 func (q *retryingQuerier) PreserveFirmwareRolloutRetryBaselines(ctx context.Context, rolloutID int64) error {

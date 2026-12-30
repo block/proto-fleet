@@ -14,6 +14,7 @@ import { type AssetColumn, assetColumnTitles, assetColumnWidths, assetName } fro
 import AccountAssetReviewDialog from "./AccountAssetReviewDialog";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
+import { AllocationPoolOption } from "./AllocationPoolOption";
 import { ReplaceHashboardDialog } from "./ReplaceHashboardDialog";
 import { SortDirection as ApiSortDirection, SortField } from "@/protoFleet/api/generated/common/v1/sort_pb";
 import {
@@ -426,7 +427,9 @@ const AccountAssets = ({
   const reviewTarget = children.find((child) => child.accountId === review?.childId);
   const reviewAssignment = () =>
     setReview({ intent: AssetAssignmentIntent.ASSIGN, childId: child?.accountId ?? "", assets: selectedAssets });
-  const reviewingAssignment = review?.intent === AssetAssignmentIntent.ASSIGN;
+  const reviewingAssignment =
+    review?.intent === AssetAssignmentIntent.ASSIGN ||
+    review?.intent === AssetAssignmentIntent.ASSIGN_KEEP_POOLS_IF_NO_DEFAULT;
   const reviewAction = reviewingAssignment ? "Allocate" : "Recall";
   const configurableColumns = useMemo(
     () => columnPreferences.columns.filter((column) => column.id !== "assignedAccount" || showAssignment),
@@ -1065,7 +1068,10 @@ const AccountAssets = ({
                   options={children
                     .filter((child) => !child.suspended)
                     .map((child) => ({ value: child.accountId, label: child.name }))}
-                  onChange={(value) => setReview({ ...review, childId: value })}
+                  onChange={(value) => {
+                    if (value !== review.childId)
+                      setReview({ ...review, intent: AssetAssignmentIntent.ASSIGN, childId: value });
+                  }}
                 />
               )}
             </>
@@ -1082,11 +1088,17 @@ const AccountAssets = ({
               Only the boards in the reviewed modules are included. New or replacement boards are excluded.
             </p>
           ) : null}
-          <p className="text-200 text-text-primary-50">
-            The receiving account’s default pool configuration will be applied automatically. If it has no pool
-            configurations, existing pools will be cleared. Members still need Change pools permission to change pools
-            manually.
-          </p>
+          {reviewingAssignment && account.depth === 0 ? (
+            review.childId ? (
+              <AllocationPoolOption intent={review.intent} onChange={(intent) => setReview({ ...review, intent })} />
+            ) : null
+          ) : (
+            <p className="text-200 text-text-primary-50">
+              The receiving account’s default pool configuration will be applied automatically. If it has no pool
+              configurations, existing pools will be cleared. Members still need Change pools permission to change pools
+              manually.
+            </p>
+          )}
         </ActionModal>
       ) : null}
       {canReturnToDefault && returnToDefaultBoards ? (

@@ -124,9 +124,10 @@ The account ticket endpoints are `ListAccountTickets`, `GetAccountTicket`,
 Managing configurations and applying them are separate permissions. Creating an
 unassigned configuration does not change equipment. Editing an assigned
 configuration requires review and Change pools authority for every affected
-target. Allocation alone does not grant Change pools or apply any configuration;
-the initiating user's team permissions and current equipment ownership are
-checked at confirmation and before each device write.
+target. Allocation follows the [default pool rules](pool-defaults.md) and does
+not grant Change pools. For manual changes, Fleet checks the initiating user's
+team permissions and current equipment ownership at confirmation and before
+each device write.
 
 The shared `PoolConfigurationService` supplies the current library, revision,
 assignment and result APIs for operators and accounts. The endpoint matrix below

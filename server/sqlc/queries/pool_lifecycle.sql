@@ -291,3 +291,29 @@ INSERT INTO pool_lifecycle_transition
  (organization_id,device_id,asset_kind,asset_id,owner_account_id,allocation_revision,reason,configuration_id,revision_id)
 SELECT organization_id,device_id,7,asset_id,owner_account_id,allocation_revision,'ownership',sqlc.arg(configuration_id)::text,sqlc.arg(revision_id)::text
 FROM superseded;
+
+-- name: PreserveAllocatedDevicePools :exec
+-- Suppress only the newly queued clears, before the allocation transaction
+-- commits. A captured client default and work for other assets stay intact.
+UPDATE pool_lifecycle_transition l
+SET state='superseded', result_code='kept_device_pools', updated_at=clock_timestamp()
+FROM hosted_account_asset a
+JOIN jsonb_to_recordset(sqlc.arg(selected_assets)::jsonb) AS selected(kind int, id bigint)
+ ON selected.kind=a.kind AND selected.id=a.asset_id
+WHERE l.organization_id=sqlc.arg(organization_id) AND a.organization_id=l.organization_id
+ AND l.owner_account_id=sqlc.arg(owner_account_id) AND a.client_id=l.owner_account_id AND a.subclient_id IS NULL
+ AND l.asset_kind=a.kind AND l.asset_id=a.asset_id AND l.device_id=a.device_id AND l.allocation_revision=a.revision
+ AND l.reason='ownership' AND l.configuration_id IS NULL AND l.state IN ('pending','deferred');
+
+-- name: ContainerHasPreservedBoardPools :one
+-- A pending board clear must not expand to cover a sibling whose current
+-- allocation preserved its pools. Ignore retired allocations and absent boards.
+SELECT EXISTS (
+ SELECT 1 FROM pool_lifecycle_transition l
+ JOIN hosted_account_asset a ON a.organization_id=l.organization_id AND a.device_id=l.device_id
+  AND a.kind=l.asset_kind AND a.asset_id=l.asset_id AND a.revision=l.allocation_revision
+  AND a.client_id=l.owner_account_id AND a.subclient_id IS NULL
+ JOIN hashboard_installation i ON i.device_id=l.device_id AND i.hashboard_id=l.asset_id AND i.removed_at IS NULL
+ WHERE l.organization_id=$1 AND l.device_id=$2 AND l.asset_kind=7
+  AND l.reason='ownership' AND l.state='superseded' AND l.result_code='kept_device_pools'
+);

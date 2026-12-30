@@ -12,8 +12,19 @@ they reference. Changing the default does not reconfigure existing assignments.
 | --- | --- | --- |
 | Initial pairing or deliberate re-pairing | Apply the current owner's captured default | Preserve device settings |
 | Authentication or endpoint recovery | Preserve existing assignment and device settings | Preserve device settings |
-| Allocation/delegation | Apply the receiving account's captured default | Remove previous assignment and clear device pools |
+| Host allocation to a client | Apply the client's captured default | Clear device pools unless the host selects **Keep current pools if the client has no default** |
+| Delegation to a subclient | Apply the subclient's captured default | Remove previous assignment and clear device pools |
 | Recall/unallocation | Apply the parent account's default, or operator default at the root | Remove previous assignment and clear device pools |
+
+The option starts unchecked for each host allocation. If the host selects it,
+Fleet sets `AssignAccountAssetsRequest.intent` to
+`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT`.
+The audit log records the intent. If the client has no default, Fleet skips the
+clear for each selected miner and hashboard.
+This keeps the existing pool and payout settings on each device. Verify the
+payout accounts before allocation. Fleet still retires the host's assignment.
+It does not copy configurations to the client library. A client with Change
+pools permission can apply a configuration later.
 
 Pairing and authentication are operator responsibilities, including for allocated
 hardware. Repairing authentication does not change client/subclient allocation or
@@ -49,10 +60,15 @@ has the same destination owner. If several pending policies cover that container
 preparation uses the newest valid captured policy and supersedes only older
 unclaimed requests. Later library default changes do not alter that capture,
 and accepted writes retain their normal execution and recovery protections.
-Mixed ownership with groups disabled leaves pool
-work waiting for mining groups to be enabled; Fleet does not activate groups
-automatically. Unknown mode, incomplete inventory, group capacity limits, custom
-group policies, and unresolved writes also prevent unsafe dispatch.
+If boards have different owners, Fleet waits for mining groups to be enabled.
+Even with a single owner, Fleet waits if any installed board kept its pools
+during its current allocation. This prevents an automatic clear or a new
+default for other boards from changing the preserved pools. When mining groups
+are enabled again, Fleet targets only the boards with pending requests.
+An authorized user can still apply a pool configuration manually.
+Fleet does not enable groups automatically. Unknown mode, incomplete inventory,
+group capacity limits, custom group policies, and unresolved writes also
+prevent unsafe dispatch.
 
 Clearing removes both stored and runtime settings where the driver supports
 verified clearing. A board in the default mining group can be moved into a

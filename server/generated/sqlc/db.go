@@ -408,6 +408,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.containerControlsChildrenMatchStmt, err = db.PrepareContext(ctx, containerControlsChildrenMatch); err != nil {
 		return nil, fmt.Errorf("error preparing query ContainerControlsChildrenMatch: %w", err)
 	}
+	if q.containerHasPreservedBoardPoolsStmt, err = db.PrepareContext(ctx, containerHasPreservedBoardPools); err != nil {
+		return nil, fmt.Errorf("error preparing query ContainerHasPreservedBoardPools: %w", err)
+	}
 	if q.containerOwnsCommandBatchStmt, err = db.PrepareContext(ctx, containerOwnsCommandBatch); err != nil {
 		return nil, fmt.Errorf("error preparing query ContainerOwnsCommandBatch: %w", err)
 	}
@@ -3300,6 +3303,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.prepareTelemetrySeedStmt, err = db.PrepareContext(ctx, prepareTelemetrySeed); err != nil {
 		return nil, fmt.Errorf("error preparing query PrepareTelemetrySeed: %w", err)
 	}
+	if q.preserveAllocatedDevicePoolsStmt, err = db.PrepareContext(ctx, preserveAllocatedDevicePools); err != nil {
+		return nil, fmt.Errorf("error preparing query PreserveAllocatedDevicePools: %w", err)
+	}
 	if q.preserveFirmwareRolloutRetryBaselinesStmt, err = db.PrepareContext(ctx, preserveFirmwareRolloutRetryBaselines); err != nil {
 		return nil, fmt.Errorf("error preparing query PreserveFirmwareRolloutRetryBaselines: %w", err)
 	}
@@ -4861,6 +4867,11 @@ func (q *Queries) Close() error {
 	if q.containerControlsChildrenMatchStmt != nil {
 		if cerr := q.containerControlsChildrenMatchStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing containerControlsChildrenMatchStmt: %w", cerr)
+		}
+	}
+	if q.containerHasPreservedBoardPoolsStmt != nil {
+		if cerr := q.containerHasPreservedBoardPoolsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing containerHasPreservedBoardPoolsStmt: %w", cerr)
 		}
 	}
 	if q.containerOwnsCommandBatchStmt != nil {
@@ -9683,6 +9694,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing prepareTelemetrySeedStmt: %w", cerr)
 		}
 	}
+	if q.preserveAllocatedDevicePoolsStmt != nil {
+		if cerr := q.preserveAllocatedDevicePoolsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing preserveAllocatedDevicePoolsStmt: %w", cerr)
+		}
+	}
 	if q.preserveFirmwareRolloutRetryBaselinesStmt != nil {
 		if cerr := q.preserveFirmwareRolloutRetryBaselinesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing preserveFirmwareRolloutRetryBaselinesStmt: %w", cerr)
@@ -11380,6 +11396,7 @@ type Queries struct {
 	consumeOrganizationInvitationStmt                           *sql.Stmt
 	consumeReservedInventoryPartStmt                            *sql.Stmt
 	containerControlsChildrenMatchStmt                          *sql.Stmt
+	containerHasPreservedBoardPoolsStmt                         *sql.Stmt
 	containerOwnsCommandBatchStmt                               *sql.Stmt
 	containsContainerIdentifiersStmt                            *sql.Stmt
 	controllerSoftwareVersionUploadedStmt                       *sql.Stmt
@@ -12344,6 +12361,7 @@ type Queries struct {
 	prepareFleetNodeHAKeyInstallStmt                            *sql.Stmt
 	preparePoolLifecycleTransitionStmt                          *sql.Stmt
 	prepareTelemetrySeedStmt                                    *sql.Stmt
+	preserveAllocatedDevicePoolsStmt                            *sql.Stmt
 	preserveFirmwareRolloutRetryBaselinesStmt                   *sql.Stmt
 	pruneDetachedHashboardPoolIntentsStmt                       *sql.Stmt
 	pruneDetachedPoolGroupIntentsStmt                           *sql.Stmt
@@ -12784,6 +12802,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		consumeOrganizationInvitationStmt:                           q.consumeOrganizationInvitationStmt,
 		consumeReservedInventoryPartStmt:                            q.consumeReservedInventoryPartStmt,
 		containerControlsChildrenMatchStmt:                          q.containerControlsChildrenMatchStmt,
+		containerHasPreservedBoardPoolsStmt:                         q.containerHasPreservedBoardPoolsStmt,
 		containerOwnsCommandBatchStmt:                               q.containerOwnsCommandBatchStmt,
 		containsContainerIdentifiersStmt:                            q.containsContainerIdentifiersStmt,
 		controllerSoftwareVersionUploadedStmt:                       q.controllerSoftwareVersionUploadedStmt,
@@ -13748,6 +13767,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		prepareFleetNodeHAKeyInstallStmt:                            q.prepareFleetNodeHAKeyInstallStmt,
 		preparePoolLifecycleTransitionStmt:                          q.preparePoolLifecycleTransitionStmt,
 		prepareTelemetrySeedStmt:                                    q.prepareTelemetrySeedStmt,
+		preserveAllocatedDevicePoolsStmt:                            q.preserveAllocatedDevicePoolsStmt,
 		preserveFirmwareRolloutRetryBaselinesStmt:                   q.preserveFirmwareRolloutRetryBaselinesStmt,
 		pruneDetachedHashboardPoolIntentsStmt:                       q.pruneDetachedHashboardPoolIntentsStmt,
 		pruneDetachedPoolGroupIntentsStmt:                           q.pruneDetachedPoolGroupIntentsStmt,

@@ -650,7 +650,9 @@ func assetFilterOptions(rows []sqlc.ListHostedAccountAssetFilterOptionsRow) *pb.
 // container reconciliation are locked. Allocation determines pool ownership but
 // grants no user permission and dispatches no pool changes.
 func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, request *pb.AssignAccountAssetsRequest) error {
-	if len(request.Assets) == 0 || len(request.Assets) > 500 || (request.Intent != pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN && request.Intent != pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL) {
+	keepPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
+	assigning := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN || keepPools
+	if len(request.Assets) == 0 || len(request.Assets) > 500 || (!assigning && request.Intent != pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL) {
 		return fleeterror.NewInvalidArgumentError("invalid asset assignment")
 	}
 	// Bound the whole assignment, including waits between transaction attempts.
@@ -673,7 +675,9 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		if child.ParentID.Int64 != e.account.ID {
 			return denied()
 		}
-		assigning := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN
+		if keepPools && e.account.Depth != 0 {
+			return fleeterror.NewInvalidArgumentError("only host-to-client allocation can preserve device pools")
+		}
 		if assigning {
 			for _, a := range childPath {
 				if a.Suspended {
@@ -861,6 +865,14 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 				params.HashboardID = sql.NullInt64{Int64: row.ID, Valid: true}
 			}
 			if _, err = q.SetHostedAccountAsset(ctx, params); err != nil {
+				return err
+			}
+		}
+		if keepPools {
+			err = q.PreserveAllocatedDevicePools(ctx, sqlc.PreserveAllocatedDevicePoolsParams{
+				OrganizationID: orgID, OwnerAccountID: child.ID, SelectedAssets: allocationAssets,
+			})
+			if err != nil {
 				return err
 			}
 		}

@@ -77,7 +77,8 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 			installationIDs = append(installationIDs, target.ID)
 		}
 	}
-	if poolconfigurations.LifecycleTransitionID(ctx) != uuid.Nil {
+	automatic := poolconfigurations.LifecycleTransitionID(ctx) != uuid.Nil
+	if automatic {
 		if actorID != 0 {
 			return nil, denied()
 		}
@@ -152,6 +153,20 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 	case commonpb.DeviceClass_DEVICE_CLASS_CONTAINER:
 		if err := q.LockHostedAccountAssetInventory(ctx, []int64{deviceID}); err != nil {
 			return nil, accessError(err)
+		}
+		// Preparation and dispatch both check this under the inventory lock.
+		// An automatic clear or default for one board must not affect a
+		// preserved sibling when mining groups are disabled.
+		if automatic && wholeDevice {
+			preserved, err := q.ContainerHasPreservedBoardPools(ctx, sqlc.ContainerHasPreservedBoardPoolsParams{
+				OrganizationID: scope.OrganizationID, DeviceID: deviceID,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if preserved {
+				return nil, fleeterror.NewFailedPreconditionError("enable mining groups to update pools without changing preserved hashboards")
+			}
 		}
 		access.owners, err = q.ListPoolEquipmentModuleOwners(ctx, sqlc.ListPoolEquipmentModuleOwnersParams{OrgID: scope.OrganizationID, ID: deviceID})
 		if err != nil {
