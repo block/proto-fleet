@@ -1225,16 +1225,19 @@ client default, Fleet clears the pools unless the host selects this option.
 Check the current payout accounts before keeping device settings. A client
 default always takes priority. Keeping pools alone leaves the client library
 unchanged. To also transfer saved configurations when there is no default,
-select **Copy saved configurations and passwords to the client’s library**. The first
-copy becomes the default for future allocations. The client can reuse saved
-passwords on other equipment. The password values stay hidden.
+select **Copy saved configurations and passwords to the client’s library**.
+The client can reuse saved passwords on other equipment. The password values
+stay hidden. The client can choose **Set as default** in **Settings → Pools**.
 
 For equipment already allocated with **Keep current pools**, open the client's **Mining
 assets** tab. Select the miners, modules or hashboards and choose **Sync pool
 configurations**. Fleet links client copies of the host configurations saved
 at allocation. It skips equipment with no matching saved assignment or a newer
 assignment. Sync keeps the current allocation and device settings. Both copy
-actions require the host's **Manage pool configurations** permission.
+actions require the host's **Manage pool configurations** permission. Neither
+action sets a default. Fleet reuses an unchanged copy of the same host revision
+for the same client across batches. If the client edits, renames or deletes the
+copy, Fleet creates a new one for the next batch.
 The Team tab contains **Invite team member**; the first invitation defaults
 to Account administrator when the team is empty. Inviting before allocation is also supported. Mining
 assets and permission limits use host authority; private team and account settings
@@ -1318,8 +1321,8 @@ select **Save to library** in the details dialog. Review the complete usernames,
 enter any required passwords and name the copy. Fleet saves the usernames
 exactly as entered, including any worker suffix. Fleet shows reported pools
 with disabled entries or share weights but cannot save these settings.
-The first configuration becomes
-the default for future allocations. Saving does not change equipment. Use
+If you save to an empty library, the configuration becomes the default for
+future allocations. Saving does not change equipment. Use
 **Settings → Pools** to edit the copy or **Edit pool configuration** to apply it.
 
 The account Fleet Add Filter menu supports Model, Site, Container, and Allocated to.
