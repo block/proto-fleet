@@ -81,6 +81,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.adminTerminateCurtailmentEventStmt, err = db.PrepareContext(ctx, adminTerminateCurtailmentEvent); err != nil {
 		return nil, fmt.Errorf("error preparing query AdminTerminateCurtailmentEvent: %w", err)
 	}
+	if q.adoptAllocatedPoolCopyStmt, err = db.PrepareContext(ctx, adoptAllocatedPoolCopy); err != nil {
+		return nil, fmt.Errorf("error preparing query AdoptAllocatedPoolCopy: %w", err)
+	}
 	if q.adoptLegacyPoolBoardAssignmentsStmt, err = db.PrepareContext(ctx, adoptLegacyPoolBoardAssignments); err != nil {
 		return nil, fmt.Errorf("error preparing query AdoptLegacyPoolBoardAssignments: %w", err)
 	}
@@ -2168,6 +2171,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listAlertRuleConfigsStmt, err = db.PrepareContext(ctx, listAlertRuleConfigs); err != nil {
 		return nil, fmt.Errorf("error preparing query ListAlertRuleConfigs: %w", err)
+	}
+	if q.listAllocationPoolSourcesStmt, err = db.PrepareContext(ctx, listAllocationPoolSources); err != nil {
+		return nil, fmt.Errorf("error preparing query ListAllocationPoolSources: %w", err)
 	}
 	if q.listApiKeysByOrganizationStmt, err = db.PrepareContext(ctx, listApiKeysByOrganization); err != nil {
 		return nil, fmt.Errorf("error preparing query ListApiKeysByOrganization: %w", err)
@@ -4322,6 +4328,11 @@ func (q *Queries) Close() error {
 	if q.adminTerminateCurtailmentEventStmt != nil {
 		if cerr := q.adminTerminateCurtailmentEventStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing adminTerminateCurtailmentEventStmt: %w", cerr)
+		}
+	}
+	if q.adoptAllocatedPoolCopyStmt != nil {
+		if cerr := q.adoptAllocatedPoolCopyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing adoptAllocatedPoolCopyStmt: %w", cerr)
 		}
 	}
 	if q.adoptLegacyPoolBoardAssignmentsStmt != nil {
@@ -7802,6 +7813,11 @@ func (q *Queries) Close() error {
 	if q.listAlertRuleConfigsStmt != nil {
 		if cerr := q.listAlertRuleConfigsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listAlertRuleConfigsStmt: %w", cerr)
+		}
+	}
+	if q.listAllocationPoolSourcesStmt != nil {
+		if cerr := q.listAllocationPoolSourcesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listAllocationPoolSourcesStmt: %w", cerr)
 		}
 	}
 	if q.listApiKeysByOrganizationStmt != nil {
@@ -11287,6 +11303,7 @@ type Queries struct {
 	adjustReportingFactSiteStmt                                 *sql.Stmt
 	adminResetUserPasswordStmt                                  *sql.Stmt
 	adminTerminateCurtailmentEventStmt                          *sql.Stmt
+	adoptAllocatedPoolCopyStmt                                  *sql.Stmt
 	adoptLegacyPoolBoardAssignmentsStmt                         *sql.Stmt
 	adoptPoolConfigurationAssignmentStmt                        *sql.Stmt
 	adoptPoolGroupIntentStmt                                    *sql.Stmt
@@ -11983,6 +12000,7 @@ type Queries struct {
 	listAlertMaintenanceWindowsStmt                             *sql.Stmt
 	listAlertRoutePoliciesStmt                                  *sql.Stmt
 	listAlertRuleConfigsStmt                                    *sql.Stmt
+	listAllocationPoolSourcesStmt                               *sql.Stmt
 	listApiKeysByOrganizationStmt                               *sql.Stmt
 	listAssignmentsForRoleStmt                                  *sql.Stmt
 	listAssignmentsForUserStmt                                  *sql.Stmt
@@ -12693,6 +12711,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		adjustReportingFactSiteStmt:                                 q.adjustReportingFactSiteStmt,
 		adminResetUserPasswordStmt:                                  q.adminResetUserPasswordStmt,
 		adminTerminateCurtailmentEventStmt:                          q.adminTerminateCurtailmentEventStmt,
+		adoptAllocatedPoolCopyStmt:                                  q.adoptAllocatedPoolCopyStmt,
 		adoptLegacyPoolBoardAssignmentsStmt:                         q.adoptLegacyPoolBoardAssignmentsStmt,
 		adoptPoolConfigurationAssignmentStmt:                        q.adoptPoolConfigurationAssignmentStmt,
 		adoptPoolGroupIntentStmt:                                    q.adoptPoolGroupIntentStmt,
@@ -13389,6 +13408,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listAlertMaintenanceWindowsStmt:                             q.listAlertMaintenanceWindowsStmt,
 		listAlertRoutePoliciesStmt:                                  q.listAlertRoutePoliciesStmt,
 		listAlertRuleConfigsStmt:                                    q.listAlertRuleConfigsStmt,
+		listAllocationPoolSourcesStmt:                               q.listAllocationPoolSourcesStmt,
 		listApiKeysByOrganizationStmt:                               q.listApiKeysByOrganizationStmt,
 		listAssignmentsForRoleStmt:                                  q.listAssignmentsForRoleStmt,
 		listAssignmentsForUserStmt:                                  q.listAssignmentsForUserStmt,

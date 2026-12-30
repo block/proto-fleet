@@ -1223,7 +1223,17 @@ During allocation from Mining assets or Fleet, hosts can select **Keep current
 pools if the client has no default**. This option starts unchecked. Without a
 client default, Fleet clears the pools unless the host selects this option.
 Check the current payout accounts before keeping device settings. A client
-default always takes priority.
+default always takes priority. If there is no default and the host keeps pools,
+Fleet copies assigned host configurations into the client library. The first
+copy becomes the default for future allocations. The client can reuse saved
+passwords on other equipment. The password values stay hidden.
+
+For equipment already allocated with this option, open the client's **Mining
+assets** tab. Select the miners, modules or hashboards and choose **Sync pool
+configurations**. Fleet links client copies of the host configurations saved
+at allocation. It skips equipment with no matching saved assignment or a newer
+assignment. Sync keeps the current allocation and device settings. Both copy
+actions require the host's **Manage pool configurations** permission.
 The Team tab contains **Invite team member**; the first invitation defaults
 to Account administrator when the team is empty. Inviting before allocation is also supported. Mining
 assets and permission limits use host authority; private team and account settings
@@ -1292,6 +1302,18 @@ retained samples. History does not create a separate historical detail page.
 Mining assets shows only the selected account’s allocation, including its
 subclients. Its Name, Model, Status, Hashrate, Efficiency, Power, and Temp columns
 use Fleet's labels, widths, metric cells, and module coverage presentation.
+For equipment without a saved assignment, the **Pool configuration** column
+shows the primary pool address and username reported by the device. Select
+the entry to see the full URLs and backup pools. Expand a module with
+**Mixed configurations** to check individual hashboards.
+
+Client members with **Change pools** and **Manage pool configurations** can
+select **Save to library** in the details dialog. Review the complete usernames,
+enter any required passwords and name the copy. Fleet saves the usernames
+exactly as entered, including any worker suffix. The first configuration becomes
+the default for future allocations. Saving does not change equipment. Use
+**Settings → Pools** to edit the copy or **Edit pool configuration** to apply it.
+
 The account Fleet Add Filter menu supports Model, Site, Container, and Allocated to.
 Choices cover the full authorized inventory across pages; server-side filtering
 combines criteria before pagination and excludes redacted physical metadata.

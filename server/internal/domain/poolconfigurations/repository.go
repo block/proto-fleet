@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -80,8 +81,48 @@ func (r *Repository) Create(ctx context.Context, q sqlc.Querier, scope Scope, op
 	if err != nil {
 		return Configuration{}, err
 	}
+	return insertConfiguration(ctx, q, scope, options.Name, slots)
+}
+
+// AdoptAllocationPools runs after all ownership transitions have captured the
+// client's original default. Each distinct host revision gets one independent
+// copy. Keep passwords encrypted and discard host slot and operation identities.
+func AdoptAllocationPools(ctx context.Context, q sqlc.Querier, client Principal, source sqlc.ListAllocationPoolSourcesRow) error {
+	if client.Scope.AccountID <= 0 {
+		return fleeterror.NewInvalidArgumentError("pool allocation requires a client account")
+	}
+	slots, err := DecodeSlots(source.Slots)
+	if err != nil {
+		return err
+	}
+	for i := range slots {
+		slots[i].ID = uuid.NewString()
+	}
+	encoded, err := json.Marshal(slots)
+	if err != nil {
+		return fleeterror.NewInternalError("encode allocated pool slots failed")
+	}
+	config, err := insertConfiguration(ctx, q, client.Scope, source.Name, encoded)
+	if err != nil {
+		return err
+	}
+	count, err := q.AdoptAllocatedPoolCopy(ctx, sqlc.AdoptAllocatedPoolCopyParams{
+		OrganizationID: client.Scope.OrganizationID, OwnerAccountID: client.Scope.AccountID,
+		SourceID: source.ConfigurationID, SourceRevision: source.RevisionID, CopyID: config.ID,
+		DeviceIds: source.DeviceIds, InstallationIds: source.InstallationIds,
+	})
+	if err != nil {
+		return storageError(err)
+	}
+	if count != int64(len(source.DeviceIds)+len(source.InstallationIds)) {
+		return fleeterror.NewFailedPreconditionError("pool assignments changed; review the allocation again")
+	}
+	return configurationAudit(ctx, q, client, EventCreate, config.ID, config.RevisionID)
+}
+
+func insertConfiguration(ctx context.Context, q sqlc.Querier, scope Scope, name string, slots []byte) (Configuration, error) {
 	config, err := q.CreatePoolConfiguration(ctx, sqlc.CreatePoolConfigurationParams{
-		ConfigurationID: uuid.NewString(), OrganizationID: scope.OrganizationID, AccountID: scope.account(), Name: options.Name,
+		ConfigurationID: uuid.NewString(), OrganizationID: scope.OrganizationID, AccountID: scope.account(), Name: name,
 	})
 	if err != nil {
 		return Configuration{}, storageError(err)
@@ -94,7 +135,7 @@ func (r *Repository) Create(ctx context.Context, q sqlc.Querier, scope Scope, op
 	}
 	config, err = q.SetPoolConfigurationCurrentRevision(ctx, sqlc.SetPoolConfigurationCurrentRevisionParams{
 		OrganizationID: scope.OrganizationID, AccountID: scope.account(), ConfigurationID: config.ConfigurationID,
-		RevisionID: sql.NullString{String: revision.RevisionID, Valid: true}, ExpectedVersion: config.Version, Name: options.Name,
+		RevisionID: sql.NullString{String: revision.RevisionID, Valid: true}, ExpectedVersion: config.Version, Name: name,
 	})
 	if err != nil {
 		return Configuration{}, storageError(err)

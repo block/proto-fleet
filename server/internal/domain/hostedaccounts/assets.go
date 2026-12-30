@@ -19,6 +19,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/containerreadings"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -650,16 +651,25 @@ func assetFilterOptions(rows []sqlc.ListHostedAccountAssetFilterOptionsRow) *pb.
 // container reconciliation are locked. Allocation determines pool ownership but
 // grants no user permission and dispatches no pool changes.
 func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, request *pb.AssignAccountAssetsRequest) error {
+	_, err := s.AssignAssetsWithResult(ctx, actorID, orgID, request)
+	return err
+}
+
+// AssignAssetsWithResult also reports the equipment matched by an explicit pool sync.
+func (s *Service) AssignAssetsWithResult(ctx context.Context, actorID, orgID int64, request *pb.AssignAccountAssetsRequest) (*pb.AssignAccountAssetsResponse, error) {
+	syncPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS
 	keepPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
 	assigning := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN || keepPools
-	if len(request.Assets) == 0 || len(request.Assets) > 500 || (!assigning && request.Intent != pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL) {
-		return fleeterror.NewInvalidArgumentError("invalid asset assignment")
+	recalling := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL
+	if len(request.Assets) == 0 || len(request.Assets) > 500 || (!assigning && !syncPools && !recalling) || (request.FromDiscrepancy && !recalling) {
+		return nil, fleeterror.NewInvalidArgumentError("invalid asset assignment")
 	}
 	// Bound the whole assignment, including waits between transaction attempts.
 	ctx, cancel := context.WithTimeout(ctx, miningTransactionTimeout)
 	defer cancel()
 
-	return s.withMiningAssignmentTransaction(ctx, func(q sqlc.Querier) error {
+	result := &pb.AssignAccountAssetsResponse{}
+	err := s.withMiningAssignmentTransaction(ctx, func(q sqlc.Querier) error {
 		e, err := loadMiningEstate(ctx, q, actorID, orgID, request.AccountId, false, miningWrite)
 		if err != nil {
 			return err
@@ -675,10 +685,10 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		if child.ParentID.Int64 != e.account.ID {
 			return denied()
 		}
-		if keepPools && e.account.Depth != 0 {
+		if (keepPools || syncPools) && e.account.Depth != 0 {
 			return fleeterror.NewInvalidArgumentError("only host-to-client allocation can preserve device pools")
 		}
-		if assigning {
+		if assigning || syncPools {
 			for _, a := range childPath {
 				if a.Suspended {
 					return denied()
@@ -759,6 +769,12 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 					}
 					continue
 				}
+				if syncPools {
+					if row.ClientID != child.ID || row.SubclientID != 0 || !siteAllowed(e.policy, row.SiteID) || !siteAllowed(destinationPolicy, row.SiteID) {
+						return nil, assetConflict()
+					}
+					continue
+				}
 				if !assigning {
 					if e.account.Depth == 0 && row.ClientID != child.ID || e.account.Depth == 1 && (row.ClientID != e.account.ID || row.SubclientID != child.ID) {
 						return nil, assetConflict()
@@ -810,7 +826,7 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		// allocation revision the leaf checks cover. Unprompted manual recalls skip
 		// this: they intentionally return a present board to host inventory. Mirrors
 		// ReplaceHashboard's FromDiscrepancy recheck.
-		if request.FromDiscrepancy && !assigning {
+		if request.FromDiscrepancy && recalling {
 			boardIDs := []int64{}
 			for _, selection := range leaves {
 				if selection.Kind == pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD {
@@ -841,37 +857,48 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		if err != nil {
 			return fleeterror.NewInternalErrorf("encode allocation assets: %w", err)
 		}
-		if err := q.BeginHostedAccountAllocationChange(ctx, sqlc.BeginHostedAccountAllocationChangeParams{OrganizationID: orgID, SelectedAssets: allocationAssets}); err != nil {
-			return err
-		}
-		var clientID, subclientID sql.NullInt64
-		if e.account.Depth != 0 {
-			clientID = sql.NullInt64{Int64: e.account.ID, Valid: true}
-			if assigning {
-				subclientID = sql.NullInt64{Int64: child.ID, Valid: true}
-			}
-		} else if assigning {
-			clientID = sql.NullInt64{Int64: child.ID, Valid: true}
-		}
-		for _, selection := range leaves {
-			row := current[[2]int64{int64(selection.Kind), selection.Id}]
-			params := sqlc.SetHostedAccountAssetParams{
-				OrganizationID: orgID, Kind: int32(selection.Kind), AssetID: selection.Id, DeviceID: row.DeviceID,
-				ClientID: clientID, SubclientID: subclientID,
-			}
-			if pb.MiningAssetKind(row.Kind) == pb.MiningAssetKind_MINING_ASSET_KIND_MINER {
-				params.MinerID = sql.NullInt64{Int64: row.ID, Valid: true}
-			} else {
-				params.HashboardID = sql.NullInt64{Int64: row.ID, Valid: true}
-			}
-			if _, err = q.SetHostedAccountAsset(ctx, params); err != nil {
+		// Sync uses the same locked selection as allocation. It never touches
+		// ownership, queues lifecycle work, or applies the current default.
+		if !syncPools {
+			if err := q.BeginHostedAccountAllocationChange(ctx, sqlc.BeginHostedAccountAllocationChangeParams{OrganizationID: orgID, SelectedAssets: allocationAssets}); err != nil {
 				return err
 			}
+			var clientID, subclientID sql.NullInt64
+			if e.account.Depth != 0 {
+				clientID = sql.NullInt64{Int64: e.account.ID, Valid: true}
+				if assigning {
+					subclientID = sql.NullInt64{Int64: child.ID, Valid: true}
+				}
+			} else if assigning {
+				clientID = sql.NullInt64{Int64: child.ID, Valid: true}
+			}
+			for _, selection := range leaves {
+				row := current[[2]int64{int64(selection.Kind), selection.Id}]
+				params := sqlc.SetHostedAccountAssetParams{
+					OrganizationID: orgID, Kind: int32(selection.Kind), AssetID: selection.Id, DeviceID: row.DeviceID,
+					ClientID: clientID, SubclientID: subclientID,
+				}
+				if pb.MiningAssetKind(row.Kind) == pb.MiningAssetKind_MINING_ASSET_KIND_MINER {
+					params.MinerID = sql.NullInt64{Int64: row.ID, Valid: true}
+				} else {
+					params.HashboardID = sql.NullInt64{Int64: row.ID, Valid: true}
+				}
+				if _, err = q.SetHostedAccountAsset(ctx, params); err != nil {
+					return err
+				}
+			}
+			if keepPools {
+				err = q.PreserveAllocatedDevicePools(ctx, sqlc.PreserveAllocatedDevicePoolsParams{
+					OrganizationID: orgID, OwnerAccountID: child.ID, SelectedAssets: allocationAssets,
+				})
+				if err != nil {
+					return err
+				}
+			}
 		}
-		if keepPools {
-			err = q.PreserveAllocatedDevicePools(ctx, sqlc.PreserveAllocatedDevicePoolsParams{
-				OrganizationID: orgID, OwnerAccountID: child.ID, SelectedAssets: allocationAssets,
-			})
+		synced := 0
+		if keepPools || syncPools {
+			synced, err = copyAllocatedPools(ctx, q, e, child, allocationAssets, syncPools)
 			if err != nil {
 				return err
 			}
@@ -880,8 +907,56 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		if err != nil {
 			return err
 		}
-		return audit(ctx, q, actor, e.account, "account_assets_assigned", map[string]any{"child_account_id": child.AccountID, "intent": request.Intent.String(), "asset_count": len(leaves), "assets": request.Assets})
+		metadata := map[string]any{
+			"child_account_id": child.AccountID, "intent": request.Intent.String(),
+			"asset_count": len(leaves), "assets": request.Assets,
+		}
+		if keepPools || syncPools {
+			metadata["synced_pool_targets"] = synced
+		}
+		if syncPools {
+			// Each of the 500 selections can expand to at most three boards.
+			total := len(leaves)
+			if total > 1500 || synced < 0 || synced > total || synced > 1500 {
+				return assetConflict()
+			}
+			result.SyncedPoolTargets = int32(synced)
+			result.SkippedPoolTargets = int32(total) - result.SyncedPoolTargets
+			return auditWithCategory(ctx, q, actor, e.account, "pool", "account_pools_synced", metadata)
+		}
+		return audit(ctx, q, actor, e.account, "account_assets_assigned", metadata)
 	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// Copy after every ownership transition has captured the client's original
+// default. The first saved copy can then become the default for later batches.
+func copyAllocatedPools(ctx context.Context, q sqlc.Querier, e miningEstate, child Account, assets json.RawMessage, explicit bool) (int, error) {
+	sources, err := q.ListAllocationPoolSources(ctx, sqlc.ListAllocationPoolSourcesParams{
+		OrganizationID: child.OrganizationID, OwnerAccountID: child.ID, SelectedAssets: assets,
+	})
+	if err != nil {
+		return 0, err
+	}
+	// Clients can reuse copied passwords even though the UI hides their values.
+	if (explicit || len(sources) > 0) && !e.hostPermissions.Has(authz.PermPoolManage, authz.ResourceContext{}) {
+		return 0, fleeterror.NewForbiddenError("manage pool configurations permission is required to copy saved pools")
+	}
+	client := poolconfigurations.Principal{
+		Scope:     poolconfigurations.Scope{OrganizationID: child.OrganizationID, AccountID: child.ID},
+		AccountID: child.AccountID, AccountName: child.Name,
+	}
+	synced := 0
+	for _, source := range sources {
+		if err := poolconfigurations.AdoptAllocationPools(ctx, q, client, source); err != nil {
+			return 0, err
+		}
+		synced += len(source.DeviceIds) + len(source.InstallationIds)
+	}
+	return synced, nil
 }
 
 func (s *Service) withMiningAssignmentTransaction(ctx context.Context, action func(sqlc.Querier) error) error {

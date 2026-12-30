@@ -1,7 +1,20 @@
 import { poolStatusIsProblem } from "./status";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 
-export const PoolStatus = ({ status, name, onDetails }: { status: string; name?: string; onDetails: () => void }) => {
+export const PoolStatus = ({
+  status,
+  name,
+  primaryPool,
+  showAssignmentName,
+  onDetails,
+}: {
+  status: string;
+  name?: string;
+  showAssignmentName?: boolean;
+  primaryPool?: { url: string; username: string };
+  onDetails: () => void;
+}) => {
+  const reported = status === "Device configuration" || status === "Container configuration" ? primaryPool : undefined;
   if (
     poolStatusIsProblem(status) ||
     ["Verified", "Device configuration", "Container configuration", "Mixed configurations"].includes(status)
@@ -13,7 +26,29 @@ export const PoolStatus = ({ status, name, onDetails }: { status: string; name?:
         aria-haspopup="dialog"
         onClick={onDetails}
       >
-        {status === "Verified" ? name || status : status}
+        {reported?.url ? (
+          <span className="block max-w-48" data-dd-privacy="mask">
+            <span className="block truncate" title={reported.url}>
+              {reported.url.replace(/^stratum2?\+(tcp|ssl|ws):\/\//i, "").split("/")[0]}
+            </span>{" "}
+            {reported.username ? (
+              <span className="block truncate text-200 text-text-primary-70" title={reported.username}>
+                {reported.username}
+              </span>
+            ) : null}
+          </span>
+        ) : showAssignmentName && name && (status === "Not verified" || status === "Settings differ") ? (
+          <span className="block max-w-48">
+            <span className="block truncate" title={name}>
+              {name}
+            </span>{" "}
+            <span className="block text-200 text-text-primary-70">{status}</span>
+          </span>
+        ) : status === "Verified" ? (
+          name || status
+        ) : (
+          status
+        )}
       </button>
     );
   return (

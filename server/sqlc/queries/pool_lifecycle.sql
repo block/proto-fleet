@@ -317,3 +317,51 @@ SELECT EXISTS (
  WHERE l.organization_id=$1 AND l.device_id=$2 AND l.asset_kind=7
   AND l.reason='ownership' AND l.state='superseded' AND l.result_code='kept_device_pools'
 );
+
+-- name: ListAllocationPoolSources :many
+-- SetHostedAccountAsset and the retirement trigger both use CURRENT_TIMESTAMP.
+-- Match the same transaction and the exact kept allocation, including for
+-- earlier allocations. An older tombstone or a later reassignment cannot match.
+SELECT a.configuration_id, a.revision_id, c.name, r.slots,
+ array_agg(a.target_id) FILTER (WHERE a.target_kind='device')::bigint[] AS device_ids,
+ array_agg(a.target_id) FILTER (WHERE a.target_kind='hashboard_installation')::bigint[] AS installation_ids
+FROM jsonb_array_elements(sqlc.arg(selected_assets)::jsonb) WITH ORDINALITY AS s(asset, position)
+JOIN hosted_account_asset h ON h.organization_id=sqlc.arg(organization_id)
+ AND h.kind=(s.asset->>'kind')::int AND h.asset_id=(s.asset->>'id')::bigint
+ AND h.client_id=sqlc.arg(owner_account_id)::bigint AND h.subclient_id IS NULL
+JOIN pool_lifecycle_transition l ON l.organization_id=h.organization_id AND l.device_id=h.device_id
+ AND l.asset_kind=h.kind AND l.asset_id=h.asset_id AND l.allocation_revision=h.revision
+ AND l.owner_account_id=h.client_id AND l.reason='ownership' AND l.state='superseded' AND l.result_code='kept_device_pools'
+LEFT JOIN hashboard_installation i ON h.kind=7 AND i.hashboard_id=h.asset_id AND i.device_id=h.device_id AND i.removed_at IS NULL
+JOIN pool_configuration_assignment a ON a.organization_id=h.organization_id AND a.device_id=h.device_id
+ AND a.retired_at=h.updated_at
+ AND ((a.target_kind='device' AND h.kind=5 AND a.target_id=h.device_id)
+  OR (a.target_kind='hashboard_installation' AND a.target_id=i.id))
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+ AND c.account_id IS NULL AND NOT c.archived
+JOIN pool_configuration_revision r ON r.organization_id=a.organization_id AND r.configuration_id=a.configuration_id
+ AND r.revision_id=a.revision_id
+GROUP BY a.configuration_id, a.revision_id, c.name, r.slots
+ORDER BY min(s.position);
+
+-- name: AdoptAllocatedPoolCopy :one
+-- Reuse only the selected rows retired by this ownership change. Drop any
+-- previous board snapshot so readback compares against the client's revision.
+WITH adopted AS (
+ UPDATE pool_configuration_assignment a
+ SET configuration_id=c.configuration_id, revision_id=c.current_revision_id,
+  operation_id=NULL, adopted_at=clock_timestamp(), version=a.version+1,
+  retired_at=NULL, updated_at=clock_timestamp()
+ FROM pool_configuration c
+ WHERE a.organization_id=sqlc.arg(organization_id) AND a.retired_at IS NOT NULL
+  AND a.configuration_id=sqlc.arg(source_id) AND a.revision_id=sqlc.arg(source_revision)
+  AND ((a.target_kind='device' AND a.target_id=ANY(sqlc.arg(device_ids)::bigint[]))
+    OR (a.target_kind='hashboard_installation' AND a.target_id=ANY(sqlc.arg(installation_ids)::bigint[])))
+  AND c.organization_id=a.organization_id AND c.configuration_id=sqlc.arg(copy_id)
+  AND c.account_id=sqlc.arg(owner_account_id)::bigint AND NOT c.archived
+ RETURNING a.organization_id, a.target_kind, a.target_id
+), discarded AS (
+ DELETE FROM pool_configuration_board_intent p USING adopted a
+ WHERE a.target_kind='hashboard_installation' AND p.organization_id=a.organization_id AND p.installation_id=a.target_id
+)
+SELECT count(*) FROM adopted;

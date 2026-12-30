@@ -192,7 +192,9 @@ describe("customer allocation picker", () => {
     expect(keepPools).not.toBeChecked();
     expect(keepPools).toHaveAccessibleDescription(/Fleet clears the current pools/);
     await user.click(keepPools);
-    expect(keepPools).toHaveAccessibleDescription(/payout account/);
+    expect(keepPools).toHaveAccessibleDescription(
+      /payout account.*reuse saved passwords.*first copy becomes the default/,
+    );
     await user.click(review.getByRole("button", { name: "Allocate 1 asset" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.find((call) => call.method === "AssignAccountAssets")?.body).toMatchObject({

@@ -391,9 +391,12 @@ enum AssetAssignmentIntent {
   ASSET_ASSIGNMENT_INTENT_UNSPECIFIED = 0;
   ASSET_ASSIGNMENT_INTENT_ASSIGN = 1;
   ASSET_ASSIGNMENT_INTENT_RECALL = 2;
-  // Host allocation only. A client default still wins. Otherwise, leave each
-  // device's pools intact. Older servers reject this intent before allocation.
+  // Host allocation only. A client default still wins. Otherwise, keep device
+  // settings and copy assigned host configurations into the client library.
   ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT = 3;
+  // Copy saved host configurations retained at an earlier allocation. Does
+  // not change ownership, apply a default or dispatch equipment commands.
+  ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS = 4;
 }
 message MiningSummary {
   int64 asset_count = 1;
@@ -571,7 +574,11 @@ message AssignAccountAssetsRequest {
     expression: "!this.from_discrepancy || (int(this.intent) == 2 && this.assets.exists(a, int(a.kind) == 7 || (int(a.kind) == 6 && a.boards.size() > 0)))"
   };
 }
-message AssignAccountAssetsResponse {}
+message AssignAccountAssetsResponse {
+  // Counts for SYNC_ALLOCATED_POOLS. Modules count as their individual hashboards.
+  int32 synced_pool_targets = 1;
+  int32 skipped_pool_targets = 2;
+}
 
 // Host-only manual replacement of a single allocated board; transfers the full
 // client/subclient allocation to the replacement board. The old board keeps its

@@ -1,10 +1,15 @@
 import { createContext, useContext } from "react";
-import type { EquipmentAssignment } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
+import type {
+  EquipmentAssignment,
+  ReportedPool,
+} from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
+
+type DisplayAssignment = EquipmentAssignment & { primaryPool?: Pick<ReportedPool, "url" | "username"> };
 
 type AssignmentContext = {
-  byIdentifier: Map<string, EquipmentAssignment>;
-  byId: Map<string, EquipmentAssignment>;
-  boards?: EquipmentAssignment[];
+  byIdentifier: Map<string, DisplayAssignment>;
+  byId: Map<string, DisplayAssignment>;
+  boards?: DisplayAssignment[];
   readable: boolean;
   refresh: () => void;
   loadedAt?: number;

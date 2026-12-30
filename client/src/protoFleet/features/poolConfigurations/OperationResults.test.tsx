@@ -29,15 +29,17 @@ const mocks = vi.hoisted(() => ({
   reviewRetry: vi.fn(),
   accountId: "",
   read: true,
+  manage: true,
 }));
 vi.mock("./api", () => ({
   usePoolConfigurationClient: () => ({ client: mocks, accountId: mocks.accountId, readOnly: false }),
-  usePoolConfigurationPermissions: () => ({ read: mocks.read, change: true }),
+  usePoolConfigurationPermissions: () => ({ read: mocks.read, change: true, manage: mocks.manage }),
 }));
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.accountId = "";
   mocks.read = true;
+  mocks.manage = true;
   usePoolAssignmentProgress.setState({ jobs: [], detailsJobId: undefined, detailsSelection: undefined });
 });
 const operation = (state: string, resultCode: string) =>
@@ -330,12 +332,45 @@ it.each([
   expect(dialog.getByRole("heading", { name: "Backup pool 1" })).toBeVisible();
   expect(dialog.getByText("stratum+tcp://backup.example:3333")).toBeVisible();
   expect(dialog.getByText("backup.worker")).toBeVisible();
+  expect(dialog.queryByRole("button", { name: "Save to library" })).not.toBeInTheDocument();
   expect(mocks.readDevicePools).toHaveBeenCalledWith(
     { accountId: "", targets: [{ kind: board ? "hashboard_installation" : "device", targetId: board ? 101n : 38n }] },
     expect.anything(),
   );
   expect(mocks.getOperation).not.toHaveBeenCalled();
   expect(mocks.reviewRetry).not.toHaveBeenCalled();
+});
+
+it("requires client library permission and copies only the selected board's pool settings", async () => {
+  mocks.accountId = "client";
+  mocks.manage = false;
+  const assignments = [101n, 102n].map((installationId) =>
+    create(EquipmentAssignmentSchema, { deviceId: 5n, installationId, deviceName: `Board ${installationId}` }),
+  );
+  mocks.readDevicePools.mockResolvedValue({
+    readings: assignments.map(({ installationId }) => ({
+      target: { kind: "hashboard_installation", targetId: installationId },
+      reading: create(CheckConfigurationResponseSchema, {
+        state: "device_configuration",
+        readbackAvailable: true,
+        reported: [{ url: "stratum+tcp://pool.example", username: `client.${installationId}` }],
+      }),
+    })),
+  });
+  const results = () => <OperationResults assignments={assignments} onOperationChange={vi.fn()} onDismiss={vi.fn()} />;
+  const view = render(results());
+  expect(await screen.findByText("client.102")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Save to library" })).not.toBeInTheDocument();
+  mocks.manage = true;
+  view.rerender(results());
+  const board = within(screen.getByRole("region", { name: "Board 102" }));
+  const user = userEvent.setup();
+  await user.click(board.getByRole("button", { name: "Save to library" }));
+  expect(screen.getByLabelText("Username")).toHaveValue("client.102");
+  expect(screen.getByLabelText("Pool password (optional)")).toHaveValue("");
+  expect(screen.getByText(/default for future allocations/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByText("client.101")).toBeVisible();
 });
 
 it("shows each board only under its current assignment's operation", async () => {

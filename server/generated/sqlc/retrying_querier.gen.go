@@ -230,6 +230,18 @@ func (q *retryingQuerier) AdminTerminateCurtailmentEvent(ctx context.Context, ar
 	return result, err
 }
 
+func (q *retryingQuerier) AdoptAllocatedPoolCopy(ctx context.Context, arg AdoptAllocatedPoolCopyParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "AdoptAllocatedPoolCopy", func() error {
+		callResult, callErr := q.next.AdoptAllocatedPoolCopy(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) AdoptLegacyPoolBoardAssignments(ctx context.Context, arg AdoptLegacyPoolBoardAssignmentsParams) ([]AdoptLegacyPoolBoardAssignmentsRow, error) {
 	var result []AdoptLegacyPoolBoardAssignmentsRow
 	err := q.retrier.RetryQuery(ctx, "AdoptLegacyPoolBoardAssignments", func() error {
@@ -7938,6 +7950,18 @@ func (q *retryingQuerier) ListAlertRuleConfigs(ctx context.Context, arg ListAler
 	var result []ListAlertRuleConfigsRow
 	err := q.retrier.RetryQuery(ctx, "ListAlertRuleConfigs", func() error {
 		callResult, callErr := q.next.ListAlertRuleConfigs(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error) {
+	var result []ListAllocationPoolSourcesRow
+	err := q.retrier.RetryQuery(ctx, "ListAllocationPoolSources", func() error {
+		callResult, callErr := q.next.ListAllocationPoolSources(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

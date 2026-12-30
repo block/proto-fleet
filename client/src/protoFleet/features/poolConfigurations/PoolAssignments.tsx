@@ -136,13 +136,14 @@ export const PoolAssignments = ({
         return check
           ? {
               ...a,
+              primaryPool: accountId && !a.configurationId && check.readbackAvailable ? check.reported[0] : undefined,
               state: check.state,
               resultCode: !check.readbackAvailable && poolNeedsRecovery(a) ? a.resultCode : check.resultCode,
               updatedAt: check.checkedAt ?? a.updatedAt,
             }
           : a;
       }) ?? [],
-    [query.data, reported.readings],
+    [query.data, reported.readings, accountId],
   );
   const value = useMemo(
     () => ({

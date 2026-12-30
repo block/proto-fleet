@@ -22,9 +22,37 @@ Fleet sets `AssignAccountAssetsRequest.intent` to
 The audit log records the intent. If the client has no default, Fleet skips the
 clear for each selected miner and hashboard.
 This keeps the existing pool and payout settings on each device. Verify the
-payout accounts before allocation. Fleet still retires the host's assignment.
-It does not copy configurations to the client library. A client with Change
-pools permission can apply a configuration later.
+payout accounts before allocation.
+
+Fleet retires the host assignment and links each eligible miner or installed
+hashboard to a client copy of its saved configuration. This requires the host
+to have `pool:manage`. The copy includes the assigned revision's ordered pools,
+worker templates and encrypted passwords. The client can reuse the passwords
+on other equipment. Fleet hides the password values. Clients can edit their
+copies independently.
+
+Fleet creates one copy per distinct assigned revision in the batch. It captures
+the allocation policy for the entire batch before creating copies. The first
+eligible configuration in selection order becomes the default for an empty
+library. That default applies to later allocations.
+
+### Sync an existing allocation
+
+In the client's **Mining assets** tab, select the equipment and choose
+**Sync pool configurations**. Leave the equipment allocated. Recall can
+apply the host default or clear the pools.
+
+Fleet checks the current direct allocation, the recorded decision to keep
+device pools, and the host assignment retired by that allocation. It skips
+missing, archived or replaced assignments. A second sync skips assets already
+linked. Fleet keeps any current client default. Sync does not send commands,
+change allocation revisions or mark the settings as verified.
+
+The assigned revision can differ from the settings on the device. Check the
+reported pools before making changes. If Fleet has no saved assignment, a
+client with Change pools and Manage pool configurations can select **Save to
+library** in the pool details. The device supplies URLs and usernames. Enter
+any required passwords. Saving leaves the device unchanged.
 
 Pairing and authentication are operator responsibilities, including for allocated
 hardware. Repairing authentication does not change client/subclient allocation or

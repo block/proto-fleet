@@ -53,6 +53,9 @@ type Querier interface {
 	// forced termination. Zero-row return lets the caller route active,
 	// in-flight, and already-terminal cases.
 	AdminTerminateCurtailmentEvent(ctx context.Context, arg AdminTerminateCurtailmentEventParams) (CurtailmentEvent, error)
+	// Reuse only the selected rows retired by this ownership change. Drop any
+	// previous board snapshot so readback compares against the client's revision.
+	AdoptAllocatedPoolCopy(ctx context.Context, arg AdoptAllocatedPoolCopyParams) (int64, error)
 	// Eligibility was checked under the maintenance source locks. Join the durable
 	// source mapping once and never fire insert triggers for idempotent reruns.
 	AdoptLegacyPoolBoardAssignments(ctx context.Context, arg AdoptLegacyPoolBoardAssignmentsParams) ([]AdoptLegacyPoolBoardAssignmentsRow, error)
@@ -1557,6 +1560,10 @@ type Querier interface {
 	// Bounded to the caller's rule UIDs so orphan rows (see SweepAlertRuleConfigs)
 	// never inflate the list path.
 	ListAlertRuleConfigs(ctx context.Context, arg ListAlertRuleConfigsParams) ([]ListAlertRuleConfigsRow, error)
+	// SetHostedAccountAsset and the retirement trigger both use CURRENT_TIMESTAMP.
+	// Match the same transaction and the exact kept allocation, including for
+	// earlier allocations. An older tombstone or a later reassignment cannot match.
+	ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error)
 	ListApiKeysByOrganization(ctx context.Context, organizationID int64) ([]ListApiKeysByOrganizationRow, error)
 	// The role-delete handler uses this to refuse deletion while
 	// assignments still reference the role; the response also lists the

@@ -30,7 +30,13 @@ export const BoardPoolConfigurationCell = ({ moduleId, hashboardId }: { moduleId
   const statuses = rows.map(poolConfigurationStatus);
   const same = statuses.every((status) => status === statuses[0]);
   const verified = rows.length > 0 && statuses.every((status) => status === "Verified");
-  const mixed = rows.some((row) => row.configurationId !== rows[0]?.configurationId);
+  const primaryPool = rows[0]?.primaryPool;
+  const mixed = rows.some(
+    (row) =>
+      row.configurationId !== rows[0]?.configurationId ||
+      row.primaryPool?.url !== primaryPool?.url ||
+      row.primaryPool?.username !== primaryPool?.username,
+  );
   const settled = statuses.every((status) =>
     ["Verified", INACTIVE_PLACEHOLDER, "Device configuration", "Container configuration"].includes(status),
   );
@@ -55,10 +61,13 @@ export const BoardPoolConfigurationCell = ({ moduleId, hashboardId }: { moduleId
                 : statuses.includes("Settings differ")
                   ? "Settings differ"
                   : "Not verified";
+  const showAssignmentName = !!accountId && !local && !mixed;
   return (
     <PoolStatus
       status={status}
       name={assigned[0]?.name}
+      showAssignmentName={showAssignmentName}
+      primaryPool={primaryPool}
       onDetails={() =>
         usePoolAssignmentProgress.setState({
           detailsJobId: undefined,

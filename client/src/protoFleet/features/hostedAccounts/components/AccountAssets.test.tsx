@@ -311,6 +311,43 @@ describe("account mining asset allocation", () => {
     );
   });
 
+  it("syncs saved pools for an existing allocation without recalling the equipment", async () => {
+    useFleetStore.getState().auth.setPermissions(["pool:manage"]);
+    const assign = vi.fn().mockResolvedValue({ syncedPoolTargets: 1, skippedPoolTargets: 0 });
+    const { scope, rerenderAccount } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...miner, ownerAccountId: childId })],
+      assign,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+    );
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Select Miner One" }));
+    await user.click(screen.getByRole("button", { name: "Sync pool configurations" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Sync pools for 1 asset?" }));
+    expect(dialog.getByText(/does not recall assets or change device settings/)).toHaveTextContent(
+      "reuse saved passwords",
+    );
+    expect(dialog.queryByText(/will be applied automatically/)).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Sync pools for 1 asset" }));
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Skipped 0") }),
+      ),
+    );
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+      expect.objectContaining({
+        childAccountId: childId,
+        intent: AssetAssignmentIntent.SYNC_ALLOCATED_POOLS,
+        assets: [expect.objectContaining({ id: miner.id, expectedRevision: miner.revision })],
+      }),
+    );
+    expect(returnDefault).not.toHaveBeenCalled();
+  });
+
   it("leaves the organization name out of root recall copy", async () => {
     const { scope, rerenderAccount } = mount(
       31n,
@@ -323,6 +360,7 @@ describe("account mining asset allocation", () => {
     rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: "Select Miner One" }));
+    expect(screen.queryByRole("button", { name: "Sync pool configurations" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Recall selected" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByRole("checkbox", { name: /Keep current pools/ })).not.toBeInTheDocument();

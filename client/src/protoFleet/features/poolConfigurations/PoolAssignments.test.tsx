@@ -19,6 +19,9 @@ import {
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 
 const mocks = vi.hoisted(() => ({ getAssignments: vi.fn(), readDevicePools: vi.fn(), accountId: "", read: true }));
+vi.mock("@/protoFleet/features/hostedAccounts/AccountScope", () => ({
+  useAccountScope: () => (mocks.accountId ? { account: { accountId: mocks.accountId } } : undefined),
+}));
 vi.mock("./api", () => ({
   usePoolConfigurationClient: () => ({ client: mocks, accountId: mocks.accountId }),
   usePoolConfigurationPermissions: () => ({ read: mocks.read, change: true }),
@@ -185,6 +188,84 @@ it("distinguishes device pools, confirmed empty settings, and unreadable setting
   expect(await screen.findByText("—")).toBeVisible();
   expect(screen.getByRole("button", { name: "Unavailable" })).toBeVisible();
   expect(mocks.readDevicePools).toHaveBeenCalledTimes(1);
+});
+
+it.each(["device_configuration", "container_configuration"])(
+  "shows client board readings without attributing one board's payout to a mixed module (%s)",
+  async (state) => {
+    mocks.accountId = "client";
+    mocks.getAssignments.mockResolvedValue(
+      create(GetAssignmentsResponseSchema, {
+        assignments: [
+          { deviceId: 5n, moduleId: 1n, installationId: 101n, hashboardId: 11n },
+          { deviceId: 5n, moduleId: 1n, installationId: 102n, hashboardId: 12n },
+        ],
+      }),
+    );
+    mocks.readDevicePools.mockImplementation(async ({ targets }) => ({
+      readings: targets.map((target: { kind: string; targetId: bigint }) => ({
+        target,
+        reading: create(CheckConfigurationResponseSchema, {
+          state,
+          readbackAvailable: true,
+          reported: [
+            {
+              url: "stratum+tcp://pool.example:3333",
+              username: state === "container_configuration" ? "shared" : `user.${target.targetId}`,
+            },
+          ],
+        }),
+      })),
+    }));
+    const view = render(
+      <PoolAssignments moduleIds={[1n]}>
+        <BoardPoolConfigurationCell moduleId={1n} />
+        <BoardPoolConfigurationCell hashboardId={11n} />
+      </PoolAssignments>,
+    );
+    if (state === "container_configuration") {
+      expect(await screen.findAllByRole("button", { name: "pool.example:3333 shared" })).toHaveLength(2);
+    } else {
+      expect(await screen.findByRole("button", { name: "Mixed configurations" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "pool.example:3333 user.101" })).toBeVisible();
+    }
+    mocks.accountId = "other-client";
+    mocks.getAssignments.mockResolvedValue(create(GetAssignmentsResponseSchema));
+    view.rerender(
+      <PoolAssignments moduleIds={[1n]}>
+        <BoardPoolConfigurationCell hashboardId={11n} />
+      </PoolAssignments>,
+    );
+    expect(screen.queryByText("pool.example:3333")).not.toBeInTheDocument();
+    await screen.findByText("Unavailable");
+  },
+);
+
+it("shows the client copy name before Fleet verifies the device", async () => {
+  mocks.accountId = "client";
+  mocks.getAssignments.mockResolvedValue(
+    create(GetAssignmentsResponseSchema, {
+      assignments: [
+        { deviceId: 1n, configurationId: "copy", name: "Onboarding", state: "adopted" },
+        {
+          deviceId: 5n,
+          moduleId: 1n,
+          installationId: 101n,
+          hashboardId: 11n,
+          configurationId: "copy",
+          name: "Onboarding",
+          state: "adopted",
+        },
+      ],
+    }),
+  );
+  render(
+    <PoolAssignments deviceIds={[1n]} moduleIds={[1n]}>
+      <PoolConfigurationCell deviceId={1n} />
+      <BoardPoolConfigurationCell moduleId={1n} />
+    </PoolAssignments>,
+  );
+  expect(await screen.findAllByRole("button", { name: "Onboarding Not verified" })).toHaveLength(2);
 });
 
 const RefreshAssignments = () => <button onClick={useSavedPoolAssignments()?.refresh}>Refresh pools</button>;

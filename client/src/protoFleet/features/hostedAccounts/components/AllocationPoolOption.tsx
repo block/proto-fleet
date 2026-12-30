@@ -31,7 +31,7 @@ export const AllocationPoolOption = ({
         {label}
         <span id={descriptionId} className="mt-1 block text-200 text-text-primary-50">
           {checked
-            ? "The client’s default takes priority. Without one, each device keeps its current pools and payout account."
+            ? "The client’s default takes priority. Without one, each device keeps its payout account. Fleet copies assigned configurations to the client’s library. The client can reuse saved passwords on other equipment. The first copy becomes the default for future allocations."
             : "Fleet applies the client’s default pool configuration. Without one, Fleet clears the current pools."}
         </span>
       </span>
