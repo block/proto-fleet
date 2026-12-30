@@ -459,6 +459,50 @@ func (q *Queries) IsRetiredDeviceWriteDrained(ctx context.Context, identityKeys 
 	return drained, err
 }
 
+const listDeviceWriteAttemptsForQueueMessage = `-- name: ListDeviceWriteAttemptsForQueueMessage :many
+SELECT attempt_id, device_id, organization_id, epoch, queue_message_id, owner_instance_id, operation_kind, identity_snapshot, status, created_at, finished_at, identity_keys, curtailment_command, command_type, write_outcome FROM device_write_attempt WHERE queue_message_id=$1
+ORDER BY created_at,attempt_id
+`
+
+func (q *Queries) ListDeviceWriteAttemptsForQueueMessage(ctx context.Context, queueMessageID sql.NullInt64) ([]DeviceWriteAttempt, error) {
+	rows, err := q.query(ctx, q.listDeviceWriteAttemptsForQueueMessageStmt, listDeviceWriteAttemptsForQueueMessage, queueMessageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeviceWriteAttempt
+	for rows.Next() {
+		var i DeviceWriteAttempt
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.DeviceID,
+			&i.OrganizationID,
+			&i.Epoch,
+			&i.QueueMessageID,
+			&i.OwnerInstanceID,
+			&i.OperationKind,
+			&i.IdentitySnapshot,
+			&i.Status,
+			&i.CreatedAt,
+			&i.FinishedAt,
+			pq.Array(&i.IdentityKeys),
+			&i.CurtailmentCommand,
+			&i.CommandType,
+			&i.WriteOutcome,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnfinishedDeviceWriteCommands = `-- name: ListUnfinishedDeviceWriteCommands :many
 SELECT DISTINCT m.command_type
 FROM queue_message m JOIN device d ON d.id=m.device_id
@@ -899,7 +943,7 @@ func (q *Queries) ResolveDeviceWriteAttempt(ctx context.Context, attemptID uuid.
 const resolveRecoveredMiningGroupWorkflow = `-- name: ResolveRecoveredMiningGroupWorkflow :exec
 WITH retired AS (
  UPDATE container_mining_group_state s
- SET status='failed',message='Interrupted by verified offline recovery; submit a new request to retry',updated_at=clock_timestamp()
+ SET status='failed',message='Interrupted by operator recovery; submit a new request to retry',updated_at=clock_timestamp()
  WHERE s.organization_id=$1 AND s.device_id=$2
   AND s.attempt_id=$3 AND s.write_epoch=$4
   AND s.status IN ('pending','applying','blocked')
@@ -921,7 +965,7 @@ type ResolveRecoveredMiningGroupWorkflowParams struct {
 	AttemptEpoch   int64
 }
 
-// Called only inside verified offline recovery, with the fence and attempt
+// Called only inside audited operator recovery, with the fence and attempt
 // locked. Retain the journal's step and bindings as evidence, but retire only
 // the exact active workflow and its intent so later work cannot replay it.
 func (q *Queries) ResolveRecoveredMiningGroupWorkflow(ctx context.Context, arg ResolveRecoveredMiningGroupWorkflowParams) error {

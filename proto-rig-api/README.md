@@ -83,4 +83,6 @@ When a miner API changes:
    - See `server/fake-proto-rig/README.md` and `server/fake-ct1/README.md` for
      maintenance checklists
 5. Run tests to verify compatibility
-6. Commit all changes together
+6. Commit the upstream files with their generated code and consumer changes.
+7. For MDK v2, apply the [local terminology](../sdk/mdk/README.md#local-terminology)
+   and regenerate the bindings in a separate commit.

@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -126,6 +127,7 @@ type ContainerConfig struct {
 // ContainerState holds the full simulated container tree and shared metadata.
 // All reads and writes go through mu.
 type ContainerState struct {
+	performance simulatedPerformance
 	firmware    *simulatedFirmware
 	psuFirmware *simulatedPSUFirmware
 	mu          sync.RWMutex
@@ -173,6 +175,10 @@ type ContainerState struct {
 	boardsByMAC    map[string]*Hashboard
 	boardsBySerial map[string]*Hashboard
 	modulesByID    map[string]*Module
+	// keptEvidence holds the recovery snapshots of boards that left a slot, by
+	// MAC. The controller software stores snapshots by board address, so they
+	// outlive the board's placement. See board_history.go.
+	keptEvidence map[string][]*mdk.GetRecoveryEvidenceResponse
 
 	// debugBoardSeq assigns distinct inventory numbers (hence MAC/serial) to
 	// boards minted by the debug scenario endpoint, so a replacement never
@@ -259,6 +265,10 @@ type Hashboard struct {
 	StateChangedAt     time.Time
 	PreviousState      string
 	DisconnectedSample *boardSample
+	// SeatedAt is when a debug scenario placed the board in its slot; zero for
+	// a board present at startup. The slot's earlier fault episodes are not
+	// this board's, so they captured no recovery snapshot of it.
+	SeatedAt time.Time
 }
 
 // NewContainerState builds the full container tree from cfg.
@@ -291,6 +301,7 @@ func newContainerState(cfg ContainerConfig, now time.Time) *ContainerState {
 		boardsByMAC:        make(map[string]*Hashboard),
 		boardsBySerial:     make(map[string]*Hashboard),
 		modulesByID:        make(map[string]*Module),
+		keptEvidence:       make(map[string][]*mdk.GetRecoveryEvidenceResponse),
 		firmware:           newSimulatedFirmware(),
 		psuFirmware:        newSimulatedPSUFirmware(),
 		fanReverse:         simulatedFanReverse{durationMinutes: fanReverseDefaultDuration},
@@ -418,7 +429,7 @@ func (s *ContainerState) BoardCount() int { return len(s.boardsByMAC) }
 // findBoard resolves a board by MAC address (CT1) or serial number (R2).
 // Caller must hold at least a read lock.
 func (s *ContainerState) findBoard(identifier string) *Hashboard {
-	if b, ok := s.boardsByMAC[identifier]; ok {
+	if b, ok := s.boardsByMAC[strings.ToUpper(identifier)]; ok {
 		return b
 	}
 	return s.boardsBySerial[identifier]

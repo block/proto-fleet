@@ -84,7 +84,7 @@ func setupContainerMiningSiteTest(t *testing.T) *containerMiningSiteTest {
 	messageQueue := queue.NewDatabaseMessageQueue(&queue.Config{DequeLimit: 10, MaxFailureRetries: 3}, conn)
 	miner := &containerMiningSiteMiner{orgID: orgID, identifier: identifier}
 	config := &Config{MaxWorkers: 1}
-	execution := NewExecutionService(config, conn, messageQueue, nil, nil, containerMiningSiteGetter{miner: miner}, nil, nil, nil)
+	execution := NewExecutionService(config, conn, messageQueue, nil, containerMiningSiteGetter{miner: miner}, nil, nil, nil)
 	// Keep admission active without starting the background dequeue loop: this
 	// test deliberately changes placement between durable enqueue and execution.
 	run := newExecutionRun(t.Context())

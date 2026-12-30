@@ -1,11 +1,20 @@
 import { MemoryRouter } from "react-router-dom";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { buildIssueSummary } from "../utils/buildContainerSummary";
+import ActiveIssues from "./ActiveIssues";
 import ContainerHomeToolbar from "./ContainerHomeToolbar";
 import ContainerMetricView from "./ContainerMetricView";
 import { LocationBarChart } from "./HomeCharts";
+import { toErrorObservations } from "@/protoOS/api/adapters/mdkV2/normalize";
 
 describe("container Home presentation", () => {
+  it("lists alarms without a severity separately from warnings and errors", () => {
+    const alarms = toErrorObservations({}, "ct1", { alarms: [{ name: "Pump alarm" }] });
+    render(<ActiveIssues issues={buildIssueSummary(alarms.reports)} />);
+    expect(within(screen.getByRole("region", { name: "Severity unknown" })).getByText("Pump alarm")).toBeVisible();
+  });
+
   it("keeps embedded navigation and canonical duration values", () => {
     const onDurationChange = vi.fn();
     render(

@@ -3,6 +3,7 @@ import { macKey } from "@/protoOS/utils/macAddress";
 /** Controller-reported configuration. These records do not prove application on a board. */
 export interface PoolBoardAssignment {
   mac: string;
+  serialNumber?: string;
   location?: string;
   isolated?: boolean;
 }
@@ -49,7 +50,7 @@ export interface MiningGroupPoolSettings {
   id: string;
   name: string;
   url: string;
-  /** The complete pool username. Frigate has no separate worker-name field. */
+  /** The complete pool username. The controller software has no separate worker-name field. */
   username: string;
   priority: number;
   enabled: boolean;

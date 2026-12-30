@@ -9,7 +9,7 @@ import BulkWorkerNameModal from "./BulkWorkerNameModal";
 import MinerActionModalStack from "./MinerActionModalStack";
 import MinerReparentPicker from "./MinerReparentPicker";
 import { useMinerActions } from "./useMinerActions";
-import type { SortConfig } from "@/protoFleet/api/generated/common/v1/sort_pb";
+import { type SortConfig, SortField } from "@/protoFleet/api/generated/common/v1/sort_pb";
 import {
   type MinerListFilter,
   type MinerStateSnapshot,
@@ -268,8 +268,17 @@ const MinerActionsMenu = ({
             },
       );
     }
-    return filterActionsKeepingDividers(result, (action) => !action.disabled);
-  }, [permittedActions, selectionIncludesUnauthenticatedMiner, filteredAllModeActive]);
+    return filterActionsKeepingDividers(result, (action) => !action.disabled).map((action) =>
+      currentSort?.field === SortField.POOL_CONFIGURATION &&
+      (action.action === settingsActions.rename || action.action === settingsActions.updateWorkerNames)
+        ? {
+            ...action,
+            disabled: true,
+            disabledReason: "Choose another sort before you rename miners or update worker names.",
+          }
+        : action,
+    );
+  }, [permittedActions, selectionIncludesUnauthenticatedMiner, filteredAllModeActive, currentSort]);
 
   const poolMiners = useMemo(() => {
     if (poolFilteredDeviceIds) {
@@ -278,9 +287,10 @@ const MinerActionsMenu = ({
     return selectedMinersWithStatus;
   }, [poolFilteredDeviceIds, selectedMinersWithStatus]);
 
-  const menuActions: BulkAction<string>[] = [...visibleActions, ...additionalActions].filter(
-    (action) => !action.disabled,
-  );
+  const menuActions: BulkAction<string>[] = [
+    ...visibleActions,
+    ...additionalActions.filter((action) => !action.disabled),
+  ];
 
   const showQuickActions = !isPhone && !isTablet;
   const quickActions = useMemo(() => {

@@ -10,6 +10,8 @@ import "google/protobuf/timestamp.proto";
 // account_id selects the operator library; an account workspace must supply its
 // selected account ID. Ownership and live permissions are enforced server-side.
 service PoolConfigurationService {
+  // Cached evidence only. Fleet refreshes hardware observations in the background.
+  rpc GetHashboardPoolStatus(GetHashboardPoolStatusRequest) returns (GetHashboardPoolStatusResponse);
   rpc CreateConfiguration(CreateConfigurationRequest) returns (CreateConfigurationResponse);
   rpc GetConfiguration(GetConfigurationRequest) returns (GetConfigurationResponse);
   rpc ListConfigurations(ListConfigurationsRequest) returns (ListConfigurationsResponse);
@@ -351,21 +353,25 @@ message CheckConfigurationResponse {
   bool readback_available = 6;
 }
 
-// Read-only batch for equipment without active Fleet assignments. The server
-// authorizes each target and shares one fresh observation per controller.
-// No observations or settings are written to canonical assignments.
+// Read-only device batch. The server authorizes each target and shares one
+// fresh observation per controller. Active assignments receive a saved comparison
+// against their current revision. Checks never change settings or resolve writes.
 message ReadDevicePoolsRequest {
   string account_id = 1;
   // Select at most 4 controllers (resolved from current server bindings), and
   // continue larger selections in subsequent requests. This avoids queueing
   // controllers behind slow observations within a shared request deadline.
   // Duplicate targets are rejected. Per-target denial, changed bindings,
-  // assigned equipment and unreadable hardware return unavailable readings.
+  // running updates and unreadable hardware return unavailable readings.
   repeated RetryTarget targets = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 500}];
 }
 message DevicePoolReading {
   RetryTarget target = 1;
   CheckConfigurationResponse reading = 2;
+  // Identity of the assignment compared under the observation lock. Empty for
+  // unmanaged equipment. Clients must not attach this evidence to another intent.
+  string configuration_id = 3;
+  string operation_id = 4;
 }
 message ReadDevicePoolsResponse {
   // Exactly one entry per requested target, in request order. Only authorized
@@ -395,3 +401,45 @@ message SetDefaultConfigurationRequest {
   int64 expected_version = 3 [(buf.validate.field).int64.gt = 0];
 }
 message SetDefaultConfigurationResponse {}
+
+// Selects the existing Fleet worker-name setting for each selected hashboard.
+message HashboardWorkerName {
+  option (buf.validate.message).cel = {
+    id: "hashboard_worker_name.choice"
+    message: "custom requires a name; mac_address and none do not accept a name"
+    expression: "this.mode == 'custom' ? this.name != '' : this.name == ''"
+  };
+  string mode = 1 [(buf.validate.field).string = {in: ["custom", "mac_address", "none"]}];
+  string name = 2 [(buf.validate.field).string.max_len = 100];
+}
+
+message GetHashboardPoolStatusRequest {
+  string account_id = 1 [(buf.validate.field).string.uuid = true];
+  repeated int64 hashboard_ids = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 500, unique: true, items: {int64: {gt: 0}}}];
+}
+message HashboardPoolStatus {
+  int64 hashboard_id = 1;
+  // Same state and reason as the Fleet pool column. Missing or stale evidence
+  // is not verification. This is not proof of accepted shares or payouts.
+  string state = 2;
+  string result_code = 3;
+  string configuration_id = 4;
+  string operation_id = 5;
+  int64 assignment_version = 6;
+  repeated ReportedPool expected = 7;
+  repeated ReportedPool reported = 8;
+  google.protobuf.Timestamp checked_at = 9;
+  google.protobuf.Timestamp observed_at = 10;
+  bool stale = 11;
+  // True only when the cached evidence belongs to the current assignment and
+  // installation. reported may retain the last successful observation on failure.
+  bool current_assignment = 12;
+  // Saved board choice. Absent when Fleet uses an inherited or default setting.
+  HashboardWorkerName worker_name = 13;
+  // Resolved suffix used by {miner_name}. Empty means no suffix; absent means
+  // the current hardware binding cannot supply the worker-name inputs.
+  optional string effective_worker_name = 14;
+}
+message GetHashboardPoolStatusResponse {
+  repeated HashboardPoolStatus boards = 1;
+}

@@ -1,8 +1,42 @@
-import { V2MiningState } from "./generated/generatedApi";
-import { toCanonicalContainer, toCanonicalHashboardStatus } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { V2HashboardErrorCause, V2MiningState } from "./generated/generatedApi";
+import {
+  toCanonicalContainer,
+  toCanonicalHashboardStatus,
+  toErrorObservations,
+} from "@/protoOS/api/adapters/mdkV2/normalize";
 import { asAsicId } from "@/protoOS/store/contract";
 
 export type ModuleFixtureState = "healthy" | "attention" | "missingBoard" | "noPsu" | "partialPsu";
+
+export function boardFaultWithoutHealthFixture() {
+  const hashboard = {
+    serial: "HB1",
+    location: { hashboardPosition: 1 },
+    miningState: V2MiningState.MINING_STATE_ERROR,
+  };
+  const wire = { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots: [{ hashboard }] }] }] } };
+  return toCanonicalContainer(wire, {}, {}, "ct1-story", NaN);
+}
+
+export function partialModuleFixture(moduleId = "M1", psuSerial = "PSU2") {
+  const board = { serial: "HB2", location: { hashboardPosition: 2 }, psuIdentity: { serial: psuSerial } };
+  const warnings = [{ stack: 2 }, { cause: V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY }];
+  const previous = {
+    id: 1,
+    slots: [
+      { hashboard: { serial: "HB1", moduleId, location: { hashboardPosition: 1 } } },
+      { hashboard: { ...board, health: { warnings } } },
+    ],
+  };
+  const original = { containerMap: { tanks: [{ id: 1, modules: [previous] }] } };
+  const current = { id: 1, slots: [{ hashboard: board }] };
+  const partial = { containerMap: { tanks: [{ id: 1, modules: [current] }] } };
+  return {
+    original: toCanonicalContainer(original, {}, {}, "ct1", NaN),
+    partial: toCanonicalContainer(partial, {}, {}, "ct1", NaN),
+    errors: toErrorObservations(original, "ct1"),
+  };
+}
 
 export const moduleFixture = (state: ModuleFixtureState = "healthy") => {
   const now = Date.now();

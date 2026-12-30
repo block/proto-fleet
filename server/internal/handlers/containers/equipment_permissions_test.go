@@ -51,3 +51,20 @@ func TestPlantAlarmActionUsesEquipmentWritePermission(t *testing.T) {
 	require.Equal(t, authz.PermMinerSetCoolingMode, middleware.ProcedurePermissions[containersv1connect.ContainerServiceRunPlantAlarmActionProcedure])
 	require.Equal(t, middleware.ProcedurePermissions[containersv1connect.ContainerServiceSetEquipmentControlProcedure], middleware.ProcedurePermissions[containersv1connect.ContainerServiceRunPlantAlarmActionProcedure])
 }
+
+func TestFanReversalRequiresCoolingPermissionAtContainerSite(t *testing.T) {
+	site, other := int64(7), int64(8)
+	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: 1, OrganizationID: 1})
+	for _, permission := range []string{authz.PermMinerSetCoolingMode, authz.PermMinerRead} {
+		scoped := middleware.WithEffectivePermissions(ctx, authz.NewEffectivePermissions([]authz.Assignment{{
+			ScopeType: authz.ScopeSite, SiteID: &site, Permissions: []string{permission},
+		}}))
+		if permission == authz.PermMinerSetCoolingMode {
+			require.NoError(t, authorizeFanReversal(scoped, &site))
+		} else {
+			require.Error(t, authorizeFanReversal(scoped, &site))
+		}
+		require.Error(t, authorizeFanReversal(scoped, &other))
+		require.Error(t, authorizeFanReversal(scoped, nil))
+	}
+}

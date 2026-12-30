@@ -1,6 +1,6 @@
 // Package firmware prepares hashboard release archives for the MDK upload API.
-// It reads selection metadata only; Frigate remains responsible for signing and
-// hardware compatibility validation before deployment.
+// It reads only the selection metadata. The controller software checks the
+// signing policy and hardware compatibility before deployment.
 package firmware
 
 import (

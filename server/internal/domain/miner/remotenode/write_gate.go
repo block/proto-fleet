@@ -57,6 +57,8 @@ func physicalWriteKind(command *gatewaypb.MinerCommand) (commandtype.Type, bool)
 	switch command.GetAction().(type) {
 	case *gatewaypb.MinerCommand_ContainerMining:
 		return commandtype.ContainerMining, write
+	case *gatewaypb.MinerCommand_RunDryCoolerFanReversal:
+		return commandtype.RunDryCoolerFanReversal, true
 	case *gatewaypb.MinerCommand_ContainerPowerFeed:
 		return commandtype.ControlPowerFeed, write
 	case *gatewaypb.MinerCommand_Reboot:

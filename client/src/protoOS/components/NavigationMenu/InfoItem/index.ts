@@ -1,3 +1,1 @@
-import InfoItem from "./InfoItem";
-
-export default InfoItem;
+export { default, type InfoValueProps, RefreshableInfoItem } from "./InfoItem";

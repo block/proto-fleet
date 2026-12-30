@@ -6,13 +6,9 @@ export type KpiTimeSeriesField = Extract<TimeSeriesLevel, { type: "miner" }>["fi
 // Rigs can batch all KPI histories in a single request.
 export const kpiFields = (): KpiTimeSeriesField[] => ["hashrate", "power", "efficiency", "temperature"];
 
-// Only the active tab's metric is charted, so the per-board fan-out fetches
-// just that metric instead of all four (a 3-4x cut on container Home, where the
-// per-board series is one request per board per field). Efficiency requests the
-// "efficiency" field itself: the per-board chart segments read telemetry.efficiency
-// directly, which the rig adapter serves natively and the CT1 adapter expands to
-// hashrate+power and derives. Requesting raw hashrate+power here would leave
-// telemetry.efficiency unpopulated on the rig and blank the per-board series.
+// Containers without getContainerHistory use the active tab's metric for each board.
+// Request efficiency directly. The chart reads telemetry.efficiency, even if the
+// adapter calculates it from hashrate and power.
 export const perBoardFieldsForMetric = (metric: KpiMetricName): KpiTimeSeriesField[] => {
   switch (metric) {
     case "power":

@@ -23,8 +23,8 @@ import ComponentSection from "@/protoOS/features/diagnostic/components/Component
 import type { ModuleNode } from "@/protoOS/store/contract";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
-import Button, { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import Button from "@/shared/components/Button";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import { pushToast } from "@/shared/features/toaster";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
@@ -67,13 +67,16 @@ const writeFailure = (error: unknown) => {
  */
 export default function ModuleVoltageSection({
   module,
+  moduleReplaced = false,
   onWritingChange,
 }: {
   module: ModuleNode;
-  /** Reports whether a write and its re-read are in flight, so the host can keep this module on screen. */
+  /** The host now shows a different module. Keep the original result visible and block writes. */
+  moduleReplaced?: boolean;
+  /** Reports the start and end of the write, including its re-read. */
   onWritingChange?: (writing: boolean) => void;
 }) {
-  const { adapter, isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
   const authRetry = useAuthRetry();
   const wireId = ct1ReportedModuleId(module.id);
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -82,9 +85,10 @@ export default function ModuleVoltageSection({
   const [writing, setWriting] = useState<"fixed" | "automatic">();
   const [outcome, setOutcome] = useState<VoltageOutcome>();
   const isWriting = Boolean(writing);
-  useEffect(() => {
-    onWritingChange?.(isWriting);
-  }, [isWriting, onWritingChange]);
+  const updateWriting = (mode?: typeof writing) => {
+    setWriting(mode);
+    onWritingChange?.(mode !== undefined);
+  };
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -156,18 +160,18 @@ export default function ModuleVoltageSection({
     fetchLatest.current = fetchSetting;
   });
   useEffect(() => {
-    if (supported && !isFleetHosted && wireId) fetchLatest.current();
-  }, [adapter, supported, isFleetHosted, wireId]);
+    if (supported && wireId) fetchLatest.current();
+  }, [adapter, supported, wireId]);
 
-  // Fleet-hosted sessions cannot reach these controller endpoints yet.
-  if (!supported || isFleetHosted) return null;
+  // A host policy removes the voltage writes when the caller cannot send them.
+  if (!supported) return null;
 
   const send = async (request: VoltageRequest) => {
-    if (!wireId) return;
+    if (!wireId || isWriting || moduleReplaced) return;
     const generation = useMinerStore.getState().connectionGeneration;
     const isCurrent = () => mounted.current && useMinerStore.getState().connectionGeneration === generation;
     const previous = load.state === "loaded" ? load.setting : undefined;
-    setWriting(request === undefined ? "automatic" : "fixed");
+    updateWriting(request === undefined ? "automatic" : "fixed");
     setOutcome(undefined);
     const controller = new AbortController();
     let result: ModuleVoltageWriteResult | undefined;
@@ -198,7 +202,7 @@ export default function ModuleVoltageSection({
       failed = error;
     }
     if (!isCurrent()) {
-      if (mounted.current) setWriting(undefined);
+      if (mounted.current) updateWriting();
       return;
     }
     let reread: ModuleVoltageSetting | null | undefined;
@@ -208,7 +212,7 @@ export default function ModuleVoltageSection({
       reread = undefined;
     }
     if (!isCurrent()) {
-      if (mounted.current) setWriting(undefined);
+      if (mounted.current) updateWriting();
       return;
     }
     setLoad(
@@ -230,7 +234,7 @@ export default function ModuleVoltageSection({
     } else {
       setOutcome(settled);
     }
-    setWriting(undefined);
+    updateWriting();
   };
 
   const setting = load.state === "loaded" ? load.setting : undefined;
@@ -245,6 +249,11 @@ export default function ModuleVoltageSection({
 
   return (
     <ComponentSection title="Voltage">
+      {moduleReplaced ? (
+        <p role="status" className="mb-4 text-200 text-text-primary-70">
+          The controller reported a different module ID. This voltage information is for the previous module.
+        </p>
+      ) : null}
       <div className="space-y-4" aria-busy={load.state === "loading" || Boolean(writing)}>
         {!wireId ? (
           <p role="status" className="text-200 text-text-primary-70">
@@ -297,7 +306,7 @@ export default function ModuleVoltageSection({
                 size="compact"
                 text={setting.fixedMillivolts === undefined ? "Set fixed voltage" : "Change fixed voltage"}
                 loading={writing === "fixed"}
-                disabled={Boolean(writing) || !canSetFixed(setting)}
+                disabled={isWriting || moduleReplaced || !canSetFixed(setting)}
                 onClick={() =>
                   setEditing({
                     kind: "fixed",
@@ -312,7 +321,7 @@ export default function ModuleVoltageSection({
                   size="compact"
                   text="Use automatic voltage"
                   loading={writing === "automatic"}
-                  disabled={Boolean(writing)}
+                  disabled={isWriting || moduleReplaced}
                   onClick={() => setEditing({ kind: "automatic" })}
                 />
               ) : null}
@@ -347,21 +356,16 @@ export default function ModuleVoltageSection({
         ) : null}
       </div>
       {editing?.kind === "fixed" && range ? (
-        <Dialog
+        <ConfirmDialog
           title="Set a fixed module voltage?"
           subtitle="Applies to every hashboard in this module and stops automatic voltage tuning for them until you switch back."
           manageFocus
           preventScroll
+          confirmText="Set voltage"
+          confirmDisabled={!parsed || "error" in parsed}
+          whileBusy="dismissible"
           onDismiss={() => setEditing(undefined)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setEditing(undefined) },
-            {
-              text: "Set voltage",
-              variant: variants.primary,
-              disabled: !parsed || "error" in parsed,
-              onClick: confirmFixed,
-            },
-          ]}
+          onConfirm={confirmFixed}
         >
           <Input
             id="module-fixed-voltage"
@@ -377,26 +381,21 @@ export default function ModuleVoltageSection({
             error={editing.touched && parsed && "error" in parsed ? parsed.error : undefined}
           />
           <p className="mt-2 text-200 text-text-primary-70">Supported range: {formatRange(range)}.</p>
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
       {editing?.kind === "automatic" ? (
-        <Dialog
+        <ConfirmDialog
           title="Return to automatic voltage?"
           subtitle="Firmware tunes every hashboard in this module again."
           manageFocus
           preventScroll
+          confirmText="Use automatic voltage"
+          whileBusy="dismissible"
           onDismiss={() => setEditing(undefined)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setEditing(undefined) },
-            {
-              text: "Use automatic voltage",
-              variant: variants.primary,
-              onClick: () => {
-                setEditing(undefined);
-                void send(undefined);
-              },
-            },
-          ]}
+          onConfirm={() => {
+            setEditing(undefined);
+            void send(undefined);
+          }}
         />
       ) : null}
     </ComponentSection>

@@ -12,31 +12,51 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetmanagement"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
+	"github.com/block/proto-fleet/server/internal/infrastructure/networking"
 )
 
 type specialFilter struct {
-	NoFacility  bool                `json:"no_facility"`
-	NoGroup     bool                `json:"no_group"`
-	MinerOnly   bool                `json:"miner_only"`
-	Issues      []int32             `json:"issues"`
-	BuildingIDs []int64             `json:"building_ids"`
-	NoBuilding  bool                `json:"no_building"`
-	NoRack      bool                `json:"no_rack"`
-	Zones       []*commonpb.ZoneKey `json:"zones"`
-	States      []string            `json:"states"`
-	Models      []string            `json:"models"`
-	Firmware    []string            `json:"firmware"`
-	Pairing     []string            `json:"pairing"`
-	Status      []string            `json:"status"`
-	Groups      []int64             `json:"groups"`
-	Racks       []int64             `json:"racks"`
-	Sites       []int64             `json:"sites"`
-	Unassigned  bool                `json:"unassigned"`
-	Search      string              `json:"search"`
-	CIDRs       []string            `json:"cidrs"`
-	IPRanges    []ipRange           `json:"ip_ranges"`
-	Ranges      []telemetryRange    `json:"ranges"`
+	PoolConfigurationIDs []string            `json:"pool_configuration_ids"`
+	NoFacility           bool                `json:"no_facility"`
+	NoGroup              bool                `json:"no_group"`
+	MinerOnly            bool                `json:"miner_only"`
+	Issues               []int32             `json:"issues"`
+	BuildingIDs          []int64             `json:"building_ids"`
+	NoBuilding           bool                `json:"no_building"`
+	NoRack               bool                `json:"no_rack"`
+	Zones                []*commonpb.ZoneKey `json:"zones"`
+	States               []string            `json:"states"`
+	Models               []string            `json:"models"`
+	Firmware             []string            `json:"firmware"`
+	Pairing              []string            `json:"pairing"`
+	Status               []string            `json:"status"`
+	Groups               []int64             `json:"groups"`
+	Racks                []int64             `json:"racks"`
+	Sites                []int64             `json:"sites"`
+	Unassigned           bool                `json:"unassigned"`
+	SearchTerms          []assetSearchTerm   `json:"search_terms,omitempty"`
+	CIDRs                []string            `json:"cidrs"`
+	IPRanges             []ipRange           `json:"ip_ranges"`
+	Ranges               []telemetryRange    `json:"ranges"`
 }
+
+type assetSearchTerm struct {
+	Term       string `json:"term"`
+	CompactMAC string `json:"compact_mac,omitempty"`
+}
+
+var macSeparators = strings.NewReplacer(":", "", "-", "", ".", "")
+
+func newAssetSearchTerm(term string) assetSearchTerm {
+	q := assetSearchTerm{Term: term}
+	// Accept both dotted formats and keep partial searches literal.
+	compact := macSeparators.Replace(term)
+	if len(compact) == 12 && networking.NormalizeMAC(compact) != "" {
+		q.CompactMAC = strings.ToLower(compact)
+	}
+	return q
+}
+
 type ipRange struct {
 	Start string `json:"start"`
 	End   string `json:"end"`
@@ -45,8 +65,16 @@ type ipRange struct {
 var supportedStates = []string{"active", "inactive", "offline", "error", "maintenance", "updating", "needs_mining_pool", "reboot_required", "unknown"}
 
 func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListInventoryRequest) ([]byte, error) {
-	f := specialFilter{NoFacility: req.IncludeNoFacility, NoGroup: req.IncludeNoGroup, BuildingIDs: req.BuildingIds, NoBuilding: req.IncludeNoBuilding, NoRack: req.IncludeNoRack, Zones: req.ZoneKeys, States: req.States}
+	f := specialFilter{PoolConfigurationIDs: req.PoolConfigurationIds, NoFacility: req.IncludeNoFacility, NoGroup: req.IncludeNoGroup, BuildingIDs: req.BuildingIds, NoBuilding: req.IncludeNoBuilding, NoRack: req.IncludeNoRack, Zones: req.ZoneKeys, States: req.States}
 	invalid := fleeterror.NewInvalidArgumentError("filters are invalid for this inventory view")
+	if len(f.PoolConfigurationIDs) > 1024 || ((len(f.PoolConfigurationIDs) > 0 || req.Sort == pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION) && req.View != pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS) {
+		return nil, invalid
+	}
+	for _, id := range f.PoolConfigurationIDs {
+		if len(id) == 0 || len(id) > 128 {
+			return nil, invalid
+		}
+	}
 	if (f.NoFacility && req.View == pb.InventoryView_INVENTORY_VIEW_FACILITIES) || (f.NoGroup && req.View != pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS) {
 		return nil, invalid
 	}
@@ -83,6 +111,10 @@ func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListI
 			return nil, invalid
 		}
 	}
+	// The Fleet UI sends one term. API callers can combine both fields with AND.
+	if req.View == pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS && req.SearchQuery != "" {
+		f.SearchTerms = append(f.SearchTerms, newAssetSearchTerm(req.SearchQuery))
+	}
 	if req.MinerFilter != nil {
 		// Validate with the existing parser so subnet normalization, placement
 		// validation, and numeric range behavior do not diverge between APIs.
@@ -104,7 +136,9 @@ func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListI
 		f.NoRack = m.IncludeNoRack
 		f.Sites = m.SiteIDs
 		f.Unassigned = m.IncludeUnassigned
-		f.Search = m.SearchQuery
+		if m.SearchQuery != "" && m.SearchQuery != req.SearchQuery {
+			f.SearchTerms = append(f.SearchTerms, newAssetSearchTerm(m.SearchQuery))
+		}
 		for _, z := range m.ZoneKeys {
 			f.Zones = append(f.Zones, &commonpb.ZoneKey{BuildingId: z.BuildingID, Zone: z.Zone})
 		}

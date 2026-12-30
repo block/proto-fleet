@@ -13,6 +13,7 @@ import (
 
 func TestAutomaticClearReportsPhysicalWriteRecovery(t *testing.T) {
 	const applying = "applying"
+	const superseded = "superseded"
 	conn, scope, repo, target, _ := defaultRetirementFixture(t)
 	ctx := t.Context()
 	q := sqlc.New(conn)
@@ -33,7 +34,7 @@ func TestAutomaticClearReportsPhysicalWriteRecovery(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "unknown", physical.Status)
 	for _, status := range []string{"unknown", "running", "complete"} {
-		for _, state := range []string{applying, "uncertain", "completed", "superseded"} {
+		for _, state := range []string{applying, "uncertain", "completed", superseded} {
 			t.Run(status+"/"+state, func(t *testing.T) {
 				_, err := conn.ExecContext(ctx, `UPDATE device_write_attempt SET status=$2,finished_at=CASE WHEN $2='running' THEN NULL ELSE clock_timestamp() END WHERE attempt_id=$1`, attempt, status)
 				require.NoError(t, err)
@@ -49,6 +50,13 @@ func TestAutomaticClearReportsPhysicalWriteRecovery(t *testing.T) {
 				}
 				require.Equal(t, expected, operation.Targets[0].ResultCode)
 				require.Equal(t, state, operation.Targets[0].State)
+				if state != superseded {
+					events, err := lifecycleStates(ctx, q, scope, []int64{target.DeviceID}, nil)
+					require.NoError(t, err)
+					event, ok := events[AssignmentTarget{Kind: TargetDevice, ID: target.DeviceID, DeviceID: target.DeviceID}]
+					require.True(t, ok)
+					require.Equal(t, expected, lifecycleDisplayResultCode(event), "miner and board assignment projections share operation recovery rules")
+				}
 			})
 		}
 	}

@@ -15,6 +15,8 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 )
 
+const workerNameMACAddress = "mac_address"
+
 type WorkerNameChange struct {
 	DeviceIdentifier, Before, After string
 	DisplayName                     string
@@ -30,7 +32,7 @@ type WorkerNameOptions struct {
 
 func (o WorkerNameOptions) mode() string {
 	if o.MACAddress {
-		return "mac_address"
+		return workerNameMACAddress
 	}
 	if o.Custom != "" {
 		return "custom"
@@ -87,10 +89,10 @@ func (s *Service) ReviewWorkerNames(ctx context.Context, names map[string]string
 		}
 		return targets, desired, nil
 	}
-	return s.reviewWorkerNames(ctx, resolve, "")
+	return s.reviewWorkerNames(ctx, "", resolve, "")
 }
 
-func (s *Service) ReviewBoardWorkerNames(ctx context.Context, selection BoardSelection, options WorkerNameOptions) ([]Review, int, error) {
+func (s *Service) ReviewBoardWorkerNames(ctx context.Context, accountID string, selection BoardSelection, options WorkerNameOptions) ([]Review, int, error) {
 	if len(selection.DeviceIDs) != 0 {
 		return nil, 0, fleeterror.NewInvalidArgumentError("select hashboards or modules")
 	}
@@ -113,18 +115,18 @@ func (s *Service) ReviewBoardWorkerNames(ctx context.Context, selection BoardSel
 		}
 		return targets, names, nil
 	}
-	reviews, err := s.reviewWorkerNames(ctx, resolve, options.mode())
+	reviews, err := s.reviewWorkerNames(ctx, accountID, resolve, options.mode())
 	return reviews, count, err
 }
 
-func (s *Service) reviewWorkerNames(ctx context.Context, resolve workerNameResolver, mode string) ([]Review, error) {
-	if err := s.refreshReadiness(ctx, "", Read, func(q sqlc.Querier, p Principal) ([]AssignmentTarget, error) {
+func (s *Service) reviewWorkerNames(ctx context.Context, accountID string, resolve workerNameResolver, mode string) ([]Review, error) {
+	if err := s.refreshReadiness(ctx, accountID, Apply, func(q sqlc.Querier, p Principal) ([]AssignmentTarget, error) {
 		targets, _, err := resolve(q, p)
 		return targets, err
 	}); err != nil {
 		return nil, err
 	}
-	return withAuthority(ctx, s, "", Read, func(q sqlc.Querier, p Principal) ([]Review, error) {
+	return withAuthority(ctx, s, accountID, Apply, func(q sqlc.Querier, p Principal) ([]Review, error) {
 		if err := authorizeWorkerNames(ctx, q, p.Scope, p.ActorID); err != nil {
 			return nil, err
 		}
@@ -222,7 +224,8 @@ func (s *Service) reviewWorkerNames(ctx context.Context, resolve workerNameResol
 
 func authorizeWorkerNames(ctx context.Context, q sqlc.Querier, scope Scope, actorID int64) error {
 	if scope.AccountID != 0 {
-		return fleeterror.NewForbiddenError("worker naming requires operator access")
+		// Account capability and ownership are checked by the service and equipment reviewer.
+		return nil
 	}
 	permissions, err := authz.LoadEffectiveForShare(ctx, q, actorID, scope.OrganizationID)
 	if err != nil {

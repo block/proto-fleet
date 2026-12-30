@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	maintenancemodels "github.com/block/proto-fleet/server/internal/domain/maintenance/models"
 	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
+	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -248,6 +250,55 @@ func TestMaintenanceAssigneeResolutionSerializesConcurrentDeactivation(t *testin
 	rows, err := result.RowsAffected()
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), rows)
+}
+
+func TestMaintenanceAssigneeWaitsForUserBeforeLockingAffiliation(t *testing.T) {
+	conn := testutil.GetTestDB(t)
+	orgID := insertMaintenanceTestOrg(t, conn, "assignee-order")
+	userID := insertMaintenanceTestUser(t, conn, orgID, "ordered-maint-assignee")
+	users := sqlstores.NewSQLUserStore(conn)
+	refs := sqlstores.NewSQLMaintenanceReferenceStore(conn)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	admin, err := conn.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = admin.Rollback() }()
+	adminCtx := db.WithTxQueries(ctx, sqlc.New(admin))
+	_, err = users.GetUserByIDForUpdate(adminCtx, userID)
+	require.NoError(t, err)
+
+	assignment, err := conn.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = assignment.Rollback() }()
+	assignmentCtx := db.WithTxQueries(ctx, sqlc.New(assignment))
+	var adminPID, assignmentPID int
+	require.NoError(t, admin.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&adminPID))
+	require.NoError(t, assignment.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&assignmentPID))
+
+	finished := make(chan error, 1)
+	go func() {
+		_, err := refs.ResolveAssignee(assignmentCtx, orgID, userID)
+		finished <- err
+	}()
+	require.Eventually(t, func() bool {
+		var blocked bool
+		err := conn.QueryRowContext(ctx, "SELECT $1::int = ANY(pg_blocking_pids($2))", adminPID, assignmentPID).Scan(&blocked)
+		return err == nil && blocked
+	}, 3*time.Second, 10*time.Millisecond, "assignment must wait for the user lock")
+
+	// Assignment must leave the affiliation available while it waits for the user.
+	var affiliationID int64
+	require.NoError(t, admin.QueryRowContext(ctx, `
+		SELECT id FROM user_organization WHERE user_id = $1 AND organization_id = $2 FOR UPDATE NOWAIT
+	`, userID, orgID).Scan(&affiliationID))
+	_, err = users.GetActiveUserRoleNameForUpdate(adminCtx, userID, userID, orgID)
+	require.NoError(t, err)
+	require.NoError(t, users.SoftDeleteUser(adminCtx, userID))
+	require.NoError(t, admin.Commit())
+
+	err = <-finished
+	require.True(t, fleeterror.IsNotFoundError(err), "assignment must reject the deactivated user: %v", err)
 }
 
 func TestMaintenanceStoreClearsRMAEta(t *testing.T) {

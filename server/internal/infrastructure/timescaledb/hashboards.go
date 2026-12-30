@@ -317,9 +317,11 @@ func storeHashboards(ctx context.Context, q *sqlc.Queries, orgID, deviceID int64
 		retirePlacement := retired[old.ModuleID]
 		// Rejected replacement evidence cannot retire the previous board placement.
 		// The old module stays hidden; a later trustworthy observation resolves it.
+		// A placement at an earlier site has ended, also without board evidence.
+		// If it stayed open, it would cover the stay here after a return.
 		if replacement, ok := byPosition[moduleCoordinates[old.ModuleID]]; ok && replacement.ID != old.ModuleID {
 			replacementSlot := bySlot[[2]int64{replacement.ID, int64(old.Position)}]
-			if replacementSlot.UnavailableReason != "" {
+			if replacementSlot.UnavailableReason != "" && old.SiteID == site {
 				retirePlacement = false
 			}
 		}

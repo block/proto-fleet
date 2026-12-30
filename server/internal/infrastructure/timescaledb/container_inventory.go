@@ -76,6 +76,9 @@ func storeContainerInventory(ctx context.Context, q *sqlc.Queries, identifier st
 		return err
 	}
 	snapshot.InventoryAccepted = true
+	if err := q.ConfirmContainerSite(ctx, sqlc.ConfirmContainerSiteParams{DeviceID: id, ObservedAt: snapshot.ObservedAt}); err != nil {
+		return err
+	}
 	if err := resolveContainerModuleIdentities(ctx, q, orgID, identifier, snapshot); err != nil {
 		return err
 	}

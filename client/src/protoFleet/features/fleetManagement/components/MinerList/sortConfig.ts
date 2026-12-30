@@ -10,6 +10,7 @@ type SortColumnConfig = {
 
 /** Single source of truth for sortable column configuration. */
 const SORT_CONFIG: Partial<Record<MinerColumn, SortColumnConfig>> = {
+  [minerCols.poolConfiguration]: { field: SortField.POOL_CONFIGURATION, defaultDirection: SORT_ASC },
   [minerCols.name]: { field: SortField.NAME, defaultDirection: SORT_ASC },
   [minerCols.workerName]: { field: SortField.WORKER_NAME, defaultDirection: SORT_ASC },
   [minerCols.model]: { field: SortField.MODEL, defaultDirection: SORT_ASC },

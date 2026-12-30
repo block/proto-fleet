@@ -68,7 +68,7 @@ func TestExecuteCommandOnDevice_FirmwareDeliveryLease(t *testing.T) {
 					deviceStore.EXPECT().GetDeviceStatusForDeviceIdentifiers(gomock.Any(), []tmodels.DeviceIdentifier{"miner-a"}).
 						Return(map[tmodels.DeviceIdentifier]models.MinerStatus{}, nil)
 				}
-				svc := NewExecutionService(&Config{}, nil, nil, nil, nil, minerGetter, deviceStore, nil, filesService)
+				svc := NewExecutionService(&Config{}, nil, nil, nil, minerGetter, deviceStore, nil, filesService)
 				client := firmwareDeliveryClient(t, registry, filesService)
 				payload := dto.FirmwareUpdatePayload{FirmwareFileID: fileID}
 				if identity == "checksum" {

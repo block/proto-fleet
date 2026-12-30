@@ -84,6 +84,9 @@ type ControllerRecordsRequest struct {
 	ControllerID string                `json:"controller_id,omitempty"`
 	Logs         *ControllerLogQuery   `json:"logs,omitempty"`
 	Audit        *ControllerAuditQuery `json:"audit,omitempty"`
+	// Set for the recovery evidence kinds, which need
+	// CapabilityRecoveryEvidence and a newer Fleet Node than logs and audit.
+	Evidence *RecoveryEvidenceQuery `json:"evidence,omitempty"`
 }
 
 type ControllerLogQuery struct {
@@ -105,9 +108,10 @@ type ControllerRecordsResult struct {
 	// Server ID of the controller that answered, when it reported one.
 	ControllerID string `json:"controller_id,omitempty"`
 	// Server IDs of every controller of the device.
-	ControllerIDs []string               `json:"controller_ids,omitempty"`
-	Logs          *ControllerLogSnapshot `json:"logs,omitempty"`
-	Audit         *ControllerAuditPage   `json:"audit,omitempty"`
+	ControllerIDs []string                `json:"controller_ids,omitempty"`
+	Logs          *ControllerLogSnapshot  `json:"logs,omitempty"`
+	Audit         *ControllerAuditPage    `json:"audit,omitempty"`
+	Evidence      *RecoveryEvidenceResult `json:"evidence,omitempty"`
 }
 
 type ControllerLogSnapshot struct {
@@ -147,9 +151,10 @@ type ControllerAuditEvent struct {
 	Truncated   bool       `json:"truncated,omitempty"`
 }
 
-// DeviceControllerRecords reads a controller's own logs or audit events. A
-// result is never presented as more complete than the read was; drivers bound
-// it with BoundControllerRecords before returning it.
+// DeviceControllerRecords reads a controller's own logs or audit events and,
+// with CapabilityRecoveryEvidence, the recovery snapshots it retained for one
+// hashboard. A result is never presented as more complete than the read was;
+// drivers bound it with BoundControllerRecords before returning it.
 type DeviceControllerRecords interface {
 	ControllerRecords(ctx context.Context, req ControllerRecordsRequest) (ControllerRecordsResult, error)
 }
@@ -160,7 +165,7 @@ func (r ControllerRecordsRequest) Validate() error {
 	}
 	switch r.Kind {
 	case ControllerRecordsKindLogs:
-		if r.Logs == nil || r.Audit != nil {
+		if r.Logs == nil || r.Audit != nil || r.Evidence != nil {
 			return fmt.Errorf("log query required")
 		}
 		q := r.Logs
@@ -174,7 +179,7 @@ func (r ControllerRecordsRequest) Validate() error {
 			return fmt.Errorf("component too long")
 		}
 	case ControllerRecordsKindAudit:
-		if r.Audit == nil || r.Logs != nil {
+		if r.Audit == nil || r.Logs != nil || r.Evidence != nil {
 			return fmt.Errorf("audit query required")
 		}
 		q := r.Audit
@@ -190,6 +195,11 @@ func (r ControllerRecordsRequest) Validate() error {
 		if q.Result != "" && q.Result != "ok" && q.Result != "error" {
 			return fmt.Errorf("audit result filter must be ok or error")
 		}
+	case ControllerRecordsKindEvidenceList, ControllerRecordsKindEvidence:
+		if r.Evidence == nil || r.Logs != nil || r.Audit != nil {
+			return fmt.Errorf("recovery evidence query required")
+		}
+		return r.Evidence.validate(r.Kind)
 	default:
 		return fmt.Errorf("unsupported controller records operation")
 	}
@@ -212,15 +222,20 @@ func (r ControllerRecordsResult) Validate(req ControllerRecordsRequest) error {
 	}
 	switch req.Kind {
 	case ControllerRecordsKindLogs:
-		if r.Logs == nil || r.Audit != nil {
+		if r.Logs == nil || r.Audit != nil || r.Evidence != nil {
 			return fmt.Errorf("invalid controller log result")
 		}
 		return r.Logs.validate(req.Logs.Limit)
 	case ControllerRecordsKindAudit:
-		if r.Audit == nil || r.Logs != nil {
+		if r.Audit == nil || r.Logs != nil || r.Evidence != nil {
 			return fmt.Errorf("invalid controller audit result")
 		}
 		return r.Audit.validate(req.Audit.Limit)
+	case ControllerRecordsKindEvidenceList, ControllerRecordsKindEvidence:
+		if r.Evidence == nil || r.Logs != nil || r.Audit != nil {
+			return fmt.Errorf("invalid recovery evidence result")
+		}
+		return r.Evidence.validate(req.Kind, *req.Evidence)
 	}
 	return fmt.Errorf("unsupported controller records result")
 }
@@ -289,6 +304,7 @@ func BoundControllerLogEntry(e ControllerLogEntry) (ControllerLogEntry, int) {
 // BoundControllerRecords truncates relayed text and then drops the oldest
 // records until the encoded result fits the response budget. Dropped records
 // are reported the way a full page is: older records were not returned.
+// Recovery evidence passes through unchanged: Validate refuses what is too large.
 func BoundControllerRecords(r ControllerRecordsResult) ControllerRecordsResult {
 	if r.Logs != nil {
 		logs := *r.Logs

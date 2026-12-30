@@ -996,6 +996,25 @@ export class MinersPage extends BasePage {
     return await minerRow.locator(`//td[@data-testid='status']`).innerText();
   }
 
+  // Firmware can finish while its asynchronous write fence still needs recovery.
+  async validateFirmwareCompletionStatus(ipAddress: string, timeoutMs: number) {
+    await expect
+      .poll(async () => (await this.getMinerStatus(ipAddress)).trim(), { timeout: timeoutMs })
+      .toMatch(/^(Hashing|Needs attention)$/);
+    if ((await this.getMinerStatus(ipAddress)).trim() === "Needs attention") {
+      const row = await this.getMinerRowByIp(ipAddress);
+      await row.getByTestId("status").getByRole("button", { name: "Needs attention", exact: true }).click();
+      const dialog = this.page.getByRole("dialog", { name: "Pool configuration", exact: true });
+      await expect(dialog).toContainText("Pool changes blocked");
+      await expect(dialog).toContainText(
+        "Contact an administrator to recover the operation before another pool change.",
+      );
+      await expect(dialog.getByRole("button", { name: "Reapply", exact: true })).toBeDisabled();
+      await this.page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+  }
+
   async getVisibleMinerStatuses(): Promise<Array<{ ipAddress: string; status: string }>> {
     await this.waitForColumnValuesToLoad("status");
     const rows = this.page.getByTestId("list-body").locator("tr");

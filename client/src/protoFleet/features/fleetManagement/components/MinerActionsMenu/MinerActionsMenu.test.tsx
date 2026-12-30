@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, test, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import MinerActionsMenu from "./MinerActionsMenu";
+import { SortConfigSchema, SortDirection, SortField } from "@/protoFleet/api/generated/common/v1/sort_pb";
 import {
   MinerListFilterSchema,
   MinerStateSnapshotSchema,
@@ -278,6 +279,31 @@ describe("MinerActionsMenu", () => {
       isPhone: false,
       isTablet: false,
     });
+  });
+
+  test.each([SortDirection.ASC, SortDirection.DESC])("blocks bulk naming under pool sort %s", (direction) => {
+    mockUseMinerActions.mockReturnValue({
+      ...createMockMinerActionsReturn(null),
+      popoverActions: [{ action: settingsActions.miningPool, title: "Pool" }],
+    });
+    render(
+      <MinerActionsMenu
+        selectedMiners={["miner-1"]}
+        totalCount={1}
+        selectionMode="subset"
+        currentSort={create(SortConfigSchema, { field: SortField.POOL_CONFIGURATION, direction })}
+      />,
+    );
+    const calls = mockBulkActionsWidget.mock.calls as unknown as Array<
+      [{ actions: Array<{ action: string; disabled?: boolean; disabledReason?: string }> }]
+    >;
+    const actions = calls[calls.length - 1][0].actions;
+    for (const key of [settingsActions.rename, settingsActions.updateWorkerNames]) {
+      expect(actions.find((action) => action.action === key)).toMatchObject({
+        disabled: true,
+        disabledReason: "Choose another sort before you rename miners or update worker names.",
+      });
+    }
   });
 
   test("renders desktop quick actions and switches overflow trigger copy to More", () => {

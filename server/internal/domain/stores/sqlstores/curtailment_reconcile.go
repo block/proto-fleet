@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
@@ -75,7 +76,7 @@ func (s *SQLCurtailmentStore) WithCurtailmentDispatchFence(ctx context.Context, 
 				return err
 			}
 		} else {
-			if _, err := q.ListEffectivePermissionsForUserForUpdate(ctx, sqlc.ListEffectivePermissionsForUserForUpdateParams{UserID: locked.CreatedByUserID, OrganizationID: locked.OrgID}); err != nil {
+			if _, err := authz.LoadEffectiveForUpdate(ctx, q, locked.CreatedByUserID, locked.OrgID); err != nil {
 				return err
 			}
 		}

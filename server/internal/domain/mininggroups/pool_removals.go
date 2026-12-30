@@ -105,6 +105,8 @@ func (s *Service) ReviewBoardRemoval(ctx context.Context, q sqlc.Querier, p pool
 	if !found {
 		return fleeterror.NewFailedPreconditionError("selected board mining-group membership is unavailable")
 	}
+	mac := boards[0].MacAddress
+	snapshot.reviewedTargets = map[string]string{mac: desired[mac]}
 	return ValidateAssignment(desired, snapshot)
 }
 
@@ -203,7 +205,7 @@ func (s *Service) workflowRemoval(ctx context.Context, q sqlc.Querier, row sqlc.
 	return actorCtx, p, r, err
 }
 
-func (s *Service) authorizeRemovalWorkflow(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, boards []poolconfigurations.AssignmentTarget) (bool, error) {
+func (s *Service) authorizeRemovalWorkflow(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, boards []poolconfigurations.AssignmentTarget, reviewedTargets map[string]string) (bool, error) {
 	actorCtx, p, r, err := s.workflowRemoval(ctx, q, row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -221,6 +223,16 @@ func (s *Service) authorizeRemovalWorkflow(ctx context.Context, q sqlc.Querier, 
 		if _, err := s.pools.AuthorizePoolEquipment(actorCtx, q, p.Scope, p.ActorID, b); err != nil {
 			return true, err
 		}
+	}
+	if reviewedTargets != nil {
+		var saved poolapplications.Binding
+		if err := decode([]byte(r.ReviewedBinding), &saved); err != nil {
+			return true, err
+		}
+		if saved.Board == nil {
+			return true, fmt.Errorf("cleared board identity missing")
+		}
+		reviewedTargets[saved.Board.MAC] = poolconfigurations.ClearedPoolIntent(p.Scope.AccountID)
 	}
 	return true, nil
 }

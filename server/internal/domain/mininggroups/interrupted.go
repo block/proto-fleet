@@ -107,6 +107,9 @@ func (s *Service) interruptWithDefaultSettings(ctx context.Context, q sqlc.Queri
 	if row.OperationKind == operationReturnDefault {
 		return s.finishDefaultReturn(ctx, q, row, false, message)
 	}
+	if row.OperationKind == operationMining {
+		return s.finishMining(ctx, q, row, false, message)
+	}
 	// The observed controller state is settled. Detached installation intents
 	// cannot supply evidence for the assignments that this attempt applied.
 	if err := pruneDetachedIntents(ctx, q, row.OrganizationID, row.DeviceID); err != nil {

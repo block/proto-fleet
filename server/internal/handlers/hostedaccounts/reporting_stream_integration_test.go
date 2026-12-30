@@ -98,7 +98,7 @@ func TestHostedReportStreamRechecksRevocationBeforeEveryStoredChunk(t *testing.T
 			}
 			entered, proceed := make(chan struct{}), make(chan struct{})
 			release := sync.OnceFunc(func() { close(proceed) })
-			_, handler := hostedv1connect.NewHostedAccountServiceHandler(hostedhandler.NewHandler(f.accounts, nil, nil, nil, nil), connect.WithInterceptors(interceptors.NewErrorMappingInterceptor()))
+			_, handler := hostedv1connect.NewHostedAccountServiceHandler(hostedhandler.NewHandler(f.accounts, nil, nil, nil, nil, nil), connect.WithInterceptors(interceptors.NewErrorMappingInterceptor()))
 			actor := viewer
 			if test.host {
 				actor = reviewer

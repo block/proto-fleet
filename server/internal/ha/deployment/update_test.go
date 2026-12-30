@@ -171,14 +171,36 @@ func TestPrepareApplicationUpdateRecordsActiveInstallForExistingHADeployment(t *
 func TestUpdateCompatibilityRejectsPreGrafanaProfile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), fleetEnvironmentFile)
 	require.NoError(t, os.WriteFile(path, []byte(
-		"AUTH_CLIENT_SECRET_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"+
-			"ENCRYPT_SERVICE_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"+
+		"ENCRYPT_SERVICE_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"+
 			"DB_DSN=postgresql://fleet:test@db/fleet\n",
 	), 0o600))
 
 	_, err := loadUpdateCompatibleProfile(path)
 
 	require.ErrorContains(t, err, "reinstall both database hosts")
+}
+
+// The environment file of a cluster that an older release installed contains
+// the retired auth secret, and the HA tool of that release requires it. An
+// update must accept the key with each value, and must not require it.
+func TestUpdateCompatibilityAcceptsRetiredAuthSecret(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		retired string
+	}{
+		{name: "absent"},
+		{name: "value that an older release accepts", retired: "AUTH_CLIENT_SECRET_KEY=" + strings.Repeat("a", 32) + "\n"},
+		{name: "value that an older release rejects", retired: "AUTH_CLIENT_SECRET_KEY=short\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), fleetEnvironmentFile)
+			require.NoError(t, os.WriteFile(path, []byte(test.retired+testFleetEnvironment), 0o600))
+
+			_, err := loadUpdateCompatibleProfile(path)
+
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestRecoveryAcceptsHealthyActiveApplication(t *testing.T) {

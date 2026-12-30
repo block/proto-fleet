@@ -6,6 +6,7 @@ import Button, { variants } from "@/shared/components/Button";
 
 interface UnsupportedMinerProps {
   adapterId?: MinerAdapterId;
+  reason?: "identity-refused";
   closeButton?: ReactNode | null;
   // When provided, this is the recoverable "couldn't reach the miner" state
   // rather than a terminal "unsupported miner" one: a distinct message and a
@@ -14,19 +15,25 @@ interface UnsupportedMinerProps {
   onRetry?: () => void;
 }
 
-const UnsupportedMiner = ({ adapterId, closeButton, onRetry }: UnsupportedMinerProps) => {
-  const { title, description } = onRetry
-    ? {
-        title: "Couldn't reach this miner",
-        description: "ProtoOS couldn't reach the miner to identify it. Check that it's online and try again.",
-      }
-    : {
-        title: "This miner isn't supported yet",
-        description:
-          adapterId === "mdk-v2"
-            ? "MDK v2 was detected, but ProtoOS support is still being built."
-            : "ProtoOS couldn't identify a supported miner API.",
-      };
+const UnsupportedMiner = ({ adapterId, closeButton, onRetry, reason }: UnsupportedMinerProps) => {
+  const { title, description } =
+    reason === "identity-refused"
+      ? {
+          title: "Miner identity could not be verified",
+          description: "Check the miner's saved address and pairing in Fleet, then try again.",
+        }
+      : onRetry
+        ? {
+            title: "Couldn't reach this miner",
+            description: "ProtoOS couldn't reach the miner to identify it. Check that it's online and try again.",
+          }
+        : {
+            title: "This miner isn't supported yet",
+            description:
+              adapterId === "mdk-v2"
+                ? "MDK v2 was detected, but ProtoOS support is still being built."
+                : "ProtoOS couldn't identify a supported miner API.",
+          };
 
   return (
     <main

@@ -1,0 +1,25 @@
+.module {
+  --board-fill: var(--color-surface-10);
+  --diagram-stroke: var(--color-border-10);
+  border-color: var(--diagram-stroke);
+}
+
+:global([data-theme="dark"]) .module {
+  --board-fill: var(--color-surface-20);
+}
+
+.board {
+  border-color: var(--diagram-stroke);
+}
+
+.board + .board {
+  border-left-width: 0;
+}
+
+.hashing {
+  background-color: var(--board-fill);
+}
+
+.inactive {
+  background-color: transparent;
+}

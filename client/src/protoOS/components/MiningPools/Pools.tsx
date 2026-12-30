@@ -29,7 +29,7 @@ import { isValidPool } from "@/shared/components/MiningPools/utility";
 import Popover, { popoverSizes } from "@/shared/components/Popover";
 import { PopoverProvider, usePopover } from "@/shared/components/Popover";
 import Row from "@/shared/components/Row";
-import { positions } from "@/shared/constants";
+import { INACTIVE_PLACEHOLDER, positions } from "@/shared/constants";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
 import { PoolIndex, PoolInfo } from "@/shared/types/pool";
@@ -181,7 +181,7 @@ const SortablePoolRow = ({
       <PoolRow
         poolIndex={poolIndex}
         pools={pools}
-        title={pools[poolIndex]?.name || pools[poolIndex]?.url || "—"}
+        title={pools[poolIndex]?.name || pools[poolIndex]?.url || INACTIVE_PLACEHOLDER}
         subtitleExtra={pools[poolIndex]?.username || undefined}
         priorityNumber={priorityNumber}
         prefixElement={gripHandle}
@@ -346,6 +346,16 @@ const Pools = ({ onChangePools, pools, renderModal, showDeleteToast = true }: Po
   );
 
   const isEditMode = currentPoolIndex !== null && isValidPool(localPools[currentPoolIndex]);
+  const canDelete = configuredPools.length > 1;
+  const modal = poolModal({
+    open: currentPoolIndex !== null,
+    onChangePools: handleModalSave,
+    onDismiss: handleModalDismiss,
+    onDelete: isEditMode && canDelete ? () => handleDeletePool(currentPoolIndex!) : undefined,
+    poolIndex: currentPoolIndex ?? 0,
+    pools: localPools,
+    mode: isEditMode ? "edit" : "add",
+  });
 
   // Empty state
   if (configuredPools.length === 0) {
@@ -369,19 +379,10 @@ const Pools = ({ onChangePools, pools, renderModal, showDeleteToast = true }: Po
             />
           </div>
         </div>
-        {poolModal({
-          open: currentPoolIndex !== null,
-          onChangePools: handleModalSave,
-          onDismiss: handleModalDismiss,
-          poolIndex: currentPoolIndex ?? 0,
-          pools: localPools,
-          mode: "add",
-        })}
+        {modal}
       </>
     );
   }
-
-  const canDelete = configuredPools.length > 1;
 
   return (
     <div>
@@ -415,15 +416,7 @@ const Pools = ({ onChangePools, pools, renderModal, showDeleteToast = true }: Po
         </div>
       ) : null}
 
-      {poolModal({
-        open: currentPoolIndex !== null,
-        onChangePools: handleModalSave,
-        onDismiss: handleModalDismiss,
-        onDelete: isEditMode && canDelete ? () => handleDeletePool(currentPoolIndex!) : undefined,
-        poolIndex: currentPoolIndex ?? 0,
-        pools: localPools,
-        mode: isEditMode ? "edit" : "add",
-      })}
+      {modal}
     </div>
   );
 };

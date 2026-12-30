@@ -13,6 +13,7 @@ import { controlLabels, plantControlState, plantSettingLabel, setpointLabels } f
 import Button from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { convertCtoF, convertFtoC, isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
 const unavailableControls = Object.keys(controlLabels).map((name) => ({ name }));
@@ -41,6 +42,9 @@ const ContainerCooling = () => {
   const controls: ContainerSettings["controls"] = settings?.supported ? settings.controls : unavailableControls;
   const setpoints: ContainerSettings["setpoints"] = settings?.supported ? settings.setpoints : unavailableSetpoints;
   const canEdit = settings?.supported === true && !unavailable;
+  // A host policy removes the setters that the caller cannot use; the readings stay.
+  const canEditControls = canEdit && !!adapter?.setContainerControl;
+  const canEditSetpoints = canEdit && !!adapter?.setContainerSetpoint;
 
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
@@ -125,9 +129,11 @@ const ContainerCooling = () => {
         {controls.map((setting) => (
           <SettingsRow key={setting.name} label={plantSettingLabel(setting.name)}>
             <span>
-              {unavailable || setting.enabled === undefined ? "—" : plantControlState(setting.name, setting.enabled)}
+              {unavailable || setting.enabled === undefined
+                ? INACTIVE_PLACEHOLDER
+                : plantControlState(setting.name, setting.enabled)}
             </span>
-            {canEdit ? (
+            {canEditControls ? (
               <Button
                 variant="textOnly"
                 text="Edit"
@@ -142,10 +148,10 @@ const ContainerCooling = () => {
           <SettingsRow key={setting.name} label={plantSettingLabel(setting.name)}>
             <span>
               {unavailable || setting.value === undefined
-                ? "—"
+                ? INACTIVE_PLACEHOLDER
                 : `${displayValue(setting.value, setting.unit)} ${displayUnit(setting.unit) ?? ""}`}
             </span>
-            {canEdit ? (
+            {canEditSetpoints ? (
               <Button
                 variant="textOnly"
                 text="Edit"

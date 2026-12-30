@@ -1,6 +1,10 @@
 package authz
 
-import "sort"
+import (
+	"maps"
+	"slices"
+	"sort"
+)
 
 // ScopeType is the assignment's scope discriminator. The DB column is a
 // VARCHAR with a CHECK constraint accepting only these two values;
@@ -148,6 +152,24 @@ func (e *EffectivePermissions) SiteScopeFor(key string) (orgWide bool, sites []i
 	return orgWide, sites
 }
 
+// LegacyMinerScope preserves the default miner list when a site grant adds
+// module access. Explicit assignments still require all three inventory reads.
+// The other two read scopes already exclude sites without fleet or miner read.
+func (e *EffectivePermissions) LegacyMinerScope() (enabled bool, denied []int64) {
+	if e == nil || e.orgScope[PermSiteRead] || !e.orgScope[PermFleetRead] || !e.orgScope[PermMinerRead] {
+		return false, nil
+	}
+	for id, keys := range e.bySite {
+		if !keys[PermSiteRead] {
+			denied = append(denied, id)
+		} else if keys[PermFleetRead] && keys[PermMinerRead] {
+			enabled = true
+		}
+	}
+	slices.Sort(denied)
+	return enabled, denied
+}
+
 // HasOrgWide reports whether key is held at org scope and remains effective at
 // every site where this user has a narrower site-scope assignment.
 func (e *EffectivePermissions) HasOrgWide(key string) bool {
@@ -267,5 +289,34 @@ func (e *EffectivePermissions) Keys() []string {
 		out = append(out, k)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// SiteKeys returns the overrides for the caller's assigned sites. Keep empty
+// assignments because they remove all default permissions at that site.
+func (e *EffectivePermissions) SiteKeys() map[int64][]string {
+	if e == nil {
+		return nil
+	}
+	sites := make(map[int64][]string, len(e.bySite))
+	for id, keys := range e.bySite {
+		sites[id] = slices.Sorted(maps.Keys(keys))
+	}
+	return sites
+}
+
+// ClientKeys projects UI permissions without changing default-scope authority.
+// Recovery spans the organization, so a narrower site assignment can hide it.
+func (e *EffectivePermissions) ClientKeys() []string {
+	keys := e.Keys()
+	if e.HasOrgWide(PermDeviceWriteRecover) {
+		return keys
+	}
+	out := keys[:0]
+	for _, key := range keys {
+		if key != PermDeviceWriteRecover {
+			out = append(out, key)
+		}
+	}
 	return out
 }

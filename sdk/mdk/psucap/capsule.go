@@ -1,8 +1,8 @@
 // Package psucap reads PSUCAP v1 capsules, the signed files that carry CT1
 // PSU module firmware. Fleet checks a capsule's structure, digests, and the
-// outer signature against the embedded leaf certificate. Frigate and the
-// hashboard firmware remain authoritative for the certificate chain, the PSU
-// identity a capsule targets, and the vendor images inside it.
+// outer signature against the embedded leaf certificate. The controller software
+// and hashboard firmware make the final checks on the certificate chain,
+// target PSU identity, and vendor images.
 package psucap
 
 import (
@@ -25,7 +25,7 @@ const (
 	MaxSize = 512 << 10
 	// MinSize is a header, leaf certificate, and signature with no payload.
 	MinSize = headerSize + certificateSize + signatureSize
-	// ChunkBytes is the largest upload chunk Frigate accepts.
+	// ChunkBytes is the largest upload chunk the controller software accepts.
 	ChunkBytes = 1 << 20
 	// MaxComponents is the number of vendor images one capsule can carry.
 	MaxComponents = 3
@@ -82,8 +82,8 @@ type Component struct {
 
 // Capsule describes one verified capsule.
 type Capsule struct {
-	// ID is the lowercase hex SHA-256 of the sealed capsule. Frigate uses it
-	// as the capsule ID.
+	// ID is the lowercase hex SHA-256 of the sealed capsule.
+	// The controller software uses it as the capsule ID.
 	ID   string
 	Size int64
 	// Vendor is the payload vendor, for example "BOCO".

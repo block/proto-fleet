@@ -1,4 +1,5 @@
 import type { AsicData } from "@/protoOS/store";
+import type { AsicGridSize } from "@/shared/utils/asicGrid";
 
 /**
  * Which hashboard rail temperature a rail end displays. Airflow direction
@@ -49,6 +50,8 @@ export interface HashboardLayout {
 
   /** Class names for the ASIC grid on the hashboard detail screen. */
   grid: {
+    /** Keep empty positions on boards with a fixed physical layout. */
+    minSize?: AsicGridSize;
     /** Wraps all rows. */
     frame: string;
     /** Applied to each row, alongside a base `flex`. */

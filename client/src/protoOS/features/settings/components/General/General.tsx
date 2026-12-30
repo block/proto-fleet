@@ -8,8 +8,8 @@ import MinerSystemTagEditModal from "./MinerSystemTagEditModal";
 import { useSystemTag } from "@/protoOS/api";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import CheckForUpdate from "@/protoOS/features/firmwareUpdate/components/CheckForUpdate";
-import ContainerFrigateSoftwareUpdate from "@/protoOS/features/firmwareUpdate/components/ContainerFrigateSoftwareUpdate";
 import ContainerHashboardFirmwareUpload from "@/protoOS/features/firmwareUpdate/components/ContainerHashboardFirmwareUpload";
+import ControllerSoftwareUpdate from "@/protoOS/features/firmwareUpdate/components/ControllerSoftwareUpdate";
 import {
   useAccessToken,
   useDismissedLoginModal,
@@ -31,6 +31,7 @@ import ProtoRigImage from "@/shared/assets/images/ProtoRig.png";
 import Button, { variants } from "@/shared/components/Button";
 import Picture from "@/shared/components/Picture";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { FlowUnitsSwitcher, TemperatureUnitsSwitcher, ThemeSwitcher } from "@/shared/features/preferences";
 import { convertToSentenceCase } from "@/shared/utils/stringUtils";
 
@@ -55,7 +56,7 @@ const General = () => {
   // Local hashboard updates are offered only on a direct container connection. Fleet-hosted views keep Fleet's flow.
   const localHashboardFirmware = isContainer && !isFleetHosted ? adapter?.hashboardFirmware : undefined;
   // Fleet runs its own controller updates, so the local workflow is for a direct CT1 connection only.
-  const localFrigateUpdate = isContainer && !isFleetHosted ? adapter?.frigateServerUpdate : undefined;
+  const localControllerUpdate = isContainer && !isFleetHosted ? adapter?.controllerUpdate : undefined;
   const deviceId = systemInfo?.identity.deviceId;
 
   const pausedAuthAction = usePausedAuthAction();
@@ -155,16 +156,17 @@ const General = () => {
       <div className="mb-10">
         <h3 className="mb-2 text-heading-100">Firmware</h3>
         <SettingsRow label={isContainer ? "Control server 1" : "Version"} testId="firmware-version-value">
-          {systemInfo?.operatingSystem?.version || (isContainer ? "—" : <SkeletonBar className="w-20" />)}
+          {systemInfo?.operatingSystem?.version ||
+            (isContainer ? INACTIVE_PLACEHOLDER : <SkeletonBar className="w-20" />)}
         </SettingsRow>
         {isContainer ? (
           <>
-            <SettingsRow label="Control server 2">—</SettingsRow>
-            <SettingsRow label="Last updated">—</SettingsRow>
+            <SettingsRow label="Control server 2">{INACTIVE_PLACEHOLDER}</SettingsRow>
+            <SettingsRow label="Last updated">{INACTIVE_PLACEHOLDER}</SettingsRow>
           </>
         ) : null}
-        {localFrigateUpdate && deviceId ? (
-          <ContainerFrigateSoftwareUpdate key={deviceId} update={localFrigateUpdate} deviceId={deviceId} />
+        {localControllerUpdate && deviceId ? (
+          <ControllerSoftwareUpdate key={deviceId} update={localControllerUpdate} deviceId={deviceId} />
         ) : null}
         {localHashboardFirmware && deviceId ? (
           <ContainerHashboardFirmwareUpload key={deviceId} firmware={localHashboardFirmware} deviceId={deviceId} />

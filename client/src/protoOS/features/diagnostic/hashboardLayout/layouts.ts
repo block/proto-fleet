@@ -1,6 +1,8 @@
 import type { HashboardLayout } from "./types";
 import { type AsicData, getAsicName, getContainerAsicLabel } from "@/protoOS/store";
 import type { ModuleModel } from "@/protoOS/store/contract";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { CONTAINER_HASHBOARD_SIZE } from "@/shared/utils/containerAsicLayout";
 import { getRowLabel } from "@/shared/utils/utility";
 
 /** Position-based serpentine label, or "" when the ASIC has no grid position. */
@@ -32,7 +34,7 @@ export const RIG_LAYOUT: HashboardLayout = {
     content: "py-3",
   },
   card: {
-    title: (slot) => `Slot ${slot ?? "—"}`,
+    title: (slot) => `Slot ${slot ?? INACTIVE_PLACEHOLDER}`,
     showEfficiency: false,
     showSlotIndicator: true,
     totalSlots: 9,
@@ -68,6 +70,7 @@ export const CONTAINER_MODULE_LAYOUT: HashboardLayout = {
     },
   },
   grid: {
+    minSize: CONTAINER_HASHBOARD_SIZE,
     frame: "asic-table-grid flex w-full flex-col",
     row: "asic-table-row shrink-0 gap-0.5",
     rowClass: (row) => (row > 0 && row % 2 === 0 ? "asic-table-bank-start" : ""),
@@ -80,7 +83,7 @@ export const CONTAINER_MODULE_LAYOUT: HashboardLayout = {
     content: "h-full justify-center",
   },
   card: {
-    title: (slot) => `Board ${slot ?? "—"}`,
+    title: (slot) => `Board ${slot ?? INACTIVE_PLACEHOLDER}`,
     showEfficiency: true,
     showSlotIndicator: true,
     totalSlots: 3,

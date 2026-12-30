@@ -21,6 +21,7 @@ export const importLogs = () => import("@/protoOS/pages/MinerLogs");
 export const importContainerModules = () => import("@/protoOS/features/modules");
 export const importModuleHashboardOverlay = () => import("@/protoOS/features/modules/ModuleHashboardOverlay");
 export const importContainerPools = () => import("@/protoOS/features/pools/PoolStatisticsPage");
+export const importModuleOnlyHost = () => import("@/protoOS/features/tanks/ModuleOnlyHost");
 export const importContainerHome = () => import("@/protoOS/features/containerHome/ContainerHomePage");
 export const importOnboarding = () => import("@/protoOS/features/onboarding/components/Onboarding");
 export const importOnboardingWelcome = () => import("@/protoOS/features/onboarding/components/Welcome");
@@ -66,13 +67,14 @@ export const containerRoutePrefetch: readonly RouteImporter[] = [
 ];
 
 // Section tier for protoFleet — embeds this router under /miners/:id/*.
-// SingleMinerWrapper triggers this on mount so KPI tabs, Logs,
+// EmbeddedDeviceWrapper triggers this on mount so KPI tabs, Logs,
 // Systems, and per-miner Settings are warm. Composes the global,
 // container, and settings tiers plus the hashboard detail screen, so
 // new tier entries flow through automatically.
 export const singleMinerRoutePrefetch: readonly RouteImporter[] = [
   ...globalRoutePrefetch,
   ...containerRoutePrefetch,
+  importModuleOnlyHost,
   importHashboardTemperature,
   ...settingsRoutePrefetch,
 ];

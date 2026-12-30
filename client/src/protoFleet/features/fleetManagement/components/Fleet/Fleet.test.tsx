@@ -1,11 +1,13 @@
 import { MemoryRouter } from "react-router-dom";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POLL_INTERVAL_MS } from "./constants";
 import Fleet from "./Fleet";
+import useAuthNeededMiners from "@/protoFleet/api/useAuthNeededMiners";
 import useExportMinerListCsv from "@/protoFleet/api/useExportMinerListCsv";
 import { useTankFilterOptions } from "@/protoFleet/api/useTankFilterOptions";
 import { SiteScopeProvider } from "@/protoFleet/routing/siteScope";
+import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 const {
   mockMinerList,
@@ -46,6 +48,11 @@ vi.mock("@/protoFleet/api/useTankFilterOptions", () => ({
   useTankFilterOptions: vi.fn(() => [{ id: "7", label: "CT1 T1 · North" }]),
 }));
 
+vi.mock("@/protoFleet/features/poolConfigurations/usePoolConfigurationFilterOptions", () => ({
+  usePoolConfigurationFilterOptions: (enabled: boolean) =>
+    enabled && mockUseHasPermission("pool:read") ? [] : undefined,
+}));
+
 // Mock all dependencies
 vi.mock("@/protoFleet/api/useFleet", () => ({
   default: vi.fn(() => ({
@@ -77,6 +84,7 @@ vi.mock("@/protoFleet/store", () => ({
   useCompleteBatchOperation: vi.fn(() => vi.fn()),
   useRemoveDevicesFromBatch: vi.fn(() => vi.fn()),
   useCleanupStaleBatches: vi.fn(() => vi.fn()),
+  usePermissions: () => ["site:read", "fleet:read", "miner:read"].filter(mockUseHasPermission),
   useHasPermission: mockUseHasPermission,
   getActiveBatches: vi.fn(() => []),
   getAllBatches: vi.fn(() => []),
@@ -312,8 +320,65 @@ describe("Fleet - Polling", () => {
 describe("Fleet - Component Integration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useFleetStore.getState().auth.setPermissions([], {});
     mockMinerList.mockClear();
+    mockFleetOutletContext.siteCatalogAccessGranted = true;
     mockUseHasPermission.mockReturnValue(true);
+  });
+
+  it.each(["pool:read", "site:read", "fleet:read"])(
+    "blocks an unavailable pool filter until it is explicitly cleared without %s",
+    async (missingPermission) => {
+      const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+      mockUseHasPermission.mockImplementation((permission) => permission !== missingPermission);
+      renderFleet("/?pool-config=private&sort=pool-config&dir=desc");
+      expect(useFleet).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          inventory: missingPermission === "pool:read",
+          poolConfigurationIds: [],
+          sort: expect.objectContaining({ field: 1, direction: 1 }),
+          enabled: false,
+        }),
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent("You do not have access to the Pool Config filter");
+      expect(screen.queryByTestId("miner-list")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Clear Pool Config filter and show results" }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByTestId("miner-list")).toBeInTheDocument();
+      expect(useFleet).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true, poolConfigurationIds: [] }));
+    },
+  );
+
+  it("removes the list and its actions when pool access is lost while a filtered view is open", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    const view = (
+      <MemoryRouter initialEntries={["/?view=alpha-only&pool-config=alpha"]}>
+        <Fleet />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view);
+    expect(screen.getByTestId("miner-list")).toBeInTheDocument();
+    mockUseHasPermission.mockImplementation((permission) => permission !== "pool:read");
+    rerender(
+      <MemoryRouter initialEntries={["/?view=alpha-only&pool-config=alpha"]}>
+        <Fleet />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("miner-list")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(useFleet).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(useExportMinerListCsv).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it("uses the default sort without blocking an unfiltered view when pool sorting is unavailable", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    mockUseHasPermission.mockImplementation((permission) => permission !== "pool:read");
+    renderFleet("/?sort=pool-config");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("miner-list")).toBeInTheDocument();
+    expect(useFleet).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: true, sort: expect.objectContaining({ field: 1 }) }),
+    );
   });
 
   it("publishes tank labels to the list and saved views when inventory access is available", () => {
@@ -331,6 +396,54 @@ describe("Fleet - Component Integration", () => {
     renderFleet();
     expect(useTankFilterOptions).toHaveBeenLastCalledWith(false);
     expect(mockMinerList).toHaveBeenLastCalledWith(expect.objectContaining({ availableTanks: undefined }), undefined);
+  });
+
+  it("disables both rows and counts when a site removes the default miner read", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    mockFleetOutletContext.siteCatalogAccessGranted = false;
+    useFleetStore.getState().auth.setPermissions([], { "7": { permissions: ["site:read", "fleet:read"] } });
+    render(
+      <MemoryRouter initialEntries={["/north/fleet/miners"]}>
+        <SiteScopeProvider value={{ kind: "site", id: "7", slug: "north" }}>
+          <Fleet />
+        </SiteScopeProvider>
+      </MemoryRouter>,
+    );
+    for (const pageSize of [1, 50]) {
+      expect(useFleet).toHaveBeenCalledWith(expect.objectContaining({ pageSize, inventory: true, enabled: false }));
+    }
+    expect(useAuthNeededMiners).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mockMinerList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ minerIds: [], totalMiners: 0, totalUnfilteredMiners: 0 }),
+      undefined,
+    );
+  });
+
+  it("uses combined inventory for both All sites rows and counts with mixed grants", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    mockUseHasPermission.mockImplementation((key) => key === "fleet:read" || key === "miner:read");
+    useFleetStore
+      .getState()
+      .auth.setPermissions([], { "7": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+    renderFleet("/fleet/miners");
+    for (const pageSize of [1, 50]) {
+      expect(useFleet).toHaveBeenCalledWith(expect.objectContaining({ pageSize, inventory: true, enabled: true }));
+    }
+  });
+
+  it("uses site inventory without organization reads, pairing or export", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    mockUseHasPermission.mockReturnValue(false);
+    useFleetStore
+      .getState()
+      .auth.setPermissions([], { "7": { permissions: ["site:read", "fleet:read", "miner:read"] } });
+    renderFleet("/fleet/miners");
+    expect(useFleet).toHaveBeenLastCalledWith(expect.objectContaining({ inventory: true, enabled: true }));
+    expect(useAuthNeededMiners).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mockMinerList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ onAddMiners: undefined, onExportCsv: undefined, errorsLoaded: "unavailable" }),
+      undefined,
+    );
   });
 
   it("should call useFleet hook with correct parameters", async () => {

@@ -23,7 +23,9 @@ func TestModuleMiningExactScopeAndIdentity(t *testing.T) {
 		{"accepted", "module-a", `{"results":[{"macAddress":"a","applied":true}]}`, http.StatusOK, 1, ""},
 		{"replacement", "module-new", `{}`, http.StatusOK, 0, "selected module identity unavailable or ambiguous"},
 		{"identity unavailable", "", `{}`, http.StatusOK, 0, "selected module identity unavailable or ambiguous"},
-		{"partial failure", "module-a", `{"results":[{"macAddress":"a","applied":false,"message":"disconnected"}]}`, http.StatusOK, 1, "module mining partially applied (1/1 boards failed): a: disconnected"},
+		{"all failed", "module-a", `{"results":[{"macAddress":"a","applied":false,"message":"disconnected"}]}`, http.StatusOK, 1, "module mining failed (1/1 boards failed): a: disconnected"},
+		{"policy rejection", "module-a", `{"results":[{"macAddress":"a","applied":false,"message":"hashboard held by mining group policy"}]}`, http.StatusOK, 1, "module mining failed (1/1 boards failed): a: hashboard held by mining group policy"},
+		{"downstream timeout", "module-a", `{"results":[{"macAddress":"a","applied":false,"message":"HA peer could not start mining: context deadline exceeded"}]}`, http.StatusOK, 1, "module mining failed (1/1 boards failed): a: HA peer could not start mining: context deadline exceeded"},
 		{"RPC failure", "module-a", `{}`, http.StatusServiceUnavailable, 1, "module mining outcome unconfirmed:"},
 		{"missing acknowledgement", "module-a", `{"results":[]}`, http.StatusOK, 1, "controller returned incomplete board results; outcome unconfirmed"},
 		{"unexpected neighbor", "module-a", `{"results":[{"macAddress":"b","applied":true}]}`, http.StatusOK, 1, "controller returned unexpected board results; outcome unconfirmed"},
@@ -74,6 +76,8 @@ func TestModuleMiningExactScopeAndIdentity(t *testing.T) {
 						evidence := sdk.WriteEvidence(err)
 						require.Equal(t, sdk.WriteNotDispatched, evidence.GetReason())
 						require.Equal(t, string(sdk.WriteReasonStaleBinding), evidence.GetMetadata()["reason"])
+					} else if tc.name == "all failed" || tc.name == "policy rejection" || tc.name == "downstream timeout" {
+						require.Equal(t, sdk.WriteRejected, sdk.WriteEvidence(err).GetReason())
 					} else {
 						require.Nil(t, sdk.WriteEvidence(err), "a dispatched write remains uncertain")
 					}

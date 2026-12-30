@@ -158,61 +158,69 @@ func (s *Service) ResolveOffline(ctx context.Context, evidence RecoveryEvidence,
 		if err != nil {
 			return empty, fmt.Errorf("encode recovery evidence: %w", err)
 		}
-		sum := sha256.Sum256(body)
-		result.RecoveryID = uuid.New()
-		if err := q.RecordDeviceWriteRecovery(ctx, sqlc.RecordDeviceWriteRecoveryParams{RecoveryID: result.RecoveryID, AttemptID: attempt.AttemptID, FenceEpoch: fence.Epoch, PriorStatus: attempt.Status, OperatorName: evidence.Operator, Evidence: body, EvidenceSha256: hex.EncodeToString(sum[:])}); err != nil {
-			return empty, fmt.Errorf("record operator recovery: %w", err)
-		}
-		var changed int64
-		if attempt.Status == statusComplete {
-			changed, err = q.ResolveCompletedPoolRemoval(ctx, sqlc.ResolveCompletedPoolRemovalParams{RemovalID: evidence.PoolRemovalID, OrganizationID: evidence.OrganizationID, DeviceID: evidence.DeviceID, PhysicalAttemptID: uuid.NullUUID{UUID: attempt.AttemptID, Valid: true}})
-		} else {
-			changed, err = q.ResolveDeviceWriteAttempt(ctx, attempt.AttemptID)
-		}
-		if err != nil {
-			return empty, fmt.Errorf("resolve device attempt: %w", err)
-		}
-		if changed != 1 {
-			return empty, blocked()
-		}
-		if err := q.ResolveRecoveredMiningGroupWorkflow(ctx, sqlc.ResolveRecoveredMiningGroupWorkflowParams{
-			OrganizationID: evidence.OrganizationID,
-			DeviceID:       evidence.DeviceID,
-			AttemptID:      uuid.NullUUID{UUID: attempt.AttemptID, Valid: true},
-			AttemptEpoch:   attempt.Epoch,
-		}); err != nil {
-			return empty, fmt.Errorf("resolve recovered mining group workflow: %w", err)
-		}
-		if err := q.ResolveRecoveredPoolRemoval(ctx, sqlc.ResolveRecoveredPoolRemovalParams{OrganizationID: evidence.OrganizationID, DeviceID: evidence.DeviceID, PhysicalAttemptID: uuid.NullUUID{UUID: attempt.AttemptID, Valid: true}}); err != nil {
-			return empty, fmt.Errorf("resolve recovered pool removal: %w", err)
-		}
-		cutover, err := q.HasPoolConfigurationCutover(ctx, evidence.OrganizationID)
-		if err != nil {
+		return applyRecovery(ctx, q, evidence, attempt, fence, body)
+	})
+}
+
+// applyRecovery runs only inside the caller's locked recovery transaction.
+func applyRecovery(ctx context.Context, q sqlc.Querier, evidence RecoveryEvidence, attempt sqlc.DeviceWriteAttempt, fence sqlc.DeviceWriteFence, body []byte) (RecoveryResult, error) {
+	var empty RecoveryResult
+	result := RecoveryResult{AttemptID: attempt.AttemptID, FenceEpoch: fence.Epoch, FenceState: fence.State}
+	sum := sha256.Sum256(body)
+	result.RecoveryID = uuid.New()
+	if err := q.RecordDeviceWriteRecovery(ctx, sqlc.RecordDeviceWriteRecoveryParams{RecoveryID: result.RecoveryID, AttemptID: attempt.AttemptID, FenceEpoch: fence.Epoch, PriorStatus: attempt.Status, OperatorName: evidence.Operator, Evidence: body, EvidenceSha256: hex.EncodeToString(sum[:])}); err != nil {
+		return empty, fmt.Errorf("record operator recovery: %w", err)
+	}
+	var err error
+	var changed int64
+	if attempt.Status == statusComplete {
+		changed, err = q.ResolveCompletedPoolRemoval(ctx, sqlc.ResolveCompletedPoolRemovalParams{RemovalID: evidence.PoolRemovalID, OrganizationID: evidence.OrganizationID, DeviceID: evidence.DeviceID, PhysicalAttemptID: uuid.NullUUID{UUID: attempt.AttemptID, Valid: true}})
+	} else {
+		changed, err = q.ResolveDeviceWriteAttempt(ctx, attempt.AttemptID)
+	}
+	if err != nil {
+		return empty, fmt.Errorf("resolve device attempt: %w", err)
+	}
+	if changed != 1 {
+		return empty, blocked()
+	}
+	if err := q.ResolveRecoveredMiningGroupWorkflow(ctx, sqlc.ResolveRecoveredMiningGroupWorkflowParams{
+		OrganizationID: evidence.OrganizationID,
+		DeviceID:       evidence.DeviceID,
+		AttemptID:      uuid.NullUUID{UUID: attempt.AttemptID, Valid: true},
+		AttemptEpoch:   attempt.Epoch,
+	}); err != nil {
+		return empty, fmt.Errorf("resolve recovered mining group workflow: %w", err)
+	}
+	if err := q.ResolveRecoveredPoolRemoval(ctx, sqlc.ResolveRecoveredPoolRemovalParams{OrganizationID: evidence.OrganizationID, DeviceID: evidence.DeviceID, PhysicalAttemptID: uuid.NullUUID{UUID: attempt.AttemptID, Valid: true}}); err != nil {
+		return empty, fmt.Errorf("resolve recovered pool removal: %w", err)
+	}
+	cutover, err := q.HasPoolConfigurationCutover(ctx, evidence.OrganizationID)
+	if err != nil {
+		return empty, err
+	}
+	if !cutover {
+		if err := q.DiscardRecoveredLegacyPoolIntents(ctx, sqlc.DiscardRecoveredLegacyPoolIntentsParams{OrganizationID: evidence.OrganizationID, DeviceID: evidence.DeviceID, AttemptID: uuid.NullUUID{UUID: attempt.AttemptID, Valid: true}}); err != nil {
 			return empty, err
 		}
-		if !cutover {
-			if err := q.DiscardRecoveredLegacyPoolIntents(ctx, sqlc.DiscardRecoveredLegacyPoolIntentsParams{OrganizationID: evidence.OrganizationID, DeviceID: evidence.DeviceID, AttemptID: uuid.NullUUID{UUID: attempt.AttemptID, Valid: true}}); err != nil {
-				return empty, err
-			}
-		}
-		advanced, err := q.AdvanceRecoveredDeviceWriteFence(ctx, sqlc.AdvanceRecoveredDeviceWriteFenceParams{DeviceID: evidence.DeviceID, OrganizationID: evidence.OrganizationID, Epoch: fence.Epoch})
+	}
+	advanced, err := q.AdvanceRecoveredDeviceWriteFence(ctx, sqlc.AdvanceRecoveredDeviceWriteFenceParams{DeviceID: evidence.DeviceID, OrganizationID: evidence.OrganizationID, Epoch: fence.Epoch})
+	if err != nil {
+		return empty, lookupError(err)
+	}
+	if err := q.CancelPendingDeviceWrites(ctx, evidence.DeviceID); err != nil {
+		return empty, fmt.Errorf("cancel recovered stale commands: %w", err)
+	}
+	result.FenceEpoch = advanced.Epoch
+	if evidence.RestoreHost {
+		count, err := q.ReleaseDeviceWriteFenceToHost(ctx, sqlc.ReleaseDeviceWriteFenceToHostParams{DeviceID: evidence.DeviceID, OrganizationID: evidence.OrganizationID, Epoch: advanced.Epoch})
 		if err != nil {
-			return empty, lookupError(err)
+			return empty, fmt.Errorf("restore verified host custody: %w", err)
 		}
-		if err := q.CancelPendingDeviceWrites(ctx, evidence.DeviceID); err != nil {
-			return empty, fmt.Errorf("cancel recovered stale commands: %w", err)
+		if count != 1 {
+			return empty, fleeterror.NewFailedPreconditionError("other unresolved attempts still block host restoration")
 		}
-		result.FenceEpoch = advanced.Epoch
-		if evidence.RestoreHost {
-			count, err := q.ReleaseDeviceWriteFenceToHost(ctx, sqlc.ReleaseDeviceWriteFenceToHostParams{DeviceID: evidence.DeviceID, OrganizationID: evidence.OrganizationID, Epoch: advanced.Epoch})
-			if err != nil {
-				return empty, fmt.Errorf("restore verified host custody: %w", err)
-			}
-			if count != 1 {
-				return empty, fleeterror.NewFailedPreconditionError("other unresolved attempts still block host restoration")
-			}
-			result.FenceState = "host"
-		}
-		return result, nil
-	})
+		result.FenceState = "host"
+	}
+	return result, nil
 }

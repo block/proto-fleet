@@ -19,6 +19,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestResolveDeviceCommandRoutesPreservesCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// The canceled context must stop the transaction before it needs a connection.
+	svc := &Service{}
+	_, err := svc.resolveDeviceCommandRoutes(ctx, 1, []resolvedDevice{{id: 1, identifier: "controller"}})
+
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 func TestContainerMiningReadBoundsAuthorizationAndPreservesCallerDeadline(t *testing.T) {
 	for _, action := range []string{"status", "power_target"} {
 		for _, callerTimeout := range []time.Duration{0, time.Second} {
@@ -119,7 +130,7 @@ func TestContainerMiningReadMissingAckReleasesLocksAndCapacity(t *testing.T) {
 		<-finished
 		t.Fatal("connected node retained read beyond the caller deadline")
 	}
-	require.True(t, registry.SupportsMinerWeb(7), "timeout must not depend on disconnecting the node")
+	require.True(t, registry.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG), "timeout must not depend on disconnecting the node")
 	require.Zero(t, f.conn.Stats().InUse, "read must return its database connection")
 	checkCtx, stopCheck := context.WithTimeout(t.Context(), time.Second)
 	defer stopCheck()

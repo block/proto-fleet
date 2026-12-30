@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuthLoading, useIsAuthenticated as useIsAuthenticatedState, useSessionExpiry } from "./useAuth";
+import { useRefreshPermissions } from "./useRefreshPermissions";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 
 // =============================================================================
@@ -26,6 +27,8 @@ export const useCheckAuthentication = (shouldCheckAccess = true) => {
     }
     return sessionExpiry > new Date();
   }, [isAuthenticated, sessionExpiry]);
+
+  const permissions = useRefreshPermissions(shouldCheckAccess && isSessionValid);
 
   // Derive hasAccess directly from session validity
   // returns undefined if access check is disabled
@@ -59,5 +62,11 @@ export const useCheckAuthentication = (shouldCheckAccess = true) => {
   // checkAccess returns a cleanup function that clears any pending redirect timeouts
   useEffect(() => checkAccess(), [checkAccess]);
 
-  return { checkAccess, hasAccess, loading };
+  return {
+    checkAccess,
+    hasAccess,
+    loading: loading || permissions.loading,
+    permissionsError: permissions.error,
+    retryPermissions: permissions.retry,
+  };
 };

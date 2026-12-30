@@ -169,7 +169,7 @@ func TestMiner_RegistryAdmissionEvidencePreservesTransportUncertainty(t *testing
 }
 
 func TestMinerAcknowledgementsCarryExecutionEvidence(t *testing.T) {
-	for _, outcome := range []string{sdk.WriteNotDispatched, sdk.WriteCompleted, sdk.WriteUnknown, ""} {
+	for _, outcome := range []string{sdk.WriteNotDispatched, sdk.WriteCompleted, sdk.WriteRejected, sdk.WriteUnknown, ""} {
 		t.Run(outcome, func(t *testing.T) {
 			ack := &gatewaypb.ControlAck{Code: gatewaypb.AckCode_ACK_CODE_UNIMPLEMENTED}
 			if outcome != "" {

@@ -26,6 +26,7 @@ vi.mock("./api", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.readDevicePools.mockImplementation(() => new Promise(() => {}));
   mocks.accountId = "";
   mocks.read = true;
   usePoolAssignmentProgress.setState({ jobs: [], assignmentsRevision: 0 });
@@ -143,12 +144,12 @@ it("shows mixed module assignments without losing individual board status", asyn
     </PoolAssignments>
   );
   const first = render(view());
-  expect(await screen.findByText("Needs attention")).toBeVisible();
+  expect(await screen.findAllByText("Updating…")).toHaveLength(2);
   expect(screen.queryByText("Production")).not.toBeInTheDocument();
   expect(mocks.getAssignments).toHaveBeenCalledTimes(1);
   first.unmount();
   render(view());
-  expect(await screen.findByText("Needs attention")).toBeVisible();
+  expect(await screen.findAllByText("Updating…")).toHaveLength(2);
 });
 
 it("distinguishes device pools, confirmed empty settings, and unreadable settings", async () => {
@@ -192,7 +193,7 @@ it.each([
   ["pending", "", "Updating…"],
   ["applying", "", "Updating…"],
   ["uncertain", "write_uncertain", "Not verified"],
-  ["failed", "rejected", "Update failed"],
+  ["failed", "rejected", "Not verified"],
   ["cleared", "", "—"],
 ])("preserves %s clear status for miners and boards during device readback", async (state, resultCode, label) => {
   mocks.getAssignments.mockResolvedValue(
@@ -272,6 +273,7 @@ it.each(["focus", "manual", "poll"])("refreshes device-only readings for unchang
 });
 
 it("shows verified and pool-free boards as mixed and refreshes after removal", async () => {
+  let removed = false;
   const assignments = [
     {
       deviceId: 10n,
@@ -288,7 +290,12 @@ it("shows verified and pool-free boards as mixed and refreshes after removal", a
   mocks.readDevicePools.mockImplementation(async ({ targets }) => ({
     readings: targets.map((target: { kind: string; targetId: bigint }) => ({
       target,
-      reading: create(CheckConfigurationResponseSchema, { state: "", readbackAvailable: true }),
+      configurationId: !removed && target.targetId === 101n ? "config" : "",
+      operationId: "",
+      reading: create(CheckConfigurationResponseSchema, {
+        state: !removed && target.targetId === 101n ? "verified" : "",
+        readbackAvailable: true,
+      }),
     })),
   }));
   render(
@@ -303,6 +310,7 @@ it("shows verified and pool-free boards as mixed and refreshes after removal", a
       assignments: assignments.map((a) => ({ ...a, configurationId: "", name: "", state: "" })),
     }),
   );
+  removed = true;
   act(() => refreshPoolAssignments());
   expect(await screen.findByText("—")).toBeVisible();
   expect(screen.queryByText("Mixed configurations")).not.toBeInTheDocument();
@@ -330,4 +338,86 @@ it("keeps an unlocated pending board separate from its container", async () => {
   );
   expect(await screen.findByRole("button", { name: "Assignment pending" })).toBeVisible();
   expect(mocks.readDevicePools).not.toHaveBeenCalled();
+});
+
+it.each([
+  [200n, "different", "Settings differ"],
+  [100n, "applied_unverified", "Not verified"],
+])("preserves saved evidence at timestamp %s", async (seconds, state, label) => {
+  const assignment = {
+    deviceId: 1n,
+    deviceIdentifier: "miner-a",
+    configurationId: "config",
+    operationId: "update",
+    name: "Production",
+    state: "verified",
+    updatedAt: { seconds: 100n, nanos: 0 },
+  };
+  mocks.getAssignments.mockResolvedValue(create(GetAssignmentsResponseSchema, { assignments: [assignment] }));
+  mocks.readDevicePools.mockResolvedValue({
+    readings: [
+      {
+        target: { kind: "device", targetId: 1n },
+        configurationId: "config",
+        operationId: "update",
+        reading: create(CheckConfigurationResponseSchema, {
+          state: "verified",
+          readbackAvailable: true,
+          checkedAt: { seconds: 100n, nanos: 0 },
+        }),
+      },
+    ],
+  });
+  render(
+    <PoolAssignments deviceIdentifiers={["miner-a"]}>
+      <PoolConfigurationCell deviceIdentifier="miner-a" />
+      <RefreshAssignments />
+    </PoolAssignments>,
+  );
+  await screen.findByRole("button", { name: "Production" });
+  mocks.readDevicePools.mockImplementation(() => new Promise(() => {}));
+  mocks.getAssignments.mockResolvedValue(
+    create(GetAssignmentsResponseSchema, {
+      assignments: [{ ...assignment, state, updatedAt: { seconds, nanos: 0 } }],
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Refresh pools" }));
+  expect(await screen.findByRole("button", { name: label })).toBeVisible();
+});
+
+it("does not let a failed batch hide an observation saved after that batch started", async () => {
+  const assignment = {
+    deviceId: 1n,
+    deviceIdentifier: "miner-a",
+    configurationId: "config",
+    name: "Production",
+    state: "verified",
+    updatedAt: { seconds: 100n },
+  };
+  mocks.getAssignments.mockResolvedValue(create(GetAssignmentsResponseSchema, { assignments: [assignment] }));
+  let reject!: (error: Error) => void;
+  mocks.readDevicePools.mockImplementation(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+  );
+  render(
+    <PoolAssignments deviceIdentifiers={["miner-a"]}>
+      <PoolConfigurationCell deviceIdentifier="miner-a" />
+      <RefreshAssignments />
+    </PoolAssignments>,
+  );
+  await waitFor(() => expect(mocks.readDevicePools).toHaveBeenCalledTimes(1));
+  // First publish the failed response, then load the newer persisted observation.
+  await act(async () => reject(new Error("timeout")));
+  expect(await screen.findByRole("button", { name: "Not verified" })).toBeVisible();
+  mocks.readDevicePools.mockImplementation(() => new Promise(() => {}));
+  mocks.getAssignments.mockResolvedValue(
+    create(GetAssignmentsResponseSchema, {
+      assignments: [{ ...assignment, state: "different", updatedAt: { seconds: 200n } }],
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Refresh pools" }));
+  expect(await screen.findByRole("button", { name: "Settings differ" })).toBeVisible();
 });

@@ -77,10 +77,11 @@ func (s *ContainerState) slotAt(tank, module, position int) (*Module, *Slot, err
 	return m, m.Slots[position-1], nil
 }
 
-// vacate empties a slot and drops its board from the identity indexes.
-// Caller must hold s.mu.
+// vacate empties a slot and drops its board from the identity indexes. The
+// board's recovery snapshots stay on the controller. Caller must hold s.mu.
 func (s *ContainerState) vacate(slot *Slot) {
 	if slot.Board != nil {
+		s.keptEvidence[slot.Board.MAC] = s.boardEvidence(slot.Board)
 		delete(s.boardsByMAC, slot.Board.MAC)
 		delete(s.boardsBySerial, slot.Board.Serial)
 	}
@@ -95,6 +96,7 @@ func (s *ContainerState) seat(module *Module, slot *Slot, board *Hashboard) {
 	board.ModuleNum = module.ID
 	board.ModuleID = module.ModuleID
 	board.SlotIndex = slot.Index
+	board.SeatedAt = s.now()
 	board.BreakerID = slot.BreakerID
 	board.PowerFeedID = slot.PowerFeedID
 	slot.Board = board

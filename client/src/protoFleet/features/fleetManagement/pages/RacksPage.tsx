@@ -5,11 +5,7 @@ import clsx from "clsx";
 import { useBuildings } from "@/protoFleet/api/buildings";
 import { type BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
 import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
-import {
-  EntityKind,
-  type InventoryItem,
-  InventoryView,
-} from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { EntityKind, InventoryView } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { type SiteWithCounts } from "@/protoFleet/api/generated/sites/v1/sites_pb";
 import { useSites } from "@/protoFleet/api/sites";
 import { useContainerFilterOptions } from "@/protoFleet/api/useContainerFilterOptions";
@@ -29,9 +25,9 @@ import NullState from "@/protoFleet/components/NullState";
 import ParentPickerModal from "@/protoFleet/components/ParentPickerModal";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import { tankPath } from "@/protoFleet/features/containers/buildTankOverview";
 import MiningActionsMenu from "@/protoFleet/features/containers/MiningActionsMenu";
 import TankInventoryCard from "@/protoFleet/features/containers/TankInventoryCard";
+import { canOpenTankView, useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { useFleetCreateFlow } from "@/protoFleet/features/fleetManagement/components/FleetCreateFlow/context";
 import FleetGroupActionsMenu from "@/protoFleet/features/fleetManagement/components/FleetGroupActionsMenu";
 import FleetGroupListActionBar from "@/protoFleet/features/fleetManagement/components/FleetGroupActionsMenu/FleetGroupListActionBar";
@@ -146,13 +142,7 @@ const RacksPage = () => {
   const canReadInventoryFleet = useHasPermission("fleet:read");
   const canReadInventoryMiners = useHasPermission("miner:read");
   const useInventory = canReadSiteCatalog && canReadInventoryFleet && canReadInventoryMiners;
-  const openTank = useCallback(
-    (item: InventoryItem) => {
-      if (item.ref?.kind === EntityKind.TANK && item.deviceIdentifier)
-        navigate(tankPath(item.deviceIdentifier, item.ref.id.toString()));
-    },
-    [navigate],
-  );
+  const { openTank } = useOpenEmbeddedView();
   // Both "Add to building" and "Add to site" reparent actions are gated
   // by site:manage (server enforces the same). One flag, two actions.
   const canManageSitePlacement = useHasPermission("site:manage");
@@ -1498,7 +1488,7 @@ const RacksPage = () => {
                       <TankInventoryCard
                         key={`tank:${entry.ref.id}`}
                         item={entry}
-                        onClick={() => openTank(entry)}
+                        onClick={canOpenTankView(entry) ? () => openTank(entry) : undefined}
                         actions={<MiningActionsMenu kind="tank" items={[entry]} onRefresh={refreshCurrentPage} />}
                       />
                     );

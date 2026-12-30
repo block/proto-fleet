@@ -279,8 +279,7 @@ export function useContainerControlWrites({
       setErrors((previous) => ({ ...previous, [name]: undefined }));
       return Promise.resolve(true);
     }
-    // Checked where the write is sent, after the no-op cases, so an unchanged value still closes
-    // under the hold and a confirmation opened before the hold cannot still send.
+    // An unchanged value can still close the editor while a reversal holds the dry cooler.
     const held = dryCoolerWriteHold(name);
     if (held) {
       setErrors((previous) => ({ ...previous, [name]: held }));
@@ -297,6 +296,9 @@ export function useContainerControlWrites({
         if (needsRefresh.current) await refreshSettings();
         if (!isCurrent()) return false;
         if (!matches(name, value)) {
+          // A controller reading can report a run while this write waits in the queue.
+          const holdAtSend = dryCoolerWriteHold(name);
+          if (holdAtSend) throw new Error(holdAtSend);
           if (name === "dry_cooler_auto") {
             // Checked against the read this write is based on: the form may have decided on a mode
             // and a setting that a failed read left stale.

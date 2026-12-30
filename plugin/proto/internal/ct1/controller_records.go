@@ -27,13 +27,22 @@ var (
 
 var _ sdk.DeviceControllerRecords = (*Device)(nil)
 
-// ControllerRecords reads one controller's own logs or audit events. With no
-// controller ID it reads the controller HA selection prefers for reads.
+// ControllerRecords reads one controller's own logs or audit events, or the
+// recovery snapshots it retained for one board. With no controller ID it reads
+// the controller HA selection prefers for reads.
 func (d *Device) ControllerRecords(ctx context.Context, req sdk.ControllerRecordsRequest) (sdk.ControllerRecordsResult, error) {
-	var result sdk.ControllerRecordsResult
 	if err := req.Validate(); err != nil {
-		return result, sdk.InvalidWriteRequest(err)
+		return sdk.ControllerRecordsResult{}, sdk.InvalidWriteRequest(err)
 	}
+	result, err := d.readControllerRecords(ctx, req)
+	if err != nil && req.Evidence != nil {
+		return evidenceUnavailable(ctx, result, err)
+	}
+	return result, err
+}
+
+func (d *Device) readControllerRecords(ctx context.Context, req sdk.ControllerRecordsRequest) (sdk.ControllerRecordsResult, error) {
+	var result sdk.ControllerRecordsResult
 	for _, c := range d.clients {
 		if c.memberID != "" {
 			result.ControllerIDs = append(result.ControllerIDs, c.memberID)
@@ -71,6 +80,12 @@ func (d *Device) ControllerRecords(ctx context.Context, req sdk.ControllerRecord
 			return result, err
 		}
 		result.Audit = &audit
+	case sdk.ControllerRecordsKindEvidenceList, sdk.ControllerRecordsKindEvidence:
+		evidence, err := readRecoveryEvidence(ctx, c.boards, req)
+		if err != nil {
+			return result, err
+		}
+		result.Evidence = &evidence
 	}
 	var id string
 	select {

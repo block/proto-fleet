@@ -22,6 +22,8 @@ const (
 	Manage
 	// Observe holds shared authority locks through device readback; it cannot authorize a library mutation.
 	Observe
+	// Apply requires permission to change equipment, without library management.
+	Apply
 )
 
 type Principal struct {

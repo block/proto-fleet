@@ -308,6 +308,7 @@ export const toCanonicalPools = (wire: Pool[]): PoolInfo[] =>
       name: pool.name,
       url: pool.url,
       username: pool.user,
+      v2AuthorityPubkey: pool.v2_authority_pubkey,
       priority: pool.priority ?? index,
       status: pool.status,
       acceptedShares: pool.accepted,
@@ -342,7 +343,7 @@ export const toCanonicalMiningTarget = (wire: MiningTargetResponse): MiningTarge
 export const toCanonicalErrors = (wire: ErrorListResponse): MinerError[] =>
   wire.map((error, index) => {
     const source = error.source ?? "rig";
-    const slot = error.slot;
+    const slot = error.slot ?? undefined;
     const component =
       source === "rig" || source === "hashboard" || slot === undefined
         ? undefined

@@ -62,7 +62,7 @@ func TestReportingOperationRequestValidation(t *testing.T) {
 }
 
 func TestReportingMutationReadLimitPrecedesHandlerDecoding(t *testing.T) {
-	path, handler := hostedv1connect.NewHostedAccountServiceHandler(NewHandler(nil, nil, nil, nil, nil), ReportingRequestReadLimitOption())
+	path, handler := hostedv1connect.NewHostedAccountServiceHandler(NewHandler(nil, nil, nil, nil, nil, nil), ReportingRequestReadLimitOption())
 	require.NotEmpty(t, path)
 	server := httptest.NewServer(handler)
 	defer server.Close()

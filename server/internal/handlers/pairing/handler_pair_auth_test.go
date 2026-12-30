@@ -207,7 +207,7 @@ func TestPair_NodeOnlyAllDevicesReportsUnroutedMatches(t *testing.T) {
 	enrollmentSvc := enrollment.NewService(enrollmentStore, nil, transactor, nil)
 	nodePairingSvc := fleetnodepairing.NewService(sqlstores.NewSQLFleetNodePairingStore(db), enrollmentStore, transactor).
 		WithProvisioning(nil, nil, registry)
-	pairingSvc := domainpairing.NewService(nil, deviceStore, nil, nil, nil, nil, nil, nil, nil)
+	pairingSvc := domainpairing.NewService(nil, deviceStore, nil, nil, nil, nil, nil, nil)
 	nodes := &pairTestNodes{
 		handler:  NewHandler(pairingSvc, discovery.NewService(registry, enrollmentSvc), nodePairingSvc, true),
 		registry: registry,

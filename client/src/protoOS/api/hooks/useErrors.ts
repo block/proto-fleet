@@ -33,7 +33,7 @@ const useErrors = ({ enabled = true, poll = false, pollIntervalMs }: UseErrorsPr
       return authRetry<MinerError[] | MinerErrorObservations>({
         request: (params) => adapter.getErrorObservations?.(params) ?? adapter.getErrors(params),
         onSuccess: (errors) => {
-          if (accept()) setErrors(errors, adapter.telemetryNow?.());
+          if (accept()) setErrors(errors, adapter.telemetryNow?.(), accept.requestId);
         },
         onError: (response) => setError(response?.error?.message ?? "An error occurred"),
         signal,

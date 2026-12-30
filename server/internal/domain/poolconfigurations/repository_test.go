@@ -13,6 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestStorageErrorPreservesCancellation(t *testing.T) {
+	err := storageError(context.Canceled)
+
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 func TestRepositoryRevisionHistoryAndMetadataOnlyEdits(t *testing.T) {
 	conn := dbtest.GetTestDB(t)
 	ctx := t.Context()

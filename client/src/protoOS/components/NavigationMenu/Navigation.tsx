@@ -3,19 +3,11 @@ import { Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
 
 import { navigationItems, navigationMenuTypes } from "./constants";
-import InfoItem from "./InfoItem";
-import IpAddressInfo from "./InfoItem/IpAddressInfo";
-import type { IpAddressInfoProps } from "./InfoItem/IpAddressInfo";
+import InfoItem, { RefreshableInfoItem } from "./InfoItem";
 import LocationInfo from "./InfoItem/LocationInfo";
-import type { LocationInfoProps } from "./InfoItem/LocationInfo";
 import MacAddressInfo from "./InfoItem/MacAddressInfo";
-import type { MacAddressInfoProps } from "./InfoItem/MacAddressInfo";
-import MinerNameInfo from "./InfoItem/MinerNameInfo";
-import type { MinerNameInfoProps } from "./InfoItem/MinerNameInfo";
-import VersionInfo from "./InfoItem/VersionInfo";
-import type { VersionInfoProps } from "./InfoItem/VersionInfo";
 import { AppNavigationItems, OnboardingNavigationItems } from "./NavigationItems";
-import { NavigationItemValue, NavigationMenuType } from "./types";
+import type { NavigationData, NavigationItemValue } from "./types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useReportedDeviceType } from "@/protoOS/store";
 import { deviceLabel } from "@/protoOS/utils/deviceDisplay";
@@ -23,14 +15,8 @@ import { Logo } from "@/shared/assets/icons";
 import { useNavigate } from "@/shared/hooks/useNavigate";
 import { buildVersionInfo } from "@/shared/utils/version";
 
-interface NavigationProps {
-  ipAddressInfo?: IpAddressInfoProps;
-  locationInfo?: LocationInfoProps;
-  macInfo?: MacAddressInfoProps;
-  minerNameInfo?: MinerNameInfoProps;
+interface NavigationProps extends NavigationData {
   onItemClick?: () => void;
-  versionInfo?: VersionInfoProps;
-  type: NavigationMenuType;
 }
 
 const Navigation = ({
@@ -100,17 +86,13 @@ const Navigation = ({
       </div>
 
       <div className="px-3 pb-3">
-        <MinerNameInfo
-          label={deviceLabel(reportedDeviceType)}
-          loading={minerNameInfo?.loading}
-          value={minerNameInfo?.value}
-        />
+        <RefreshableInfoItem {...minerNameInfo} label={deviceLabel(reportedDeviceType)} testId="miner-name-info-item" />
 
-        {locationInfo ? <LocationInfo loading={locationInfo.loading} values={locationInfo.values} /> : null}
+        {locationInfo ? <LocationInfo {...locationInfo} /> : null}
 
-        <IpAddressInfo loading={ipAddressInfo?.loading} value={ipAddressInfo?.value} />
+        <RefreshableInfoItem {...ipAddressInfo} label="IP Address" testId="ip-address-info-item" />
 
-        <VersionInfo loading={versionInfo?.loading} value={versionInfo?.value} />
+        <RefreshableInfoItem {...versionInfo} label="Firmware Version" testId="version-info-item" />
 
         {/* The web client's own build, which ships separately from the device firmware above. */}
         <InfoItem
@@ -121,7 +103,7 @@ const Navigation = ({
         />
 
         {/* Containers report no MAC address, so the row is omitted rather than left empty. */}
-        {macInfo?.loading || macInfo?.value ? <MacAddressInfo loading={macInfo.loading} value={macInfo.value} /> : null}
+        {macInfo?.loading || macInfo?.value ? <MacAddressInfo {...macInfo} /> : null}
       </div>
     </div>
   );

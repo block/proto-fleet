@@ -46,7 +46,7 @@ func TestQueuedDispatchCannotCrossOwnershipEpoch(t *testing.T) {
 	miner.EXPECT().GetOrgID().Return(organizationID)
 	miner.EXPECT().GetSiteID().Return(int64(0))
 	miner.EXPECT().StopMining(gomock.Any()).DoAndReturn(func(context.Context) error { close(started); <-complete; return nil }).Times(1)
-	service := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, nil, getter, nil, nil, nil)
+	service := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, getter, nil, nil, nil)
 	done := make(chan error, 1)
 	go func() { _, _, err := service.executeQueuedCommand(t.Context(), rows[0]); done <- err }()
 	select {

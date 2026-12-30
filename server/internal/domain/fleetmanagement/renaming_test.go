@@ -942,7 +942,7 @@ func TestReviewWorkerNames_MatchingNameReturnsCanonicalRetry(t *testing.T) {
 	require.Equal(t, "retry", response.Reviews[0].ReviewId)
 }
 
-func (s *workerNamePoolServiceStub) ReviewBoardWorkerNames(_ context.Context, selection poolconfigurations.BoardSelection, options poolconfigurations.WorkerNameOptions) ([]poolconfigurations.Review, int, error) {
+func (s *workerNamePoolServiceStub) ReviewBoardWorkerNames(_ context.Context, _ string, selection poolconfigurations.BoardSelection, options poolconfigurations.WorkerNameOptions) ([]poolconfigurations.Review, int, error) {
 	s.boardSelection, s.boardOptions = selection, options
 	return s.reviews, 2, s.reviewErr
 }

@@ -46,7 +46,7 @@ func (d *Device) MiningGroups(ctx context.Context, r sdk.MiningGroupRequest) (ou
 	}
 	c, err := d.selectClient(ctx, write)
 	if err != nil {
-		return out, err
+		return out, sdk.WriteRefused(err, sdk.WriteStageBackendSelection, sdk.WriteReasonTransportFailed)
 	}
 	client := mdk.NewMiningGroupServiceClient(c.conn)
 	if r.Action == "observe" {

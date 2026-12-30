@@ -285,12 +285,19 @@ describe("SiteDetailPage", () => {
   it("shows an assigned container in Buildings on a container-only site", async () => {
     listContainersMock.mockResolvedValue(
       create(ListContainersResponseSchema, {
-        containers: [{ deviceIdentifier: "ct1-south", name: "South CT1", site: { id: 7n, label: "Dallas" } }],
+        containers: [
+          {
+            deviceIdentifier: "ct1-south",
+            name: "South CT1",
+            embeddedWebViewAvailable: true,
+            site: { id: 7n, label: "Dallas" },
+          },
+        ],
       }),
     );
     renderPage();
     const card = await screen.findByTestId("container-card-ct1-south");
-    expect(card).toHaveAttribute("href", "/containers/ct1-south");
+    expect(card).toHaveAttribute("href", "/miners/ct1-south");
     expect(screen.getByTestId("site-detail-buildings-section")).toContainElement(card);
     expect(screen.queryByTestId("site-detail-buildings-empty")).not.toBeInTheDocument();
     expect(listContainersMock).toHaveBeenCalledWith(

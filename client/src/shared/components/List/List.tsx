@@ -120,6 +120,7 @@ type SelectionMode = "none" | "all" | "subset";
 export type ListChildRow<ColKey extends string> = {
   key: string;
   label: string;
+  highlighted?: boolean;
   cells: Partial<Record<ColKey, ReactNode>>;
   /** Optional parent-managed selection control. Children do not join bulk selection. */
   selection?: ReactNode;
@@ -504,7 +505,12 @@ const renderListRow = <ListItem, ItemKeyValueType, ColKey extends string = keyof
       id={childRow?.key}
       aria-label={childRow?.label}
       key={rowKey as string | number}
-      className={clsx(rowClassName, onRowClick && "group cursor-pointer")}
+      className={clsx(
+        rowClassName,
+        onRowClick && "group cursor-pointer",
+        childRow?.highlighted &&
+          "[&>td]:bg-[linear-gradient(var(--color-core-accent-10),var(--color-core-accent-10))] [&>td:first-child]:inset-shadow-[3px_0_var(--color-core-accent-fill)]",
+      )}
       ref={(element) => {
         itemRef?.(rowKey, element);
         rowRef?.(element);

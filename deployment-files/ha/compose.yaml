@@ -9,7 +9,7 @@ x-logging: &logging
 
 services:
   etcd:
-    image: gcr.io/etcd-development/etcd:v3.6.17@sha256:f84fa13db51b1458a5a51d7eb3fa303c179dd28f5d337935418a5bae4a305e5f
+    image: gcr.io/etcd-development/etcd:v3.6.18@sha256:476376559da943bafe3b507f7066837a7d8e056bac011e81ccea36b1629055e3
     network_mode: host
     command:
       - /usr/local/bin/etcd

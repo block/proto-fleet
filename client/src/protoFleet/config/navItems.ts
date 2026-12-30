@@ -235,6 +235,13 @@ export const secondaryNavItems: SecondaryNavItem[] = [
     requiredPermission: "apikey:manage",
   },
   {
+    path: "/settings/blocking-operations",
+    label: "Blocking operations",
+    parent: "/settings",
+    section: "Admin",
+    requiredPermission: "devicewrite:recover",
+  },
+  {
     path: "/settings/server-logs",
     label: "Server Logs",
     parent: "/settings",

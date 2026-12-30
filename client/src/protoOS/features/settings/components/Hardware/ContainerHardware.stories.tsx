@@ -4,8 +4,19 @@ import { asDeviceId } from "@/protoOS/store/contract";
 
 export const Container = () => {
   const { hardware } = tanksFixture(6, 16);
+  let index = 0;
   for (const [id, board] of hardware.hashboards) {
-    hardware.hashboards.set(id, { ...board, boardModel: "F1MC3", firmware: { version: "0.12.4" } });
+    index++;
+    const suffix = index.toString(16).padStart(4, "0");
+    const identity = { kind: "mac" as const, value: `02:00:00:00:${suffix.slice(0, 2)}:${suffix.slice(2)}` };
+    hardware.topology!.hashboards.get(id)!.identity = identity;
+    hardware.hashboards.set(id, {
+      ...board,
+      identity,
+      serialNumber: `CT1HB${String(index).padStart(11, "0")}`,
+      boardModel: "F1MC3",
+      firmware: { version: "0.12.4" },
+    });
   }
   return (
     <ContainerHardwareView

@@ -2277,6 +2277,26 @@ func TestHandleErrors_ReturnsSpecShape(t *testing.T) {
 	}
 }
 
+func TestNotificationErrorSlots(t *testing.T) {
+	slot := uint32(2)
+	data, err := json.Marshal(ErrorsResponse{
+		{Source: "rig", ErrorCode: "LowHashRate"},
+		{Source: "fan", Slot: &slot, ErrorCode: "FanSlow"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct {
+		Slot json.RawMessage `json:"slot"`
+	}
+	if err := json.Unmarshal(data, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || string(rows[0].Slot) != "null" || string(rows[1].Slot) != "2" {
+		t.Fatalf("expected an explicit null rig slot and fan slot 2, got %s", data)
+	}
+}
+
 // --- Cooling endpoint tests ---
 
 func TestHandleCooling_GET_FanPercentageMatchesAPIContract(t *testing.T) {

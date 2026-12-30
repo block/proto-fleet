@@ -73,6 +73,7 @@ describe("Container hardware settings", () => {
     render(<ContainerHardwareView hardware={hardware} systemInfo={systemInfo} />);
     fireEvent.click(screen.getByRole("button", { name: "Controllers 1 unit" }));
     const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByText("MAC address")).not.toBeInTheDocument();
     expect(within(dialog).getByText("CB-001")).toBeInTheDocument();
     expect(within(dialog).getByText("2.0.0")).toBeInTheDocument();
     expect(within(dialog).getAllByRole("row")).toHaveLength(2);
@@ -86,7 +87,15 @@ describe("Container hardware settings", () => {
     board.serialNumber = "HB-001";
     board.firmware = { version: "0.12.4" };
     const rows = () => containerInventory(hardware).find((group) => group.name === "Hashboards")!.items!;
-    expect(rows()[0]).toMatchObject({ serialNumber: "HB-001", firmware: "0.12.4" });
+    render(<ContainerHardwareView hardware={hardware} />);
+    fireEvent.click(screen.getByRole("button", { name: "Hashboards 3 units" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("columnheader", { name: "MAC address" })).toBeInTheDocument();
+    const row = within(dialog.getByRole("row", { name: /T1-M01-1/ }));
+    expect(row.getByText("aa:bb:cc:dd:ee:ff")).toBeInTheDocument();
+    expect(row.getByText("HB-001")).toBeInTheDocument();
+    expect(row.getByText("0.12.4")).toBeInTheDocument();
+    expect(rows()[1].macAddress).toBeUndefined();
     delete board.serialNumber;
     expect(rows()[0].serialNumber).toBeUndefined();
   });

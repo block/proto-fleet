@@ -1365,7 +1365,8 @@ export interface NotificationError {
   error_code?: string;
   /** @example "Fan 3 has stalled. Target RPM: 100, Actual RPM: 0" */
   message?: string;
-  slot?: number;
+  /** The 1-based component slot, or null for rig-level errors. */
+  slot?: number | null;
   /** @example "rig" */
   source?: "rig" | "fan" | "psu" | "hashboard";
   /** @example 1764160757 */

@@ -10,6 +10,7 @@ import type {
   PlantTelemetry,
   TankNode,
 } from "@/protoOS/store/contract";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import type { FlowUnit } from "@/shared/features/preferences/types";
 import { formatFlowRate } from "@/shared/utils/flowRate";
 
@@ -112,8 +113,8 @@ export function buildCoolingFlowReadings(source: SystemSchematicSource): Cooling
   return [
     { label: "Left tank outlet temperature", value: left.temperature },
     { label: "Right tank outlet temperature", value: right.temperature },
-    { label: "Left tank fluid level", value: left.fluidLevel ?? "—" },
-    { label: "Right tank fluid level", value: right.fluidLevel ?? "—" },
+    { label: "Left tank fluid level", value: left.fluidLevel ?? INACTIVE_PLACEHOLDER },
+    { label: "Right tank fluid level", value: right.fluidLevel ?? INACTIVE_PLACEHOLDER },
     { label: "Pump inlet pressure", value: pressure(latest(plant?.pumpInletPressure)) },
     { label: "Pump speed", value: props.pumpSpeed },
     { label: "Pump outlet pressure", value: props.pumpOutletPressure },

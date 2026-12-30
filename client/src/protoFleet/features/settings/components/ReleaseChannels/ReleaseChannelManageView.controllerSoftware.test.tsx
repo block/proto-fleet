@@ -7,6 +7,7 @@ import { manageViewProps } from "./__tests__/helpers";
 import { defaultBehavior } from "./behaviorUtils";
 import type { ControllerSoftwareApi } from "./controllerSoftwareUtils";
 import ReleaseChannelManageView from "./ReleaseChannelManageView";
+import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   ReleaseChannelContainerSchema,
   type ReleaseChannelControllerSoftware,
@@ -14,12 +15,20 @@ import {
   ReleaseChannelModelGroupSchema,
   ReleaseChannelSchema,
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
+import { useContainers } from "@/protoFleet/api/useContainers";
 import type { ChannelView } from "@/protoFleet/api/useReleaseChannels";
+import { useHasPermission } from "@/protoFleet/store";
 import { pushToast } from "@/shared/features/toaster";
 
 vi.mock("@/shared/features/toaster", () => ({
   pushToast: vi.fn(),
   STATUSES: { success: "success", error: "error" },
+}));
+
+vi.mock("@/protoFleet/api/useContainers", () => ({ useContainers: vi.fn() }));
+vi.mock("@/protoFleet/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/protoFleet/store")>()),
+  useHasPermission: vi.fn(() => true),
 }));
 
 const rigGroup = create(ReleaseChannelModelGroupSchema, { manufacturer: "Proto", model: "Rig", minerCount: 4 });
@@ -85,6 +94,22 @@ const controllerRow = () => screen.findByTestId("controller-software-row-CT1");
 describe("controller software in a release channel", () => {
   // The version picker positions its options from the trigger's layout box.
   beforeEach(() => {
+    vi.mocked(useHasPermission).mockReturnValue(true);
+    vi.mocked(useContainers).mockReturnValue({
+      key: ":false",
+      containers: [
+        create(ContainerSchema, {
+          deviceIdentifier: "ct1:a",
+          name: "Container A",
+          embeddedWebViewAvailable: true,
+          stale: true,
+        }),
+        create(ContainerSchema, { deviceIdentifier: "ct1:b", embeddedWebViewAvailable: false }),
+      ],
+      error: undefined,
+      loading: false,
+      refetch: vi.fn(),
+    });
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 120, 40));
   });
   afterEach(() => {
@@ -226,7 +251,7 @@ describe("controller software in a release channel", () => {
     expect(pushToast).toHaveBeenCalledWith({ message: "Controller software version cleared", status: "success" });
   });
 
-  it("lists each container with its version and a link to where it is updated", async () => {
+  it("links eligible offline containers and leaves unavailable or unlisted containers as text", async () => {
     renderManage(channelWith(containerGroup), controllerSoftwareApi("1.6.0"));
     const row = await controllerRow();
 
@@ -238,15 +263,44 @@ describe("controller software in a release channel", () => {
     expect(modal).toHaveTextContent("Update controller software from each container's page.");
 
     const onTarget = within(modal).getByTestId("controller-software-container-ct1:a");
-    expect(within(onTarget).getByRole("link", { name: "Container A" })).toHaveAttribute("href", "/containers/ct1%3Aa");
+    expect(within(onTarget).getByRole("link", { name: "Container A" })).toHaveAttribute("href", "/miners/ct1%3Aa");
     expect(onTarget).toHaveTextContent("On 1.6.0");
     const behind = within(modal).getByTestId("controller-software-container-ct1:b");
+    expect(within(behind).queryByRole("link")).not.toBeInTheDocument();
     expect(behind).toHaveTextContent("1.5.0");
     expect(behind).toHaveTextContent("Needs update");
     const unreported = within(modal).getByTestId("controller-software-container-ct1:c");
+    expect(within(unreported).queryByRole("link")).not.toBeInTheDocument();
     expect(unreported).toHaveTextContent("Not reported");
     expect(unreported).toHaveTextContent("Needs update");
   });
+
+  it.each(["loading", "failed", "permission denied"])(
+    "does not link containers when eligibility is %s",
+    async (state) => {
+      if (state === "permission denied") {
+        vi.mocked(useHasPermission).mockImplementation((permission) => permission !== "fleet:read");
+      } else {
+        vi.mocked(useContainers).mockReturnValue({
+          key: ":false",
+          containers: [],
+          error: state === "failed" ? "unavailable" : undefined,
+          loading: state === "loading",
+          refetch: vi.fn(),
+        });
+      }
+      renderManage(channelWith(containerGroup), controllerSoftwareApi("1.6.0"));
+      fireEvent.click(
+        await within(await controllerRow()).findByRole("button", {
+          name: "View proto CT1 controller software by container",
+        }),
+      );
+      const modal = screen.getByTestId("controller-software-containers-modal");
+      expect(await within(modal).findByText("Container A")).toBeInTheDocument();
+      expect(within(modal).queryAllByRole("link")).toHaveLength(0);
+      if (state === "permission denied") expect(useContainers).toHaveBeenLastCalledWith([], false, false);
+    },
+  );
 
   it("offers a retry when the versions cannot be read", async () => {
     const api = controllerSoftwareApi("1.6.0");

@@ -33,6 +33,8 @@ export interface MinerStore {
   networkInfo: NetworkInfoSlice;
   auth: AuthSlice;
   miningTarget: MiningTargetSlice;
+  /** The same Fleet container can open a new connection without changing devices. */
+  minerKey?: string;
   connectionGeneration: number;
   requestSequence: number;
   lastAcceptedRequestByResource: Map<ResourceKey, number>;
@@ -45,7 +47,7 @@ export interface MinerStore {
    * "what is device-scoped"; UI preferences, auth tokens, and the miner's
    * onboarding/identity flags are intentionally preserved.
    */
-  resetDeviceData: () => void;
+  resetDeviceData: (minerKey?: string) => void;
 }
 
 // =============================================================================
@@ -183,9 +185,10 @@ const useMinerStore = create<MinerStore>()(
             return true;
           },
 
-          resetDeviceData: () => {
+          resetDeviceData: (minerKey) => {
             const state = get();
             set((draft) => {
+              draft.minerKey = minerKey;
               draft.connectionGeneration += 1;
               draft.lastAcceptedRequestByResource.clear();
               draft.pools.configurationMode = undefined;

@@ -86,7 +86,7 @@ func TestQueuedCurtailmentWorkerDispatchesAcrossOwnershipHandoff(t *testing.T) {
 			} else if kind == commandtype.Uncurtail {
 				mockMiner.EXPECT().Uncurtail(gomock.Any(), sdk.UncurtailRequest{}).DoAndReturn(func(ctx context.Context, _ sdk.UncurtailRequest) error { return dispatch(ctx) })
 			}
-			worker := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, nil, getter, nil, nil, nil)
+			worker := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, getter, nil, nil, nil)
 			_, _, err = worker.executeQueuedCommand(ctx, rows[0])
 			require.NoError(t, err)
 			require.Equal(t, 1, dispatches)

@@ -56,7 +56,7 @@ func (s *Service) SetContainerControl(ctx context.Context, identifier string, re
 		if err != nil {
 			return nil, err
 		}
-		projected, err := containers.Project(rows, func(*int64) (bool, error) { return true, nil })
+		projected, err := containers.Project(rows, func(*int64) (bool, error) { return true, nil }, nil)
 		if err != nil {
 			return nil, err
 		}

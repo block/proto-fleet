@@ -1160,26 +1160,27 @@ func (c *DriverGRPCClient) GetDefaultCredentials(ctx context.Context, manufactur
 }
 
 // GetCapabilitiesForModel implements ModelCapabilitiesProvider over gRPC.
-// Returns nil when the plugin doesn't implement it.
+// An empty map means no overrides. A nil map means the probe failed.
 func (c *DriverGRPCClient) GetCapabilitiesForModel(ctx context.Context, manufacturer, model string) Capabilities {
 	resp, err := c.client.GetCapabilitiesForModel(ctx, &pb.GetCapabilitiesForModelRequest{
 		Model:        model,
 		Manufacturer: manufacturer,
 	})
 	if err != nil {
-		// If the plugin doesn't implement this method, return nil (not an error)
-		if s, ok := status.FromError(err); ok && s.Code() == codes.Unimplemented {
-			return nil
+		if status.Code(err) == codes.Unimplemented {
+			return Capabilities{}
 		}
 		// For other errors, log a warning but return nil to maintain backwards compatibility.
 		slog.Warn("Failed to get capabilities for model from plugin", "error", err, "manufacturer", manufacturer, "model", model)
 		return nil
 	}
 
-	if resp == nil || resp.Caps == nil {
+	if resp == nil {
 		return nil
 	}
-
+	if resp.GetCaps().GetFlags() == nil {
+		return Capabilities{}
+	}
 	return resp.Caps.Flags
 }
 

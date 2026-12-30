@@ -3,7 +3,9 @@ package mininggroups
 import (
 	"testing"
 
+	inventorypb "github.com/block/proto-fleet/server/generated/grpc/fleetinventory/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/fleetinventory"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/migrations"
@@ -46,6 +48,16 @@ func TestPartialActivationEditRestartAndRepair(t *testing.T) {
 	op, err := service.GetOperation(ctx, "", saved.Operation.ID)
 	require.NoError(t, err)
 	require.Equal(t, "verified", op.Targets[0].State, "journal=%s target=%+v", f.state(t).Message, op.Targets[0])
+	// Fleet must match both the retained board intent and the edited sibling.
+	inventory := fleetinventory.NewService(q)
+	for _, configurationID := range []string{original.ID, changed.ID} {
+		filtered, err := inventory.List(ctx, f.target.OrganizationID, &inventorypb.ListInventoryRequest{
+			View: inventorypb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, PoolConfigurationIds: []string{configurationID},
+		}, []fleetinventory.Scope{{OrgWide: true}})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, filtered.TotalCount)
+		require.Equal(t, inventorypb.EntityKind_ENTITY_KIND_MODULE, filtered.Items[0].Ref.Kind)
+	}
 	// The unresolved board stays in default with its original pool settings.
 	require.Contains(t, miner.snapshot.Groups[0].MACs, pending[0].MacAddress)
 	require.Equal(t, "stratum+tcp://pool.example:3333", miner.snapshot.Groups[0].Pools[0].URL)
@@ -76,6 +88,35 @@ func TestPartialActivationEditRestartAndRepair(t *testing.T) {
 	require.Empty(t, pending)
 	for _, call := range miner.calls[calls:] {
 		require.True(t, call.ReadOnly(), "recovery must not reapply either pool stack")
+	}
+}
+
+func TestPartialActivationRecoveryPreservesStoppedDefault(t *testing.T) {
+	ctx, f, miner, service, original, boards, _ := newActivationPoolFixture(t)
+	completePendingActivation(t, ctx, f, boards[0])
+	// Restore the persisted state of an explicit Default stop while placement is pending.
+	_, err := f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET bindings=jsonb_set(bindings,'{default,paused}','true') WHERE device_id=$1`, f.target.DeviceID)
+	require.NoError(t, err)
+	miner.snapshot.Groups[0].Mining = false
+	_, err = f.conn.ExecContext(ctx, `INSERT INTO hashboard_slot(module_id,hashboard_id,position,occupancy,observed_at) SELECT module_id,hashboard_id,position,'occupied',now() FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[0])
+	require.NoError(t, err)
+	calls := len(miner.calls)
+	require.NoError(t, f.service.finishPendingActivationPlacement(ctx, f.target.OrganizationID, f.target.DeviceID))
+	pending, err := sqlc.New(f.conn).ListActivationPoolBoardIntents(ctx, sqlc.ListActivationPoolBoardIntentsParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID})
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	shown, err := service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards})
+	require.NoError(t, err)
+	require.NotEmpty(t, shown.Assignments)
+	for _, assignment := range shown.Assignments {
+		require.Equal(t, original.ID, assignment.ConfigurationID)
+	}
+	bindings := map[string]binding{}
+	require.NoError(t, decode(f.state(t).Bindings, &bindings))
+	require.True(t, bindings["default"].Paused)
+	require.False(t, miner.snapshot.Groups[0].Mining)
+	for _, call := range miner.calls[calls:] {
+		require.True(t, call.ReadOnly(), "placement recovery must not restart mining or reapply pools")
 	}
 }
 

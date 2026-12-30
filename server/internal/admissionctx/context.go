@@ -5,6 +5,33 @@ package admissionctx
 import "context"
 
 type activeLifetimeKey struct{}
+type processLifetimeKey struct{}
+
+// WithProcessLifetime gives work that can outlive a request a shutdown signal.
+func WithProcessLifetime(ctx, process context.Context) context.Context {
+	return context.WithValue(ctx, processLifetimeKey{}, process)
+}
+
+// WatchShutdown cancels a detached operation when the process drains or its
+// active runtime ends. The caller must unregister both callbacks on return.
+func WatchShutdown(ctx context.Context, cancel context.CancelFunc) func() {
+	process, _ := ctx.Value(processLifetimeKey{}).(context.Context)
+	active, _ := ActiveLifetime(ctx)
+	var stops []func() bool
+	for _, lifetime := range []context.Context{process, active} {
+		if lifetime != nil {
+			stops = append(stops, context.AfterFunc(lifetime, cancel))
+			if lifetime.Err() != nil {
+				cancel()
+			}
+		}
+	}
+	return func() {
+		for _, stop := range stops {
+			stop()
+		}
+	}
+}
 
 // WithActiveLifetime binds ctx to the exact runtime activation that admitted
 // it. The lifetime must not be replaced with a later activation.

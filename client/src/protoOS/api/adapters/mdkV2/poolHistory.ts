@@ -55,7 +55,7 @@ export function normalizePoolHistory(
     accepted,
     rejected,
     acceptanceRate: accepted + rejected > 0 ? accepted / (accepted + rejected) : undefined,
-    // Frigate's indefinite share-history endpoint accepts only aligned hourly
+    // The controller software's share history endpoint accepts only aligned hourly
     // or daily requests and aggregates its retained hourly rows into that grid.
     // Its shared HistorySource enum does not imply mixed resolution here.
     partial: partial || observed < (end - start) / request.intervalMs,

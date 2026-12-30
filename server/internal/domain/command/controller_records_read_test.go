@@ -20,11 +20,15 @@ type controllerRecordsMiner struct {
 	request sdk.ControllerRecordsRequest
 	result  sdk.ControllerRecordsResult
 	err     error
+	onRead  func() // Runs during the read, when set.
 }
 
 func (m *controllerRecordsMiner) ControllerRecords(_ context.Context, req sdk.ControllerRecordsRequest) (sdk.ControllerRecordsResult, error) {
 	m.calls++
 	m.request = req
+	if m.onRead != nil {
+		m.onRead()
+	}
 	return m.result, m.err
 }
 
@@ -91,6 +95,10 @@ func TestControllerRecordsReadRejectsBadInputAndResults(t *testing.T) {
 
 	_, err := f.svc.ReadControllerRecords(ctx, f.identifier, sdk.ControllerRecordsRequest{Kind: "sql"}, allow)
 	require.True(t, fleeterror.IsInvalidArgumentError(err), "got %v", err)
+	evidence := sdk.ControllerRecordsRequest{Kind: sdk.ControllerRecordsKindEvidenceList, Evidence: &sdk.RecoveryEvidenceQuery{MACAddress: evidenceTestMAC}}
+	require.NoError(t, evidence.Validate())
+	_, err = f.svc.ReadControllerRecords(ctx, f.identifier, evidence, allow)
+	require.True(t, fleeterror.IsInvalidArgumentError(err), "this read checks only the current site: got %v", err)
 	_, err = f.svc.ReadControllerRecords(ctx, f.identifier, controllerLogsQuery, nil)
 	require.True(t, fleeterror.IsForbiddenError(err), "got %v", err)
 	_, err = f.svc.ReadControllerRecords(ctx, "missing-container", controllerLogsQuery, allow)

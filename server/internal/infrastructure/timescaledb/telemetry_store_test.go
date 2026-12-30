@@ -1947,14 +1947,17 @@ func TestTelemetryStore_GetCombinedMetrics_DailyRangeUptimeCoversTailDays(t *tes
 	identifier := fmt.Sprintf("daily-uptime-device-%d", time.Now().UnixNano())
 
 	const day = 24 * time.Hour
-	end := time.Now().UTC().Truncate(time.Second)
+	// Use midnight to exercise the earliest end of the previous daily bucket.
+	end := time.Now().UTC().Truncate(day)
 	start := end.Add(-30 * day)
 	today := end.Truncate(day)
 	tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
 	store.SetNowForTest(end)
 	yesterday := today.Add(-day)
 	insertTestMinerStateSnapshot(t, db, end.Add(-10*day), orgID, identifier, 3)
-	insertTestMinerStateSnapshot(t, db, yesterday.Add(time.Hour), orgID, identifier, 2)
+	// The raw fallback uses an inclusive end at the last complete bucket start.
+	// Keep this fixture inside that range even at midnight UTC.
+	insertTestMinerStateSnapshot(t, db, yesterday, orgID, identifier, 2)
 
 	// Act
 	result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{

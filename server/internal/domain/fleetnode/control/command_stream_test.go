@@ -266,6 +266,7 @@ func TestCommandCancellableOnlyForReads(t *testing.T) {
 		"blink LED":         {miner(&pb.MinerCommand{Action: &pb.MinerCommand_BlinkLed{}}), false},
 		"board identify":    {miner(&pb.MinerCommand{Action: &pb.MinerCommand_SetBoardIdentify{}}), false},
 		"firmware update":   {miner(&pb.MinerCommand{Action: &pb.MinerCommand_FirmwareUpdate{}}), false},
+		"fan reversal":      {miner(&pb.MinerCommand{Action: &pb.MinerCommand_RunDryCoolerFanReversal{}}), false},
 		"undecodable power feed request": {miner(&pb.MinerCommand{Action: &pb.MinerCommand_ContainerPowerFeed{
 			ContainerPowerFeed: &pb.ContainerPowerFeedAction{Request: []byte("{")},
 		}}), false},

@@ -50,6 +50,24 @@ func (q *Queries) AdvanceContainerInventory(ctx context.Context, arg AdvanceCont
 	return device_id, err
 }
 
+const confirmContainerSite = `-- name: ConfirmContainerSite :exec
+UPDATE container_site_change SET site_known_from = $1::timestamptz
+WHERE device_id = $2 AND site_known_from IS NULL
+  AND changed_at < $1::timestamptz
+`
+
+type ConfirmContainerSiteParams struct {
+	ObservedAt time.Time
+	DeviceID   int64
+}
+
+// An accepted poll shows the site again after the changes since the last one. A
+// poll collected before a change, and stored after it, does not.
+func (q *Queries) ConfirmContainerSite(ctx context.Context, arg ConfirmContainerSiteParams) error {
+	_, err := q.exec(ctx, q.confirmContainerSiteStmt, confirmContainerSite, arg.ObservedAt, arg.DeviceID)
+	return err
+}
+
 const getUnlocatedHashboards = `-- name: GetUnlocatedHashboards :one
 SELECT unlocated_hashboards FROM container_inventory WHERE device_id = $1
 `
@@ -138,7 +156,7 @@ WITH eligible AS (
  issues=eligible.issues,
  issues_observed_at=GREATEST(m.issues_observed_at,(eligible.issues->>'observed_at')::timestamptz)
  FROM eligible WHERE m.id=eligible.id
- RETURNING m.id, m.tank_id, m.position, m.reported_id, m.first_seen_at, m.last_seen_at, m.retired_at, m.state, m.state_observed_at, m.issues, m.issues_observed_at, m.issues_source_times, m.identity_confirmed, m.observation_site_id, m.attribution_since, m.model
+ RETURNING m.id, m.tank_id, m.position, m.reported_id, m.first_seen_at, m.last_seen_at, m.retired_at, m.state, m.state_observed_at, m.issues, m.issues_observed_at, m.issues_source_times, m.identity_confirmed, m.observation_site_id, m.attribution_since, m.model, m.custom_name
 )
 INSERT INTO container_module_diagnostic_observation(module_id,collected_at,site_id,attribution_since,state,state_observed_at,issues)
 SELECT id,last_seen_at,observation_site_id,attribution_since,state,state_observed_at,issues FROM attributed

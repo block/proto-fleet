@@ -62,7 +62,6 @@ test.each(["T1-M1-HB1", "T1-M2-HB1"])("validates and streams a nested module boa
   expect(mocks.hashboardStatus).toHaveBeenLastCalledWith({
     hashboardSerialNumbers: valid ? [serial] : [],
     poll: true,
-    stream: true,
   });
   if (!valid) expect(screen.getByRole("status")).toHaveTextContent("Hashboard not found in this module");
 });
@@ -74,14 +73,12 @@ test.each(["/systems", "/temperature", "/miners/ct1/systems"])(
     expect(mocks.hashboardStatus).toHaveBeenLastCalledWith({
       hashboardSerialNumbers: ["HB-1"],
       poll: false,
-      stream: false,
     });
     fireEvent.click(screen.getByRole("button", { name: "Next hashboard" }));
     expect(screen.getByText("HB-2")).toBeInTheDocument();
     expect(mocks.hashboardStatus).toHaveBeenLastCalledWith({
       hashboardSerialNumbers: ["HB-2"],
       poll: false,
-      stream: false,
     });
   },
 );
@@ -89,11 +86,11 @@ test.each(["/systems", "/temperature", "/miners/ct1/systems"])(
 test("loads rig ASICs lazily for the selected board", () => {
   mocks.adapterId = "mdk-v1";
   showPage("/systems");
-  expect(mocks.hashboardStatus).toHaveBeenCalledWith({ hashboardSerialNumbers: ["HB-1"], poll: false, stream: false });
+  expect(mocks.hashboardStatus).toHaveBeenCalledWith({ hashboardSerialNumbers: ["HB-1"], poll: false });
 });
 
 test("marks a container board's readings not current when a refresh fails", () => {
-  mocks.hashboardStatus.mockReturnValue({ error: "stream closed" });
+  mocks.hashboardStatus.mockReturnValue({ error: "request failed" });
   seedHardware(moduleFixture().hardware);
   render(
     <MemoryRouter initialEntries={["/modules/1/1/T1-M1-HB1"]}>

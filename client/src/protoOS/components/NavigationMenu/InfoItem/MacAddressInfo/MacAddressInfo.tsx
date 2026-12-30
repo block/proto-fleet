@@ -1,14 +1,9 @@
 import { useMemo } from "react";
 
-import InfoItem from "../InfoItem";
+import InfoItem, { type InfoValueProps } from "../InfoItem";
 import { getMacAddressDisplay } from "@/shared/utils/stringUtils";
 
-export interface MacAddressInfoProps {
-  loading?: boolean;
-  value?: string;
-}
-
-const MacAddressInfo = ({ loading, value }: MacAddressInfoProps) => {
+const MacAddressInfo = ({ loading, value }: InfoValueProps) => {
   const displayValue = useMemo(() => getMacAddressDisplay(value), [value]);
 
   return (

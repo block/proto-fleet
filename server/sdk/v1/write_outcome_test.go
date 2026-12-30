@@ -20,14 +20,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func outcomeRPCDevice(t *testing.T, device Device) *DeviceGRPCClient {
+func outcomeRPCDevice(t *testing.T, device Device, opts ...grpc.DialOption) *DeviceGRPCClient {
 	t.Helper()
 	listener := bufconn.Listen(1 << 20)
 	server := grpc.NewServer()
 	pb.RegisterDriverServer(server, &DriverGRPCServer{devices: map[string]Device{"device": device}})
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	conn, err := grpc.NewClient("passthrough:///write-outcome", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	dialOpts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) })}
+	conn, err := grpc.NewClient("passthrough:///write-outcome", append(dialOpts, opts...)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	return &DeviceGRPCClient{client: pb.NewDriverClient(conn), deviceID: "device"}
@@ -101,7 +102,7 @@ func TestDeviceProbeEvidenceRequiresPluginOrigin(t *testing.T) {
 }
 
 func TestWriteEvidenceSurvivesActualRPCAndErrorMapping(t *testing.T) {
-	for _, outcome := range []string{WriteNotDispatched, WriteCompleted, WriteUnknown} {
+	for _, outcome := range []string{WriteNotDispatched, WriteCompleted, WriteRejected, WriteUnknown} {
 		t.Run(outcome, func(t *testing.T) {
 			device := outcomeRPCDevice(t, fakeDevice{startMiningFunc: func(context.Context) error {
 				return fmt.Errorf("driver context: %w", WithWriteOutcome(NewErrorDeviceUnavailable("device"), outcome, WriteStageDispatch, WriteReasonRejected))
@@ -125,6 +126,7 @@ func TestDriverRPCDoesNotTrustDownstreamWriteEvidence(t *testing.T) {
 	}{
 		{name: WriteNotDispatched, code: codes.Unavailable, detail: NewWriteEvidence(WriteNotDispatched, WriteStageDispatch, WriteReasonFinished)},
 		{name: WriteCompleted, code: codes.Unavailable, detail: NewWriteEvidence(WriteCompleted, WriteStageDispatch, WriteReasonFinished)},
+		{name: WriteRejected, code: codes.Unavailable, detail: NewWriteEvidence(WriteRejected, WriteStageDispatch, WriteReasonRejected)},
 		{name: WriteUnknown, code: codes.Unavailable, detail: NewWriteEvidence(WriteUnknown, WriteStageDispatch, WriteReasonFinished)},
 		{name: "backend generation", code: codes.FailedPrecondition, detail: &errdetails.ErrorInfo{Domain: "protofleet.sdk", Reason: backendGenerationMismatch}},
 	} {

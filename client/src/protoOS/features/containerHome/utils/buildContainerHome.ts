@@ -6,6 +6,7 @@ import {
   type MetricTimeSeries,
   type TelemetryState,
 } from "@/protoOS/store/contract";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 export const latest = (metric?: MetricTelemetry) => {
@@ -14,7 +15,7 @@ export const latest = (metric?: MetricTelemetry) => {
 };
 export const formatReading = (value: number | null, units: string) =>
   value === null || !Number.isFinite(value)
-    ? "—"
+    ? INACTIVE_PLACEHOLDER
     : `${value.toLocaleString(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} ${units}`;
 export const temperatureValue = (value: number | null, unit: "C" | "F") =>
   value === null ? null : unit === "F" ? convertCtoF(value) : value;
@@ -92,13 +93,13 @@ export function buildContainerLive(hardware: HardwareState, telemetry: Telemetry
     id: tank.id,
     label: tank.label?.trim() || `Tank ${tank.slot ?? ""}`,
     amount: null,
-    value: "—",
+    value: INACTIVE_PLACEHOLDER,
   }));
   const fluidLocations: LocationReading[] = tanks.map((tank) => ({
     id: tank.id,
     label: tank.label?.trim() || `Tank ${tank.slot ?? ""}`,
     amount: null,
-    value: "—",
+    value: INACTIVE_PLACEHOLDER,
   }));
   const boardCount =
     rollup?.boardCount !== undefined && rollup.onlineBoardCount !== undefined

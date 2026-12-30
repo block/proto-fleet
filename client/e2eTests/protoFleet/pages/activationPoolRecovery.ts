@@ -10,7 +10,7 @@ export class ActivationPoolRecoveryPage {
   }
 
   async verifyContainerPoolsHidden() {
-    await this.page.goto("/containers/ct1");
+    await this.page.goto("/fleet/buildings");
     await this.page.getByRole("button", { name: "Actions for Recovery CT1", exact: true }).click();
     await expect(this.page.getByRole("button", { name: "Disable mining groups", exact: true })).toBeVisible();
     await expect(this.page.getByRole("button", { name: "Container pool assignment", exact: true })).toHaveCount(0);
@@ -35,7 +35,7 @@ export class ActivationPoolRecoveryPage {
   }
 
   async assignModule() {
-    await this.page.goto("/containers/ct1/tanks/81/modules/91");
+    await this.page.goto("/fleet/miners");
     await this.page.getByRole("button", { name: "Actions for Module 1", exact: true }).click();
     await this.page.getByRole("button", { name: "Edit pool configuration", exact: true }).click();
     await this.authenticate();

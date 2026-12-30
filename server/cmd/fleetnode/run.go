@@ -70,6 +70,7 @@ type RunCmd struct {
 	pairMu sync.Mutex `kong:"-"` // serializes pair commands; held until every pair worker exits (see handlePairCommand).
 
 	controlSessionCancel context.CancelCauseFunc `kong:"-"`
+	fanReplies           fanReversalReplies      `kong:"-"`
 
 	scannerOnce                sync.Once      `kong:"-"`
 	deviceHandlesOnce          sync.Once      `kong:"-"`

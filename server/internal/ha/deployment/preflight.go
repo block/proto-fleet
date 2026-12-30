@@ -326,9 +326,6 @@ func loadValidatedFleetApplicationProfile(path string) (fleetApplicationProfile,
 	if values["DB_DSN"] == "" {
 		return nil, errors.New("DB_DSN is required")
 	}
-	if len(values["AUTH_CLIENT_SECRET_KEY"]) < 32 {
-		return nil, errors.New("AUTH_CLIENT_SECRET_KEY must contain at least 32 characters")
-	}
 	masterKey, err := base64.StdEncoding.DecodeString(values["ENCRYPT_SERVICE_MASTER_KEY"])
 	if err != nil || len(masterKey) != 32 {
 		return nil, errors.New("ENCRYPT_SERVICE_MASTER_KEY must be a base64-encoded 32-byte key")
@@ -347,13 +344,20 @@ func loadValidatedFleetApplicationProfile(path string) (fleetApplicationProfile,
 }
 
 var fleetSecretEnvironmentKeys = []string{
-	"AUTH_CLIENT_SECRET_KEY",
 	"DB_DSN",
 	"ENCRYPT_SERVICE_MASTER_KEY",
 	"FLEET_ALERTS_WEBHOOK_TOKEN",
 	"GRAFANA_ADMIN_PASSWORD",
 	"GRAFANA_DB_PASSWORD",
 	"GRAFANA_SECRET_KEY",
+}
+
+// retiredFleetEnvironmentKeys are keys that Fleet no longer reads. The
+// environment file of a cluster that an older release installed contains them,
+// and the HA tool of that release requires them. Accept them with each value,
+// so that an update does not fail and a rollback stays possible.
+var retiredFleetEnvironmentKeys = []string{
+	"AUTH_CLIENT_SECRET_KEY",
 }
 
 func loadFleetEnvironment(path string) (map[string]string, error) {
@@ -383,7 +387,9 @@ func parseFleetEnvironment(reader io.Reader) (map[string]string, error) {
 			return nil, errors.New("contains a malformed entry")
 		}
 		key := match[1]
-		if !slices.Contains(fleetSecretEnvironmentKeys, key) && !slices.Contains(fleetDeploymentEnvironmentKeys, key) {
+		if !slices.Contains(fleetSecretEnvironmentKeys, key) &&
+			!slices.Contains(fleetDeploymentEnvironmentKeys, key) &&
+			!slices.Contains(retiredFleetEnvironmentKeys, key) {
 			return nil, fmt.Errorf("contains unknown key: %s", key)
 		}
 		if _, duplicate := values[key]; duplicate {

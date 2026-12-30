@@ -7,6 +7,7 @@ import {
   temperatureDisplayUnit,
   type TemperatureUnit,
 } from "@/protoOS/store";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export const metricLabels: Record<SelectedMetric, string> = {
   temperature: "Temperature",
@@ -28,13 +29,13 @@ export function formatMetric(
   temperatureUnit: TemperatureUnit,
   withUnit = true,
 ): string {
-  if (value === undefined || !Number.isFinite(value)) return "—";
+  if (value === undefined || !Number.isFinite(value)) return INACTIVE_PLACEHOLDER;
   const measurement: Measurement = { value, units: metricUnits[metric] };
   return (
     convertAndFormatMeasurement(
       measurement,
       metric === "temperature" ? temperatureDisplayUnit(temperatureUnit) : metricUnits[metric],
       withUnit,
-    ) ?? "—"
+    ) ?? INACTIVE_PLACEHOLDER
   );
 }

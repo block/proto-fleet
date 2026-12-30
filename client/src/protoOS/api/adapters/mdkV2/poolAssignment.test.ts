@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { Code } from "@connectrpc/connect";
 import { type PoolAssignmentAttempt, type PoolAssignmentTarget, WorkerNameUpdateRolledBack } from "../poolAssignment";
 import type { MdkV2Client } from "./connectClient";
+import { V2HashboardSource, type V2IsolatedBoard } from "./generated/generatedApi";
 import type {
   V2AuditEvent,
   V2MiningGroupInventoryIssue,
@@ -108,6 +109,7 @@ const fixture = () => {
     miningGroupServiceListMiningGroupMemberships: vi.fn(() =>
       response({ memberships: [...state.members].map(([macAddress, groupId]) => ({ macAddress, groupId })) }),
     ),
+    miningServiceListIsolation: vi.fn(() => response({ boards: [] as V2IsolatedBoard[] })),
     hashboardServiceGetContainerMap: vi.fn(() =>
       response({
         containerMap: {
@@ -643,6 +645,42 @@ describe("CT1 selected-board pool assignment", () => {
     await expect(service.apply(plan, vi.fn())).rejects.toThrow("changed");
     expect(client.miningGroupServiceCreateMiningGroup).not.toHaveBeenCalled();
   });
+  test("includes a reported hashboard even if the occupied flag is false", async () => {
+    const { service, client } = fixture();
+    const map = await client.hashboardServiceGetContainerMap();
+    map.data.containerMap.tanks[0].modules[0].slots[0].occupied = false;
+    client.hashboardServiceGetContainerMap.mockResolvedValue(map);
+    await expect(service.inspect({ macs: [A], modules: [[A, B, C]] })).resolves.toBeDefined();
+  });
+
+  test("checks peer isolation for selected hashboards and refuses changes if the check fails", async () => {
+    const { service, client } = fixture();
+    const map = await client.hashboardServiceGetContainerMap();
+    Object.assign(map.data.containerMap.tanks[0].modules[0].slots[0].hashboard, {
+      source: V2HashboardSource.HASHBOARD_SOURCE_REMOTE,
+      isolated: false,
+    });
+    client.hashboardServiceGetContainerMap.mockResolvedValue(map);
+    await service.inspect({ macs: [B] });
+    expect(client.miningServiceListIsolation).not.toHaveBeenCalled();
+    client.miningServiceListIsolation.mockRejectedValueOnce(new Error("Unavailable"));
+    await expect(service.inspect({ macs: [A] })).rejects.toThrow("Could not check hashboard isolation");
+    const plan = await service.review({ macs: [A] }, { pools: [pool] });
+    client.miningServiceListIsolation.mockResolvedValue({ data: { boards: [{ macAddress: A.toUpperCase() }] } });
+    await expect(service.apply(plan, vi.fn())).rejects.toThrow("Remove isolation");
+    await expect(service.inspectWorkerNames({ macs: [A] })).rejects.toThrow("Remove isolation");
+    expect(client.miningGroupServiceCreateMiningGroup).not.toHaveBeenCalled();
+  });
+
+  test("rejects a board selection if the same boards now claim the same slot", async () => {
+    const { service, client } = fixture();
+    const map = await client.hashboardServiceGetContainerMap();
+    map.data.containerMap.tanks[0].modules[0].slots[1].hashboard.location.hashboardPosition = 1;
+    client.hashboardServiceGetContainerMap.mockResolvedValue(map);
+    await expect(service.review({ macs: [A], modules: [[A, B, C]] }, { pools: [pool] })).rejects.toThrow(
+      "selected modules changed",
+    );
+  });
   test("a module selection is rejected when the currently reported board set changes", async () => {
     const { service } = fixture();
     await expect(service.review({ macs: [A], modules: [[A, B]] }, { pools: [pool] })).rejects.toThrow(
@@ -879,6 +917,20 @@ describe("CT1 selected-board pool assignment", () => {
       pools: [{ id: expect.stringMatching(/^[1-9]\d*$/) }],
     });
   });
+  test("checks unselected peer boards before stopping the container for activation", async () => {
+    const { service, state, client } = fixture();
+    state.capability.enabled = false;
+    const map = await client.hashboardServiceGetContainerMap();
+    Object.assign(map.data.containerMap.tanks[0].modules[0].slots[1].hashboard, {
+      source: V2HashboardSource.HASHBOARD_SOURCE_REMOTE,
+    });
+    client.hashboardServiceGetContainerMap.mockResolvedValue(map);
+    const plan = await service.review({ macs: [A] }, { pools: [pool] });
+    client.miningServiceListIsolation.mockResolvedValue({ data: { boards: [{ macAddress: B }] } });
+    await expect(service.apply(plan, vi.fn())).rejects.toThrow("Remove hashboard isolation");
+    expect(client.miningServiceStopMining).not.toHaveBeenCalled();
+  });
+
   test("activation refuses an oversized default group before stopping the container", async () => {
     const { service, state, client } = fixture();
     state.capability.enabled = false;
@@ -1266,7 +1318,7 @@ describe("CT1 worker names", () => {
     expect(client.miningGroupServiceCreateMiningGroup).not.toHaveBeenCalled();
   });
 
-  test("keeps memberships unchanged when Frigate has not confirmed the copy", async () => {
+  test("keeps memberships unchanged when the controller has not confirmed the copy", async () => {
     const { service, state, client } = fixture();
     state.capability.poolCopySupported = true;
     const copy = client.miningGroupServiceCopyMiningGroupPools.getMockImplementation()!;

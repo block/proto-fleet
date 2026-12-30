@@ -8,6 +8,34 @@ import {
 } from "./minerTableColumnPreferences";
 
 describe("minerTableColumnPreferences", () => {
+  it("places serial number after MAC by default and in saved layouts that lack it", () => {
+    const columns = buildActiveMinerColumns(createDefaultMinerTableColumnPreferences());
+    expect(columns[columns.indexOf(minerCols.macAddress) + 1]).toBe(minerCols.serialNumber);
+
+    const saved = normalizeMinerTableColumnPreferences({
+      columns: [
+        { id: minerCols.status, visible: true },
+        { id: minerCols.macAddress, visible: false },
+        { id: minerCols.model, visible: true },
+      ],
+    });
+    expect(saved.columns.slice(0, 4)).toEqual([
+      { id: minerCols.status, visible: true },
+      { id: minerCols.macAddress, visible: false },
+      { id: minerCols.serialNumber, visible: true },
+      { id: minerCols.model, visible: true },
+    ]);
+  });
+
+  it("respects a saved serial number position and visibility", () => {
+    const columns = [
+      { id: minerCols.serialNumber, visible: false },
+      { id: minerCols.macAddress, visible: true },
+    ];
+    expect(normalizeMinerTableColumnPreferences({ columns }).columns.slice(0, 2)).toEqual(columns);
+    expect(buildActiveMinerColumns({ columns })).not.toContain(minerCols.serialNumber);
+  });
+
   it("places pool configuration immediately after issues by default", () => {
     const columns = buildActiveMinerColumns(createDefaultMinerTableColumnPreferences());
     expect(columns[columns.indexOf(minerCols.issues) + 1]).toBe(minerCols.poolConfiguration);

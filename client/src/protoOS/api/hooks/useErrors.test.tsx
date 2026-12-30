@@ -1,9 +1,12 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useErrors } from "./useErrors";
+import { partialModuleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { useMinerStatusSummary } from "@/protoOS/hooks/status";
 import { asComponentId, asModuleId, type MinerError, type MinerErrorObservations } from "@/protoOS/store/contract";
+import { useDetailedErrors } from "@/protoOS/store/hooks/useMinerStatus";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const mocks = vi.hoisted(() => ({
   adapter: null as {
@@ -44,6 +47,30 @@ beforeEach(() => {
   useMinerStore.getState().resetDeviceData();
 });
 afterEach(() => vi.useRealTimers());
+
+test("shows a newer supply fault before the hardware poll catches up and drops it after a later replacement", async () => {
+  const old = partialModuleFixture("M1", "OLD");
+  const current = partialModuleFixture("M1", "NEW");
+  const store = useMinerStore.getState();
+  seedHardware(old.original.hardware);
+  const refresh = (fixture: typeof old) =>
+    store.telemetry.mergeTelemetry(fixture.original.telemetry, store.beginStoreWrite().requestId);
+  refresh(old);
+  const pending = store.beginStoreWrite().requestId;
+  mocks.adapter = { getErrors: mocks.getErrors, getErrorObservations: async () => current.errors };
+  const { result } = renderHook(() => {
+    useErrors();
+    return useDetailedErrors().filter((error) => error.component?.kind === "psu");
+  });
+  await act(async () => {});
+  expect(result.current).toHaveLength(1);
+  act(() => store.telemetry.mergeTelemetry(old.original.telemetry, pending));
+  expect(result.current).toHaveLength(1);
+  act(() => refresh(current));
+  expect(result.current).toHaveLength(1);
+  act(() => refresh(old));
+  expect(result.current).toHaveLength(0);
+});
 
 test("restores a CT1 thermal fault when the clock recovers without another error poll", async () => {
   const getErrorObservations = vi.fn(async (): Promise<MinerErrorObservations> => ({

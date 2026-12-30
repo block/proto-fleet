@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { Client } from "@connectrpc/connect";
 import { CheckConfigurationResponseSchema } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 import type {
@@ -12,12 +13,19 @@ import { useFleetStore } from "@/protoFleet/store";
 export const poolTargetKey = (a: EquipmentAssignment) =>
   `${a.installationId ? "hashboard_installation" : "device"}:${a.installationId || a.deviceId}`;
 
-// Clears have no configuration ID, but their tracked outcome still owns status.
-export const usesDevicePoolReadback = (a: Pick<EquipmentAssignment, "configurationId" | "operationId">) =>
-  !a.configurationId && !a.operationId;
+type PoolReading = CheckConfigurationResponse & { failed?: boolean; observationAtStart?: Timestamp };
 
-// Batch equipment without Fleet intent so the server can share one observation
-// per controller. Assigned configurations retain their explicit verification flow.
+// Removal and active-update outcomes own their status until the work settles.
+export const usesDevicePoolReadback = (a: Pick<EquipmentAssignment, "configurationId" | "operationId" | "state">) =>
+  a.configurationId
+    ? !["pending", "applying", "placement_pending", "recoverable", "superseded"].includes(a.state)
+    : !a.operationId;
+
+// Include intent in the evidence key so a new assignment cannot reuse an old read.
+const readingKey = (a: EquipmentAssignment) =>
+  `${a.deviceId}/${poolTargetKey(a)}/${encodeURIComponent(a.configurationId)}/${encodeURIComponent(a.operationId)}`;
+
+// Share one controller observation across both assigned and unmanaged equipment.
 export const useDevicePoolReadings = (
   client: Client<typeof PoolConfigurationService>,
   accountId: string,
@@ -25,11 +33,9 @@ export const useDevicePoolReadings = (
   enabled: boolean,
 ) => {
   // Include controller routing so moving a board invalidates an in-flight read.
-  const selection = [
-    ...new Set(assignments.filter(usesDevicePoolReadback).map((a) => `${a.deviceId}/${poolTargetKey(a)}`)),
-  ]
-    .sort()
-    .join(",");
+  const selection = [...new Set(assignments.filter(usesDevicePoolReadback).map(readingKey))].sort().join(",");
+  const latestAssignments = useRef(assignments);
+  latestAssignments.current = assignments;
   const generation = useFleetStore((state) => state.auth.sessionGeneration);
   const [revision, setRevision] = useState(0);
   const inFlight = useRef<AbortController | null>(null);
@@ -39,13 +45,13 @@ export const useDevicePoolReadings = (
     accountId,
     generation,
     selection: activeSelection,
-    readings: {} as Record<string, CheckConfigurationResponse>,
+    readings: {} as Record<string, PoolReading>,
   }));
   const sameScope = result.accountId === accountId && result.client === client && result.generation === generation;
   if (!sameScope || result.selection !== activeSelection) {
     // Prune before children render. Targets that leave and later return must
     // get fresh evidence, while unchanged targets can keep their last reading.
-    const readings: Record<string, CheckConfigurationResponse> = {};
+    const readings: Record<string, PoolReading> = {};
     if (sameScope) {
       for (const target of activeSelection.split(",")) {
         if (result.readings[target]) readings[target] = result.readings[target];
@@ -60,7 +66,7 @@ export const useDevicePoolReadings = (
   useEffect(() => {
     if (!enabled || !selection) return;
     const selectedTargets = selection.split(",");
-    const publish = (batch: Record<string, CheckConfigurationResponse>) => {
+    const publish = (batch: Record<string, PoolReading>) => {
       setResult((previous) => {
         // Keep only the same physical targets within the initiating account,
         // session and client. A selection change must not blank unrelated rows.
@@ -68,7 +74,7 @@ export const useDevicePoolReadings = (
           previous?.accountId === accountId && previous.client === client && previous.generation === generation
             ? previous.readings
             : {};
-        const readings: Record<string, CheckConfigurationResponse> = {};
+        const readings: Record<string, PoolReading> = {};
         for (const target of selectedTargets) {
           const reading = batch[target] ?? retained[target];
           if (reading) readings[target] = reading;
@@ -112,18 +118,31 @@ export const useDevicePoolReadings = (
           const [kind, id] = key.split(":");
           return { kind, targetId: BigInt(id) };
         });
-        const batch: Record<string, CheckConfigurationResponse> = {};
-        for (const key of keys) batch[key] = unavailable();
+        const batch: Record<string, PoolReading> = {};
+        for (const key of keys) {
+          const assignment = latestAssignments.current.find((a) => readingKey(a) === key);
+          batch[key] = { ...unavailable(), failed: true, observationAtStart: assignment?.updatedAt };
+        }
         try {
           const response = await client.readDevicePools(
             { accountId, targets: requestTargets },
             { signal: controller.signal, timeoutMs: 35_000 },
           );
-          for (const { target, reading } of response.readings) {
+          for (const { target, reading, configurationId, operationId } of response.readings) {
             if (!target || !reading) continue;
             const key = `${target.kind}:${target.targetId}`;
             const route = routes.get(key);
-            if (route) batch[route] = reading;
+            if (route) {
+              const [, , expectedConfiguration, expectedOperation] = route.split("/");
+              if (
+                encodeURIComponent(configurationId || "") === expectedConfiguration &&
+                encodeURIComponent(operationId || "") === expectedOperation
+              ) {
+                batch[route] = reading.checkedAt
+                  ? reading
+                  : { ...reading, failed: true, observationAtStart: batch[route].observationAtStart };
+              }
+            }
           }
         } catch {
           // Failed or missing results replace previous evidence with unavailable;
@@ -142,7 +161,7 @@ export const useDevicePoolReadings = (
     };
   }, [client, accountId, selection, enabled, revision, generation]);
   const readings = useMemo(() => {
-    const current: Record<string, CheckConfigurationResponse> = {};
+    const current: Record<string, PoolReading> = {};
     if (enabled && result?.accountId === accountId && result.client === client && result.generation === generation) {
       for (const selected of selection.split(",")) {
         if (result.readings[selected]) current[selected.split("/")[1]] = result.readings[selected];

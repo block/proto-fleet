@@ -100,7 +100,7 @@ function action(kind: "module" | "hashboard", groups: MiningGroupObservation | u
         position: 1,
         occupancy: "occupied",
         observedAt: timestampFromDate(new Date()),
-        board: { hashboardId: 101n, workerName: "rack-one", workerNameMode: "custom" },
+        board: { hashboardId: 101n, moduleId: 11n, workerName: "rack-one", workerNameMode: "custom" },
       })}
     />
   );
@@ -201,7 +201,7 @@ it("preserves the selected hashboard and credentials across inventory changes", 
     position: 1,
     occupancy: "occupied",
     observedAt: timestampFromDate(new Date()),
-    board: { hashboardId: 101n, workerName: "rack-one", workerNameMode: "custom" },
+    board: { hashboardId: 101n, moduleId: 11n, workerName: "rack-one", workerNameMode: "custom" },
   });
   const { rerender } = render(<HashboardPoolAction groups={observation} deviceIdentifier="ct1" slot={slot} />);
   await openEditor();
@@ -290,7 +290,9 @@ it.each(["module", "hashboard"] as const)("groups %s actions by operator intent"
   await waitFor(() => expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled());
   const menu = screen.getByTestId(kind === "module" ? "module-11-actions-popover" : "row-actions-menu-popover");
   expect(Array.from(menu.querySelectorAll("button")).map((button) => button.textContent)).toEqual([
-    ...(kind === "module" ? ["Stop mining", "Start mining"] : ["View ASIC readings"]),
+    "Stop mining group",
+    "Start mining group",
+    ...(kind === "hashboard" ? ["View ASIC readings"] : []),
     "Blink LEDs",
     "Stop blinking LEDs",
     "Edit pool configuration",

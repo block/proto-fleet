@@ -93,7 +93,10 @@ func (s *Service) finishPendingActivationPlacement(ctx context.Context, orgID, d
 			if err := decode(row.Bindings, &bindings); err != nil {
 				return err
 			}
-			if bindings["default"] != (binding{ConfigID: capture.SnapshotID, Configured: true, Inherited: true}) {
+			// An explicit mining stop does not change the inherited pool identity.
+			inherited := bindings["default"]
+			inherited.Paused = false
+			if inherited != (binding{ConfigID: capture.SnapshotID, Configured: true, Inherited: true}) {
 				return fleeterror.NewFailedPreconditionError("Controller identity or inherited pool settings changed. Pending board assignments require review.")
 			}
 			members := map[string]bool{}

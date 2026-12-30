@@ -370,3 +370,25 @@ func TestEffective_HasAnyPermissionForWorkspaceEntry(t *testing.T) {
 	require.False(t, eff.Has(authz.PermMinerRead, site(2)))
 	require.True(t, eff.Has(authz.PermMinerRead, site(1)))
 }
+
+func TestLegacyMinerScope(t *testing.T) {
+	legacy := orgScope(authz.PermFleetRead, authz.PermMinerRead)
+	full := siteScope(1, authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead)
+	for _, assignments := range [][]authz.Assignment{
+		{legacy},
+		{full},
+		{orgScope(authz.PermMinerRead), full},
+		{orgScope(authz.PermFleetRead), full},
+		{orgScope(authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead), full},
+		{legacy, siteScope(1, authz.PermSiteRead, authz.PermMinerRead), siteScope(2, authz.PermSiteRead, authz.PermFleetRead)},
+	} {
+		enabled, _ := authz.NewEffectivePermissions(assignments).LegacyMinerScope()
+		require.False(t, enabled, "expected standard inventory scopes for %v", assignments)
+	}
+
+	enabled, denied := authz.NewEffectivePermissions([]authz.Assignment{
+		legacy, full, siteScope(4), siteScope(2, authz.PermFleetRead, authz.PermMinerRead),
+	}).LegacyMinerScope()
+	require.True(t, enabled)
+	require.Equal(t, []int64{2, 4}, denied, "keep empty and partial assignments in stable cursor order")
+}

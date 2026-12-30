@@ -17,7 +17,7 @@ import (
 const EndpointHeartbeatFile = "/run/proto-fleet-ha/endpoint-heartbeat"
 
 func configuredEndpoint(config Config, serviceTLS *tls.Config) (RuntimeConfig, func()) {
-	if config.EndpointMode != endpointModeExternal {
+	if !config.ExternalEndpoint() {
 		ip := netip.MustParseAddr(config.EndpointIP)
 		return RuntimeConfig{
 			EndpointHealthy: newEndpointHealth(ip, config.EndpointInterface, EndpointHeartbeatFile, endpointHeartbeatTimeout),

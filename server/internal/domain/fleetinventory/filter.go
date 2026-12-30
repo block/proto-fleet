@@ -21,7 +21,7 @@ type telemetryRange struct {
 func listParams(orgID int64, req *pb.ListInventoryRequest, scopes []Scope) (listQueryParams, error) {
 	p := listQueryParams{OrgID: orgID}
 	invalid := fleeterror.NewInvalidArgumentError("invalid inventory filters")
-	if req == nil || len(scopes) == 0 || req.View < 1 || req.View > 3 || req.PageSize < 0 || req.PageSize > 1000 || req.Sort < 0 || req.Sort > 13 || len(req.SiteIds) > 1024 || len(req.Ancestors) > 1024 || len(req.Kinds) > 6 || len(req.TelemetryRanges) > 16 || utf8.RuneCountInString(req.SearchQuery) > 255 {
+	if req == nil || len(scopes) == 0 || req.View < 1 || req.View > 3 || req.PageSize < 0 || req.PageSize > 1000 || req.Sort < 0 || req.Sort > 14 || len(req.SiteIds) > 1024 || len(req.Ancestors) > 1024 || len(req.Kinds) > 6 || len(req.TelemetryRanges) > 16 || utf8.RuneCountInString(req.SearchQuery) > 255 {
 		return p, invalid
 	}
 	p.PageLimit = req.PageSize + 1

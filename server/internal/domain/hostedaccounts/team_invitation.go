@@ -411,7 +411,7 @@ func teamMember(ctx context.Context, q sqlc.Querier, user sqlc.User, orgID int64
 	if err != nil {
 		return TeamMember{}, fleeterror.NewInternalErrorf("load member permissions: %w", err)
 	}
-	return TeamMember{UserID: user.UserID, Username: user.Username, RoleName: role.Name, Permissions: eff.Keys(), RequiresPasswordChange: user.RequiresPasswordChange}, nil
+	return TeamMember{UserID: user.UserID, Username: user.Username, RoleName: role.Name, Permissions: eff.ClientKeys(), RequiresPasswordChange: user.RequiresPasswordChange}, nil
 }
 
 func teamAuthorityFingerprint(ctx context.Context, q sqlc.Querier, roleID, inviterID, orgID int64) (string, error) {

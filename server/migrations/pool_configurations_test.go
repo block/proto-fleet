@@ -12,6 +12,10 @@ import (
 
 func rollbackEmptyPoolConfigurations(t *testing.T, conn *sql.DB) {
 	t.Helper()
+	down, err := migrations.Current.ReadFile("current/001128_shared_portal_hashboard_pools.down.sql")
+	require.NoError(t, err)
+	_, err = conn.ExecContext(t.Context(), string(down))
+	require.NoError(t, err)
 	rollbackEmptyActivationBoardIntent(t, conn)
 	rollbackEmptyActivationInventory(t, conn)
 	for _, path := range []string{
@@ -66,7 +70,7 @@ func restoreEmptyPoolConfigurations(t *testing.T, conn *sql.DB) {
 		_, err = conn.ExecContext(t.Context(), string(up))
 		require.NoError(t, err)
 	}
-	for _, path := range []string{"current/001098_internal_activation_pool_inventory.up.sql", "current/001099_internal_activation_board_intent.up.sql"} {
+	for _, path := range []string{"current/001098_internal_activation_pool_inventory.up.sql", "current/001099_internal_activation_board_intent.up.sql", "current/001128_shared_portal_hashboard_pools.up.sql"} {
 		up, err := migrations.Current.ReadFile(path)
 		require.NoError(t, err)
 		_, err = conn.ExecContext(t.Context(), string(up))

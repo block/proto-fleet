@@ -68,13 +68,12 @@ func alarmWriteError(action string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if alarmRefused(err) {
+	if containerControlRefused(status.Code(err)) {
 		return sdk.WriteRefused(fmt.Errorf("CT1 refused container alarm %s; nothing was sent to the controller: %w", action, frigateError(err)), sdk.WriteStageDispatch, sdk.WriteReasonRejected)
 	}
 	return sdk.WithWriteOutcome(fmt.Errorf("CT1 container alarm %s outcome unconfirmed; the command may have reached the controller: %w", action, err), sdk.WriteUnknown, sdk.WriteStageDispatch, sdk.WriteReasonTransportFailed)
 }
 
-func alarmRefused(err error) bool {
-	code := status.Code(err)
+func containerControlRefused(code codes.Code) bool {
 	return code == codes.InvalidArgument || code == codes.FailedPrecondition || code == codes.Unimplemented
 }

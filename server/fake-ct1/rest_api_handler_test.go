@@ -1138,6 +1138,38 @@ func TestContainerControlsReadback(t *testing.T) {
 	}
 }
 
+func TestPowerFeedReadsUseTheGatewayEncoding(t *testing.T) {
+	srv, _ := newTestServer(t)
+	var feeds struct {
+		SnapshotReady bool `json:"snapshotReady"`
+		PowerFeeds    []struct {
+			PowerFeedID string `json:"powerFeedId"`
+			State       string `json:"state"`
+		} `json:"powerFeeds"`
+	}
+	getJSON(t, srv, "/api/v2/power/feeds", &feeds)
+	if !feeds.SnapshotReady || len(feeds.PowerFeeds) == 0 || feeds.PowerFeeds[0].State != "POWER_FEED_STATE_ENABLED" {
+		t.Fatalf("feeds = %+v", feeds)
+	}
+	var cycle map[string]any
+	getJSON(t, srv, "/api/v2/power/recovery/active", &cycle)
+	if len(cycle) != 0 {
+		t.Fatalf("recovery cycle = %+v, want none", cycle)
+	}
+}
+
+func TestHAStatusIsNotImplementedWithoutAPair(t *testing.T) {
+	srv, _ := newTestServer(t)
+	response, err := http.Get(srv.URL + "/api/v2/system/ha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNotImplemented {
+		t.Fatalf("status = %d, want 501", response.StatusCode)
+	}
+}
+
 func TestPowerFeedStateSwitchesOneOutlet(t *testing.T) {
 	srv, _ := newTestServer(t)
 	var response setPowerFeedStateResponse

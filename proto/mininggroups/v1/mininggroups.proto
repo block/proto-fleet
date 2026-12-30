@@ -5,6 +5,8 @@ import "google/protobuf/timestamp.proto";
 
 // Operator-only until authoritative customer hashboard allocations are available.
 service MiningGroupService {
+ rpc ReviewMining(ReviewMiningRequest) returns (ReviewMiningResponse);
+ rpc SetMining(SetMiningRequest) returns (SetMiningResponse);
  rpc GetState(GetStateRequest) returns (GetStateResponse);
  rpc Activate(ActivateRequest) returns (ActivateResponse);
  rpc Deactivate(DeactivateRequest) returns (DeactivateResponse);
@@ -101,3 +103,27 @@ message ReturnToDefaultRequest {
  bool acknowledge_mining_change = 5 [(buf.validate.field).bool.const = true];
 }
 message ReturnToDefaultResponse { string operation_id = 1; }
+
+message ReviewMiningRequest {
+ option (buf.validate.message).cel = {id:"mining_selection", message:"select modules or hashboards", expression:"(size(this.module_ids) > 0) != (size(this.hashboard_ids) > 0)"};
+ repeated int64 module_ids = 1 [(buf.validate.field).repeated = {max_items:100,unique:true,items:{int64:{gt:0}}}];
+ repeated int64 hashboard_ids = 2 [(buf.validate.field).repeated = {max_items:1500,unique:true,items:{int64:{gt:0}}}];
+ optional bool mining = 3 [(buf.validate.field).required = true];
+}
+message MiningReview {
+ string device_identifier = 1;
+ string group_id = 2;
+ repeated DefaultReturnBoard boards = 3;
+ string review_token = 4;
+ bool mining = 5;
+}
+message ReviewMiningResponse { repeated MiningReview groups = 1; }
+message SetMiningRequest {
+ string device_identifier = 1 [(buf.validate.field).string = {min_len:1,max_len:255}];
+ string group_id = 2 [(buf.validate.field).string = {min_len:1,max_len:255}];
+ repeated int64 hashboard_ids = 3 [(buf.validate.field).repeated = {min_items:1,max_items:288,unique:true,items:{int64:{gt:0}}}];
+ string review_token = 4 [(buf.validate.field).string.len = 64];
+ string request_id = 5 [(buf.validate.field).string.uuid = true];
+ optional bool mining = 6 [(buf.validate.field).required = true];
+}
+message SetMiningResponse { string operation_id = 1; }

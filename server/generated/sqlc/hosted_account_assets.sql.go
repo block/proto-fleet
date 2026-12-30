@@ -257,6 +257,7 @@ SELECT l.kind,l.id,l.device_id,COALESCE(a.revision,0)::bigint AS revision, COALE
  COALESCE(d.site_id,0)::bigint AS site_id,COALESCE(s.name,'')::text AS site_name,
  CASE WHEN l.kind IN (6,7) THEN l.device_id ELSE 0 END::bigint AS container_id,
  CASE WHEN l.kind IN (6,7) THEN COALESCE(NULLIF(d.custom_name,''),'Container '||d.device_identifier) ELSE '' END::text AS container_name,
+ COALESCE(tank.position,0)::int AS tank_position, COALESCE(module.position,0)::int AS position,
  (f.id IS NOT NULL)::boolean AS available,
  COALESCE(CASE WHEN g.hash_allowed THEN f.hashrate_hs END,0)::float8 AS hashrate_hs,COALESCE(CASE WHEN g.power_allowed THEN f.power_w END,0)::float8 AS power_w,
  (g.hash_allowed AND f.hashrate_hs IS NOT NULL)::boolean AS has_hashrate,(g.power_allowed AND f.power_w IS NOT NULL)::boolean AS has_power,
@@ -280,6 +281,7 @@ LEFT JOIN hashboard_installation board_install ON l.kind=7 AND board_install.has
 LEFT JOIN hashboard_slot board_slot ON board_slot.module_id=board_install.module_id
  AND board_slot.position=board_install.position AND board_slot.hashboard_id=l.id
 LEFT JOIN container_module module ON l.kind=6 AND module.id=l.id
+LEFT JOIN container_tank tank ON tank.id=module.tank_id
 LEFT JOIN container_module_latest_metrics latest ON l.kind=6 AND latest.module_id=l.id
 LEFT JOIN container_module_metrics module_sample ON l.kind=6 AND module_sample.module_id=l.id AND module_sample.time=latest.time AND module_sample.collected_at=latest.collected_at
 CROSS JOIN LATERAL (
@@ -311,7 +313,7 @@ CROSS JOIN LATERAL (
 WHERE $9::boolean OR a.client_id=$11::bigint OR a.subclient_id=$11::bigint
 
 ), matching AS MATERIALIZED (
-SELECT p.kind, p.id, p.device_id, p.revision, p.boards, p.client_id, p.subclient_id, p.owner_account_id, p.owner_account_name, p.name, p.state, p.model, p.temperature_c, p.has_temperature, p.efficiency_j_th, p.has_efficiency, p.site_id, p.site_name, p.container_id, p.container_name, p.available, p.hashrate_hs, p.power_w, p.has_hashrate, p.has_power, p.observed_at, p.coverage FROM projection p
+SELECT p.kind, p.id, p.device_id, p.revision, p.boards, p.client_id, p.subclient_id, p.owner_account_id, p.owner_account_name, p.name, p.state, p.model, p.temperature_c, p.has_temperature, p.efficiency_j_th, p.has_efficiency, p.site_id, p.site_name, p.container_id, p.container_name, p.tank_position, p.position, p.available, p.hashrate_hs, p.power_w, p.has_hashrate, p.has_power, p.observed_at, p.coverage FROM projection p
 WHERE (NOT $12::boolean OR p.kind=7)
  AND (NOT $13::boolean OR
   (p.available AND (NOT $14::boolean OR p.site_id=ANY($15::bigint[]))))
@@ -336,10 +338,10 @@ AND (NOT EXISTS (
  CROSS JOIN LATERAL jsonb_array_elements(parent.boards) b
  WHERE parent.kind=6
 ), filtered AS (
- SELECT p.kind, p.id, p.device_id, p.revision, p.boards, p.client_id, p.subclient_id, p.owner_account_id, p.owner_account_name, p.name, p.state, p.model, p.temperature_c, p.has_temperature, p.efficiency_j_th, p.has_efficiency, p.site_id, p.site_name, p.container_id, p.container_name, p.available, p.hashrate_hs, p.power_w, p.has_hashrate, p.has_power, p.observed_at, p.coverage FROM matching p
+ SELECT p.kind, p.id, p.device_id, p.revision, p.boards, p.client_id, p.subclient_id, p.owner_account_id, p.owner_account_name, p.name, p.state, p.model, p.temperature_c, p.has_temperature, p.efficiency_j_th, p.has_efficiency, p.site_id, p.site_name, p.container_id, p.container_name, p.tank_position, p.position, p.available, p.hashrate_hs, p.power_w, p.has_hashrate, p.has_power, p.observed_at, p.coverage FROM matching p
  WHERE p.kind<>7 OR NOT EXISTS (SELECT 1 FROM grouped_boards b WHERE b.id=p.id)
 ), sorted AS (
- SELECT p.kind, p.id, p.device_id, p.revision, p.boards, p.client_id, p.subclient_id, p.owner_account_id, p.owner_account_name, p.name, p.state, p.model, p.temperature_c, p.has_temperature, p.efficiency_j_th, p.has_efficiency, p.site_id, p.site_name, p.container_id, p.container_name, p.available, p.hashrate_hs, p.power_w, p.has_hashrate, p.has_power, p.observed_at, p.coverage,
+ SELECT p.kind, p.id, p.device_id, p.revision, p.boards, p.client_id, p.subclient_id, p.owner_account_id, p.owner_account_name, p.name, p.state, p.model, p.temperature_c, p.has_temperature, p.efficiency_j_th, p.has_efficiency, p.site_id, p.site_name, p.container_id, p.container_name, p.tank_position, p.position, p.available, p.hashrate_hs, p.power_w, p.has_hashrate, p.has_power, p.observed_at, p.coverage,
  CASE WHEN p.available AND (NOT $14::boolean OR p.site_id=ANY($15::bigint[])) THEN
    CASE $23::int
      WHEN 1 THEN CASE WHEN p.name<>'' THEN 0::float8 END
@@ -355,7 +357,7 @@ AND (NOT EXISTS (
  ELSE '' END::text AS sort_text
  FROM filtered p
 )
-SELECT p.kind,p.id,p.device_id,p.revision,p.boards,p.client_id,p.subclient_id,p.owner_account_id,p.owner_account_name,p.name,p.state,p.model,p.temperature_c,p.has_temperature,p.efficiency_j_th,p.has_efficiency,p.site_id,p.site_name,p.container_id,p.container_name,p.available,p.hashrate_hs,p.power_w,p.has_hashrate,p.has_power,p.observed_at,p.coverage,
+SELECT p.kind,p.id,p.device_id,p.revision,p.boards,p.client_id,p.subclient_id,p.owner_account_id,p.owner_account_name,p.name,p.state,p.model,p.temperature_c,p.has_temperature,p.efficiency_j_th,p.has_efficiency,p.site_id,p.site_name,p.container_id,p.container_name,p.tank_position,p.position,p.available,p.hashrate_hs,p.power_w,p.has_hashrate,p.has_power,p.observed_at,p.coverage,
  COALESCE(p.sort_number,0)::float8 AS sort_number,p.sort_text,(p.sort_number IS NULL)::boolean AS sort_null
 FROM sorted p
 WHERE NOT $1::boolean OR
@@ -420,6 +422,8 @@ type ListHostedAccountMiningAssetPageRow struct {
 	SiteName         string
 	ContainerID      int64
 	ContainerName    string
+	TankPosition     int32
+	Position         int32
 	Available        bool
 	HashrateHs       float64
 	PowerW           float64
@@ -489,6 +493,8 @@ func (q *Queries) ListHostedAccountMiningAssetPage(ctx context.Context, arg List
 			&i.SiteName,
 			&i.ContainerID,
 			&i.ContainerName,
+			&i.TankPosition,
+			&i.Position,
 			&i.Available,
 			&i.HashrateHs,
 			&i.PowerW,
@@ -580,6 +586,7 @@ SELECT l.kind,l.id,l.device_id,COALESCE(a.revision,0)::bigint AS revision, COALE
  COALESCE(d.site_id,0)::bigint AS site_id,COALESCE(s.name,'')::text AS site_name,
  CASE WHEN l.kind IN (6,7) THEN l.device_id ELSE 0 END::bigint AS container_id,
  CASE WHEN l.kind IN (6,7) THEN COALESCE(NULLIF(d.custom_name,''),'Container '||d.device_identifier) ELSE '' END::text AS container_name,
+ COALESCE(tank.position,0)::int AS tank_position, COALESCE(module.position,0)::int AS position,
  (f.id IS NOT NULL)::boolean AS available,
  COALESCE(CASE WHEN g.hash_allowed THEN f.hashrate_hs END,0)::float8 AS hashrate_hs,COALESCE(CASE WHEN g.power_allowed THEN f.power_w END,0)::float8 AS power_w,
  (g.hash_allowed AND f.hashrate_hs IS NOT NULL)::boolean AS has_hashrate,(g.power_allowed AND f.power_w IS NOT NULL)::boolean AS has_power,
@@ -604,6 +611,7 @@ LEFT JOIN hashboard_installation board_install ON l.kind=7 AND board_install.has
 LEFT JOIN hashboard_slot board_slot ON board_slot.module_id=board_install.module_id
  AND board_slot.position=board_install.position AND board_slot.hashboard_id=l.id
 LEFT JOIN container_module module ON l.kind=6 AND module.id=l.id
+LEFT JOIN container_tank tank ON tank.id=module.tank_id
 LEFT JOIN container_module_latest_metrics latest ON l.kind=6 AND latest.module_id=l.id
 LEFT JOIN container_module_metrics module_sample ON l.kind=6 AND module_sample.module_id=l.id AND module_sample.time=latest.time AND module_sample.collected_at=latest.collected_at
 CROSS JOIN LATERAL (
@@ -665,6 +673,8 @@ type ListHostedAccountMiningAssetsRow struct {
 	SiteName         string
 	ContainerID      int64
 	ContainerName    string
+	TankPosition     int32
+	Position         int32
 	Available        bool
 	HashrateHs       float64
 	PowerW           float64
@@ -714,6 +724,8 @@ func (q *Queries) ListHostedAccountMiningAssets(ctx context.Context, arg ListHos
 			&i.SiteName,
 			&i.ContainerID,
 			&i.ContainerName,
+			&i.TankPosition,
+			&i.Position,
 			&i.Available,
 			&i.HashrateHs,
 			&i.PowerW,

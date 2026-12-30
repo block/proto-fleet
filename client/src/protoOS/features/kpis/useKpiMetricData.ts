@@ -6,5 +6,5 @@ export const useKpiMetricData = (metricName: KpiMetricName) => {
   const chart = useChartDataForMetric(metricName);
   const miner = useMiner(selection);
 
-  return { ...chart, miner };
+  return { ...chart, aggregates: miner?.[metricName]?.timeSeries?.aggregates };
 };

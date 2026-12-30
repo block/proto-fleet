@@ -9,12 +9,13 @@ import {
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import { beginPoolConfigurationModeRead } from "@/protoOS/store/hooks/usePoolConfigurationMode";
 import { usePoll } from "@/shared/hooks/usePoll";
+import { countLabel } from "@/shared/utils/countLabel";
 
 function describeAssignments(configurations: PoolConfigurationSummary[]) {
   if (configurations.length === 0) return "No hashboards assigned.";
 
   const count = configurations.reduce((total, configuration) => total + configuration.assignedCount, 0);
-  const hashboards = `${count} ${count === 1 ? "hashboard" : "hashboards"}`;
+  const hashboards = countLabel(count, "hashboard");
 
   return configurations.length === 1
     ? `${configurations[0].name} · ${hashboards}`

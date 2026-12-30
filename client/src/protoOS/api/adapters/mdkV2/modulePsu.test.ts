@@ -7,6 +7,19 @@ const moduleId = asModuleId("container:ct1:module:1");
 const now = Date.parse("2026-11-17T19:00:00Z");
 const timestamp = (age = 0) => new Date(now - age).toISOString();
 
+test("uses a single identity when only a later board reports the supply serial", () => {
+  const psu = normalizeModulePsu(
+    moduleId,
+    [
+      { psuIdentity: { serial: " ", vendor: "Old vendor", model: "Old model", revision: "R1" } },
+      { psuIdentity: { serial: " PSU2 ", vendor: "New vendor", model: "New model" } },
+    ],
+    now,
+  )!;
+  expect(psu.hardware).toMatchObject({ serialNumber: "PSU2", manufacturer: "New vendor", model: "New model" });
+  expect(psu.hardware.hardwareRevision).toBeUndefined();
+});
+
 test("preserves PSU identity, individual temperatures and independent observation times", () => {
   const psu = normalizeModulePsu(
     moduleId,

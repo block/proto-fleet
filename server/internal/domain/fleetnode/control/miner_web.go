@@ -15,9 +15,11 @@ import (
 	"buf.build/go/protovalidate"
 	"golang.org/x/net/http/httpguts"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/runtimepolicy"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 const (
@@ -26,6 +28,7 @@ const (
 	MaxMinerWebResponseBytes             = 64 << 20
 	MinerWebChunkBytes                   = 64 << 10
 	minerWebProtocolVersion              = pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8
+	containerWebProtocolVersion          = pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21
 )
 
 type minerWebResult struct {
@@ -37,19 +40,29 @@ type minerWebResult struct {
 	receivedFrame bool
 }
 
-// SupportsMinerWeb reflects the live connection, not a version string reported
+// webProtocolVersion is the first command protocol whose node relays the
+// embedded view of the device class. A container needs the MDK v2 allowlist
+// and the controller identity check.
+func webProtocolVersion(class commonpb.DeviceClass) pb.CommandProtocolVersion {
+	if class == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		return containerWebProtocolVersion
+	}
+	return minerWebProtocolVersion
+}
+
+// SupportsWebView reflects the live connection, not a version string reported
 // in a heartbeat. Disconnected or old nodes cannot advertise an embedded view.
-func (r *Registry) SupportsMinerWeb(fleetNodeID int64) bool {
+func (r *Registry) SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	conn := r.conns[fleetNodeID]
-	return conn != nil && conn.maxCommandProtocolVersion >= minerWebProtocolVersion
+	return conn != nil && conn.maxCommandProtocolVersion >= webProtocolVersion(class)
 }
 
-// SupportsMinerWebForDispatch checks the live connection before dispatch and
-// records early protocol rejections. Use SupportsMinerWeb for display.
-func (r *Registry) SupportsMinerWebForDispatch(fleetNodeID int64) bool {
-	return r.SupportsCommandProtocolVersion(fleetNodeID, minerWebProtocolVersion)
+// SupportsWebViewForDispatch checks the live connection before dispatch and
+// records early protocol rejections. Use SupportsWebView for display.
+func (r *Registry) SupportsWebViewForDispatch(fleetNodeID int64, class commonpb.DeviceClass) bool {
+	return r.SupportsCommandProtocolVersion(fleetNodeID, webProtocolVersion(class))
 }
 
 // SendMinerWeb collects response frames separately from the small terminal ack.
@@ -88,7 +101,9 @@ func (r *Registry) SendMinerWeb(ctx context.Context, fleetNodeID int64, cmd *pb.
 		}
 	}()
 	c := &inflightCommand{id: cmd.GetCommandId(), ack: make(chan *pb.ControlAck, 1), done: make(chan struct{}), web: &minerWebResult{}}
-	outgoing, connDone, err := r.addCmd(fleetNodeID, minerWebProtocolVersion, c)
+	// The connection that receives the command must relay its device class. A
+	// check before this call can see an older connection that replaced it.
+	outgoing, connDone, err := r.addCmd(fleetNodeID, webProtocolVersion(envelope.GetMinerWeb().GetTarget().GetDeviceClass()), c)
 	if err != nil {
 		return nil, commandNotEnqueued(err)
 	}
@@ -141,7 +156,17 @@ func (r *Registry) SendMinerWeb(ctx context.Context, fleetNodeID int64, cmd *pb.
 	defer r.mu.Unlock()
 	if ack.GetCode() != pb.AckCode_ACK_CODE_OK || !ack.GetSucceeded() {
 		err := AckFailure(ack, "miner web request")
-		if ack.GetCode() == pb.AckCode_ACK_CODE_BUSY && !ack.GetSucceeded() && !c.web.receivedFrame {
+		// BUSY refuses admission. FAILED_PRECONDITION reports a failed device
+		// identity mismatch. Explicit write evidence also covers connection failures
+		// during the identity check, before the requested operation starts.
+		outcome := ack.GetWriteOutcome()
+		evidence := sdk.NewWriteEvidence(outcome.GetOutcome(), sdk.WriteStage(outcome.GetStage()), sdk.WriteReason(outcome.GetReason()))
+		unsent := evidence != nil && evidence.Reason == sdk.WriteNotDispatched
+		refused := ack.GetCode() == pb.AckCode_ACK_CODE_BUSY || ack.GetCode() == pb.AckCode_ACK_CODE_FAILED_PRECONDITION || unsent
+		if refused && !ack.GetSucceeded() && !c.web.receivedFrame {
+			if ack.GetCode() == pb.AckCode_ACK_CODE_FAILED_PRECONDITION {
+				err = ErrMinerWebIdentityRefused
+			}
 			return nil, &commandRejectedBeforeDispatchError{err}
 		}
 		return nil, err
@@ -241,13 +266,16 @@ func (b *minerWebBody) Close() error {
 	return nil
 }
 
-// commandRejectedBeforeDispatchError preserves definitive node rejection evidence
-// separately from local enqueue failures. Neither outcome started miner I/O.
+// ErrMinerWebIdentityRefused is a safe diagnostic for a failed node identity check.
+var ErrMinerWebIdentityRefused = errors.New("Fleet Node device identity verification failed; check the saved device endpoint and pairing")
+
 type commandRejectedBeforeDispatchError struct{ error }
 
 func (e *commandRejectedBeforeDispatchError) Unwrap() error { return e.error }
 
-// IsCommandRejectedBeforeDispatch reports a terminal rejection before miner I/O.
+// IsCommandRejectedBeforeDispatch reports that a queued command could not start
+// miner I/O. The gateway can discard an unsent fan reversal, and a node can
+// reject a miner web request before contacting the miner.
 func IsCommandRejectedBeforeDispatch(err error) bool {
 	var rejected *commandRejectedBeforeDispatchError
 	return errors.As(err, &rejected)

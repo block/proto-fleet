@@ -31,7 +31,6 @@ type Scenario = {
   snapshotReady?: boolean;
   cycle?: boolean;
   mapFails?: boolean;
-  hosted?: boolean;
 };
 
 const slot = (position: number, wiring?: string, moduleId = "M-1-5") => ({
@@ -108,14 +107,14 @@ function previewAdapter({ wiring, shared, feed, snapshotReady = true, cycle, map
   return new MdkV2Adapter(client as unknown as MdkV2Client, { deviceId: "ct1-story" });
 }
 
-function Preview({ hosted, ...scenario }: Scenario) {
+function Preview(scenario: Scenario) {
   const { wiring, shared, feed, snapshotReady, cycle, mapFails } = scenario;
   const adapter = useMemo(
     () => previewAdapter({ wiring, shared, feed, snapshotReady, cycle, mapFails }),
     [wiring, shared, feed, snapshotReady, cycle, mapFails],
   );
   return (
-    <MinerHostingStub adapter={adapter} fleetHosted={hosted}>
+    <MinerHostingStub adapter={adapter}>
       <div className="max-w-6xl bg-surface-base p-6 text-text-primary">
         <ModulePowerFeed module={module} tank={tank} />
       </div>
@@ -130,6 +129,5 @@ export const OverriddenOff = () => <Preview feed={{ ...OFF, state: DISABLED, ove
 export const ReadingsNotReady = () => <Preview snapshotReady={false} />;
 export const RecoveryCycle = () => <Preview cycle feed={{ ...OFF, state: DISABLED }} />;
 export const MapUnavailable = () => <Preview mapFails />;
-export const FleetHosted = () => <Preview hosted />;
 
 export default { title: "Proto OS/Containers/Module power feed" };

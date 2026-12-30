@@ -633,6 +633,9 @@ message ReviewWorkerNamesRequest {
   // Modules expand once to their current physical hashboards during review.
   repeated int64 module_ids = 5 [(buf.validate.field).repeated = {max_items: 1000, unique: true, items: {int64: {gt: 0}}}];
   repeated int64 hashboard_ids = 6 [(buf.validate.field).repeated = {max_items: 3000, unique: true, items: {int64: {gt: 0}}}];
+  // Selected client account. Account requests must select hashboards or modules.
+  string account_id = 7;
+  option (buf.validate.message).cel = {id: "worker_names.account", message: "account worker names require hashboards or modules", expression: "this.account_id == '' || !has(this.device_selector)"};
 }
 
 // Expiring reviews; no worker names have been saved yet.

@@ -139,6 +139,12 @@ const (
 	// HostedAccountServiceGetAccountAssetDetailProcedure is the fully-qualified name of the
 	// HostedAccountService's GetAccountAssetDetail RPC.
 	HostedAccountServiceGetAccountAssetDetailProcedure = "/hosted.v1.HostedAccountService/GetAccountAssetDetail"
+	// HostedAccountServiceGetAccountBoardASICReadingsProcedure is the fully-qualified name of the
+	// HostedAccountService's GetAccountBoardASICReadings RPC.
+	HostedAccountServiceGetAccountBoardASICReadingsProcedure = "/hosted.v1.HostedAccountService/GetAccountBoardASICReadings"
+	// HostedAccountServiceGetAccountModuleViewProcedure is the fully-qualified name of the
+	// HostedAccountService's GetAccountModuleView RPC.
+	HostedAccountServiceGetAccountModuleViewProcedure = "/hosted.v1.HostedAccountService/GetAccountModuleView"
 	// HostedAccountServiceGetAccountMiningSummaryProcedure is the fully-qualified name of the
 	// HostedAccountService's GetAccountMiningSummary RPC.
 	HostedAccountServiceGetAccountMiningSummaryProcedure = "/hosted.v1.HostedAccountService/GetAccountMiningSummary"
@@ -253,6 +259,8 @@ type HostedAccountServiceClient interface {
 	ExportAccountActivities(context.Context, *connect.Request[v1.ExportAccountActivitiesRequest]) (*connect.ServerStreamForClient[v1.ExportAccountActivitiesResponse], error)
 	GetAccountDashboard(context.Context, *connect.Request[v1.GetAccountDashboardRequest]) (*connect.Response[v1.GetAccountDashboardResponse], error)
 	GetAccountAssetDetail(context.Context, *connect.Request[v1.GetAccountAssetDetailRequest]) (*connect.Response[v1.GetAccountAssetDetailResponse], error)
+	GetAccountBoardASICReadings(context.Context, *connect.Request[v1.GetAccountBoardASICReadingsRequest]) (*connect.Response[v1.GetAccountBoardASICReadingsResponse], error)
+	GetAccountModuleView(context.Context, *connect.Request[v1.GetAccountModuleViewRequest]) (*connect.Response[v1.GetAccountModuleViewResponse], error)
 	GetAccountMiningSummary(context.Context, *connect.Request[v1.GetAccountMiningSummaryRequest]) (*connect.Response[v1.GetAccountMiningSummaryResponse], error)
 	ListAccountAssets(context.Context, *connect.Request[v1.ListAccountAssetsRequest]) (*connect.Response[v1.ListAccountAssetsResponse], error)
 	AssignAccountAssets(context.Context, *connect.Request[v1.AssignAccountAssetsRequest]) (*connect.Response[v1.AssignAccountAssetsResponse], error)
@@ -465,6 +473,16 @@ func NewHostedAccountServiceClient(httpClient connect.HTTPClient, baseURL string
 			baseURL+HostedAccountServiceGetAccountAssetDetailProcedure,
 			opts...,
 		),
+		getAccountBoardASICReadings: connect.NewClient[v1.GetAccountBoardASICReadingsRequest, v1.GetAccountBoardASICReadingsResponse](
+			httpClient,
+			baseURL+HostedAccountServiceGetAccountBoardASICReadingsProcedure,
+			opts...,
+		),
+		getAccountModuleView: connect.NewClient[v1.GetAccountModuleViewRequest, v1.GetAccountModuleViewResponse](
+			httpClient,
+			baseURL+HostedAccountServiceGetAccountModuleViewProcedure,
+			opts...,
+		),
 		getAccountMiningSummary: connect.NewClient[v1.GetAccountMiningSummaryRequest, v1.GetAccountMiningSummaryResponse](
 			httpClient,
 			baseURL+HostedAccountServiceGetAccountMiningSummaryProcedure,
@@ -630,6 +648,8 @@ type hostedAccountServiceClient struct {
 	exportAccountActivities            *connect.Client[v1.ExportAccountActivitiesRequest, v1.ExportAccountActivitiesResponse]
 	getAccountDashboard                *connect.Client[v1.GetAccountDashboardRequest, v1.GetAccountDashboardResponse]
 	getAccountAssetDetail              *connect.Client[v1.GetAccountAssetDetailRequest, v1.GetAccountAssetDetailResponse]
+	getAccountBoardASICReadings        *connect.Client[v1.GetAccountBoardASICReadingsRequest, v1.GetAccountBoardASICReadingsResponse]
+	getAccountModuleView               *connect.Client[v1.GetAccountModuleViewRequest, v1.GetAccountModuleViewResponse]
 	getAccountMiningSummary            *connect.Client[v1.GetAccountMiningSummaryRequest, v1.GetAccountMiningSummaryResponse]
 	listAccountAssets                  *connect.Client[v1.ListAccountAssetsRequest, v1.ListAccountAssetsResponse]
 	assignAccountAssets                *connect.Client[v1.AssignAccountAssetsRequest, v1.AssignAccountAssetsResponse]
@@ -834,6 +854,16 @@ func (c *hostedAccountServiceClient) GetAccountAssetDetail(ctx context.Context, 
 	return c.getAccountAssetDetail.CallUnary(ctx, req)
 }
 
+// GetAccountBoardASICReadings calls hosted.v1.HostedAccountService.GetAccountBoardASICReadings.
+func (c *hostedAccountServiceClient) GetAccountBoardASICReadings(ctx context.Context, req *connect.Request[v1.GetAccountBoardASICReadingsRequest]) (*connect.Response[v1.GetAccountBoardASICReadingsResponse], error) {
+	return c.getAccountBoardASICReadings.CallUnary(ctx, req)
+}
+
+// GetAccountModuleView calls hosted.v1.HostedAccountService.GetAccountModuleView.
+func (c *hostedAccountServiceClient) GetAccountModuleView(ctx context.Context, req *connect.Request[v1.GetAccountModuleViewRequest]) (*connect.Response[v1.GetAccountModuleViewResponse], error) {
+	return c.getAccountModuleView.CallUnary(ctx, req)
+}
+
 // GetAccountMiningSummary calls hosted.v1.HostedAccountService.GetAccountMiningSummary.
 func (c *hostedAccountServiceClient) GetAccountMiningSummary(ctx context.Context, req *connect.Request[v1.GetAccountMiningSummaryRequest]) (*connect.Response[v1.GetAccountMiningSummaryResponse], error) {
 	return c.getAccountMiningSummary.CallUnary(ctx, req)
@@ -996,6 +1026,8 @@ type HostedAccountServiceHandler interface {
 	ExportAccountActivities(context.Context, *connect.Request[v1.ExportAccountActivitiesRequest], *connect.ServerStream[v1.ExportAccountActivitiesResponse]) error
 	GetAccountDashboard(context.Context, *connect.Request[v1.GetAccountDashboardRequest]) (*connect.Response[v1.GetAccountDashboardResponse], error)
 	GetAccountAssetDetail(context.Context, *connect.Request[v1.GetAccountAssetDetailRequest]) (*connect.Response[v1.GetAccountAssetDetailResponse], error)
+	GetAccountBoardASICReadings(context.Context, *connect.Request[v1.GetAccountBoardASICReadingsRequest]) (*connect.Response[v1.GetAccountBoardASICReadingsResponse], error)
+	GetAccountModuleView(context.Context, *connect.Request[v1.GetAccountModuleViewRequest]) (*connect.Response[v1.GetAccountModuleViewResponse], error)
 	GetAccountMiningSummary(context.Context, *connect.Request[v1.GetAccountMiningSummaryRequest]) (*connect.Response[v1.GetAccountMiningSummaryResponse], error)
 	ListAccountAssets(context.Context, *connect.Request[v1.ListAccountAssetsRequest]) (*connect.Response[v1.ListAccountAssetsResponse], error)
 	AssignAccountAssets(context.Context, *connect.Request[v1.AssignAccountAssetsRequest]) (*connect.Response[v1.AssignAccountAssetsResponse], error)
@@ -1204,6 +1236,16 @@ func NewHostedAccountServiceHandler(svc HostedAccountServiceHandler, opts ...con
 		svc.GetAccountAssetDetail,
 		opts...,
 	)
+	hostedAccountServiceGetAccountBoardASICReadingsHandler := connect.NewUnaryHandler(
+		HostedAccountServiceGetAccountBoardASICReadingsProcedure,
+		svc.GetAccountBoardASICReadings,
+		opts...,
+	)
+	hostedAccountServiceGetAccountModuleViewHandler := connect.NewUnaryHandler(
+		HostedAccountServiceGetAccountModuleViewProcedure,
+		svc.GetAccountModuleView,
+		opts...,
+	)
 	hostedAccountServiceGetAccountMiningSummaryHandler := connect.NewUnaryHandler(
 		HostedAccountServiceGetAccountMiningSummaryProcedure,
 		svc.GetAccountMiningSummary,
@@ -1401,6 +1443,10 @@ func NewHostedAccountServiceHandler(svc HostedAccountServiceHandler, opts ...con
 			hostedAccountServiceGetAccountDashboardHandler.ServeHTTP(w, r)
 		case HostedAccountServiceGetAccountAssetDetailProcedure:
 			hostedAccountServiceGetAccountAssetDetailHandler.ServeHTTP(w, r)
+		case HostedAccountServiceGetAccountBoardASICReadingsProcedure:
+			hostedAccountServiceGetAccountBoardASICReadingsHandler.ServeHTTP(w, r)
+		case HostedAccountServiceGetAccountModuleViewProcedure:
+			hostedAccountServiceGetAccountModuleViewHandler.ServeHTTP(w, r)
 		case HostedAccountServiceGetAccountMiningSummaryProcedure:
 			hostedAccountServiceGetAccountMiningSummaryHandler.ServeHTTP(w, r)
 		case HostedAccountServiceListAccountAssetsProcedure:
@@ -1598,6 +1644,14 @@ func (UnimplementedHostedAccountServiceHandler) GetAccountDashboard(context.Cont
 
 func (UnimplementedHostedAccountServiceHandler) GetAccountAssetDetail(context.Context, *connect.Request[v1.GetAccountAssetDetailRequest]) (*connect.Response[v1.GetAccountAssetDetailResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hosted.v1.HostedAccountService.GetAccountAssetDetail is not implemented"))
+}
+
+func (UnimplementedHostedAccountServiceHandler) GetAccountBoardASICReadings(context.Context, *connect.Request[v1.GetAccountBoardASICReadingsRequest]) (*connect.Response[v1.GetAccountBoardASICReadingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hosted.v1.HostedAccountService.GetAccountBoardASICReadings is not implemented"))
+}
+
+func (UnimplementedHostedAccountServiceHandler) GetAccountModuleView(context.Context, *connect.Request[v1.GetAccountModuleViewRequest]) (*connect.Response[v1.GetAccountModuleViewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hosted.v1.HostedAccountService.GetAccountModuleView is not implemented"))
 }
 
 func (UnimplementedHostedAccountServiceHandler) GetAccountMiningSummary(context.Context, *connect.Request[v1.GetAccountMiningSummaryRequest]) (*connect.Response[v1.GetAccountMiningSummaryResponse], error) {

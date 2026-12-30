@@ -13,7 +13,7 @@ logo="$here/logo.svg"
 site_dir="${1:?usage: build-docs.sh <site-dir>}"
 subpath="proto-api-docs"
 out="$site_dir/$subpath/index.html"
-redocly_version="1.34.15"
+redocly_version="1.34.25"
 
 mkdir -p "$(dirname "$out")"
 

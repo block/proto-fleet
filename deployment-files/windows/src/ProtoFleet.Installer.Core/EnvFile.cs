@@ -10,7 +10,6 @@ public static class EnvFile
         "MYSQL_ROOT_PASSWORD",
         "DB_USERNAME",
         "DB_PASSWORD",
-        "AUTH_CLIENT_SECRET_KEY",
         "ENCRYPT_SERVICE_MASTER_KEY"
     ];
 
@@ -48,12 +47,6 @@ public static class EnvFile
     public static bool ValidateSecrets(IReadOnlyDictionary<string, string> values, out string? error)
     {
         error = null;
-        if (values.TryGetValue("AUTH_CLIENT_SECRET_KEY", out var authSecret) && authSecret.Length < 32)
-        {
-            error = "AUTH_CLIENT_SECRET_KEY must be at least 32 characters.";
-            return false;
-        }
-
         if (!values.TryGetValue("ENCRYPT_SERVICE_MASTER_KEY", out var encryptKey))
         {
             error = "ENCRYPT_SERVICE_MASTER_KEY is missing.";
@@ -85,7 +78,6 @@ public static class EnvFile
             ["MYSQL_ROOT_PASSWORD"] = GenerateAlphaNumeric(32),
             ["DB_USERNAME"] = "protofleet",
             ["DB_PASSWORD"] = GenerateAlphaNumeric(32),
-            ["AUTH_CLIENT_SECRET_KEY"] = GenerateAlphaNumeric(48),
             ["ENCRYPT_SERVICE_MASTER_KEY"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
         };
 

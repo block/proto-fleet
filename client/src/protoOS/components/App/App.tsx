@@ -19,7 +19,7 @@ import { useNoPoolsCalloutState } from "@/protoOS/components/NoPoolsCallout/useN
 import { WarnWakeDialog } from "@/protoOS/components/Power";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import LoginModal from "@/protoOS/features/auth/components/LoginModal";
-import ContainerFrigateUpdateDowntime from "@/protoOS/features/firmwareUpdate/components/ContainerFrigateUpdateDowntime";
+import ControllerUpdateDowntime from "@/protoOS/features/firmwareUpdate/components/ControllerUpdateDowntime";
 import { isAuthRequiredPath } from "@/protoOS/routeAuth";
 import { containerRoutePrefetch, globalRoutePrefetch } from "@/protoOS/routePrefetch";
 import {
@@ -51,7 +51,7 @@ import ErrorBoundary from "@/shared/components/ErrorBoundary";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { BootingUp } from "@/shared/components/Setup";
 import { useApplyTheme } from "@/shared/features/preferences";
-import { pushToast, STATUSES as TOAST_STATUSES, Toaster } from "@/shared/features/toaster";
+import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 import { useNavigate } from "@/shared/hooks/useNavigate";
 import { prefetchRoutes } from "@/shared/utils/prefetchRoutes";
 
@@ -363,7 +363,7 @@ const App = ({
     return (
       <>
         <BootingUp />
-        <ContainerFrigateUpdateDowntime />
+        <ControllerUpdateDowntime />
       </>
     );
   }
@@ -408,14 +408,8 @@ const App = ({
   // ============================================================================
   return (
     <ErrorBoundary>
-      {!isFleetHosted && !isWebServerRunning ? <ContainerFrigateUpdateDowntime /> : null}
+      {!isFleetHosted && !isWebServerRunning ? <ControllerUpdateDowntime /> : null}
       {canAccessProtectedApi ? <AuthenticatedShell reloadSystemInfo={reloadSystemInfo} /> : null}
-
-      {isFleetHosted ? (
-        <div className="fixed right-4 bottom-4 z-60 phone:right-2 phone:bottom-2">
-          <Toaster />
-        </div>
-      ) : null}
 
       {/* Login Modal - Layout agnostic */}
       {!bypassesAuthentication && showLoginModal ? (

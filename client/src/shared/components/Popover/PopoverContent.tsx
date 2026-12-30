@@ -22,6 +22,7 @@ const PopoverContent = ({
   testId,
   title,
   closePopover,
+  focusOnOpen,
   titleSize = "text-heading-200",
   closeIgnoreSelectors,
   closeShouldIgnore,
@@ -36,10 +37,17 @@ const PopoverContent = ({
     ignoreSelectors: closeIgnoreSelectors,
     shouldIgnore: closeShouldIgnore,
   });
-  useEscapeDismiss(closePopover);
+  useEscapeDismiss(
+    closePopover &&
+      (() => {
+        if (focusOnOpen)
+          triggerRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus({ preventScroll: true });
+        closePopover();
+      }),
+  );
 
   useLayoutEffect(() => {
-    if (renderMode !== "portal-scrolling" || !isPositioned) {
+    if ((!focusOnOpen && renderMode !== "portal-scrolling") || !isPositioned) {
       return;
     }
 
@@ -49,7 +57,7 @@ const PopoverContent = ({
 
     const firstFocusableElement = popoverRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
     firstFocusableElement?.focus();
-  }, [renderMode, isPositioned]);
+  }, [focusOnOpen, renderMode, isPositioned]);
 
   useEffect(() => {
     const handleFocusIn = (event: FocusEvent) => {
@@ -81,10 +89,8 @@ const PopoverContent = ({
     if (event.key !== "Tab") return;
     const popover = popoverRef.current;
     const trigger = triggerRef.current;
-    const dialog = trigger?.closest<HTMLElement>('[role="dialog"]');
-    if (!popover || !trigger || !dialog || dialog.contains(popover)) return;
-    const dialogs = document.querySelectorAll('[role="dialog"]');
-    if (dialogs[dialogs.length - 1] !== dialog) return;
+    if (!popover || !trigger) return;
+    const dialog = trigger.closest<HTMLElement>('[role="dialog"]');
 
     const focusableElements = (root: HTMLElement) =>
       [...root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
@@ -93,6 +99,19 @@ const PopoverContent = ({
           !element.closest("[inert]") &&
           element.getClientRects().length > 0,
       );
+    if (!dialog) {
+      if (!focusOnOpen) return;
+      const items = focusableElements(popover);
+      const edge = event.shiftKey ? items[0] : items[items.length - 1];
+      if (document.activeElement !== edge) return;
+      event.preventDefault();
+      event.stopPropagation();
+      trigger.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus({ preventScroll: true });
+      closePopover?.();
+      return;
+    }
+    const dialogs = document.querySelectorAll('[role="dialog"]');
+    if (dialog.contains(popover) || dialogs[dialogs.length - 1] !== dialog) return;
     // A body portal belongs immediately after its trigger in the dialog's Tab order.
     const targets = focusableElements(dialog);
     const triggerIndex = targets.reduce((last, element, index) => (trigger.contains(element) ? index : last), -1);

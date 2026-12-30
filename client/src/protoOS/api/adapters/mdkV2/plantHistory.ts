@@ -14,7 +14,7 @@ import type { V2ContainerPlantEvent } from "./generated/generatedApi";
 import { toPlantAlarmEpisode, toPlantTransition } from "./normalize";
 import { isAbortError } from "@/shared/utils/abort";
 
-// Frigate requires both range bounds. Start at the earliest protobuf timestamp.
+// The controller software requires both range bounds. Start at the earliest protobuf timestamp.
 const PLANT_EVENT_RANGE_START = "0001-01-01T00:00:00Z";
 const EVENT_LOOKAHEAD_LIMIT = PLANT_HISTORY_PAGE_SIZE + 1;
 const NANOS_PER_SECOND = 1_000_000_000n;

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 
-import type { V2GetContainerHealthResponse, V2Hashboard } from "./generated/generatedApi";
+import { type V2GetContainerHealthResponse, type V2Hashboard, V2HashboardSource } from "./generated/generatedApi";
 import { toCanonicalContainer, toCanonicalHashboardStatus } from "./normalize";
 import { containerInventory } from "@/protoOS/features/settings/components/Hardware/containerInventory";
 import { asEntityKey, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { getContainerAsicLabel } from "@/protoOS/store/utils/containerHashboardLayout";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
@@ -581,6 +582,36 @@ describe("module PSU telemetry", () => {
 });
 
 describe("CT1 ASIC display positions", () => {
+  test("maps the CU1 controller's right edge to the top row and keeps each reading on its chip", () => {
+    const entries = Array.from({ length: 312 }, (_, index) => {
+      const stackId = Math.floor(index / 52);
+      const stackIndex = index % 52;
+      const rightColumn = stackIndex < 26;
+      return {
+        index,
+        stackId,
+        stackIndex,
+        x: 2 * stackId + (rightColumn ? 1 : 0),
+        y: rightColumn ? stackIndex : 51 - stackIndex,
+      };
+    });
+    const result = toCanonicalHashboardStatus("HB-1", {
+      layout: { stackCount: 6, asicsPerStack: 52, totalAsics: 312, entries: [...entries].reverse() },
+      asics: entries.map(({ index, x }) => ({ index, temperatureDc: x === 11 ? 700 : 500 })),
+    });
+
+    expect(result.asics).toHaveLength(312);
+    result.asics.forEach(({ row, column, id }, index) => {
+      const { stackId, stackIndex } = entries[index];
+      const stack = "ABCDEF"[stackId];
+      const reading = result.asicTelemetry[index];
+      expect(getContainerAsicLabel(row!, column!)).toBe(`${stack}${stackIndex + 1}`);
+      expect(id).toBe(`serial:HB-1:asic:${index}`);
+      expect(reading.asicId).toBe(id);
+      expect(reading.temperature?.value).toBe(row === 0 ? 70 : 50);
+    });
+  });
+
   test("keeps a partial stack at its own display rows", () => {
     const result = toCanonicalHashboardStatus("HB-1", {
       layout: { stackCount: 4, asicsPerStack: 78, entries: [{ index: 78, stackId: 1, stackIndex: 0, x: 0, y: 1 }] },
@@ -618,6 +649,17 @@ describe("CT1 ASIC display positions", () => {
     expect(result.asics[1].row).toBeUndefined();
     expect(result.asics[1].column).toBeUndefined();
   });
+});
+
+test("keeps peer isolation unknown when the serving controller reports false", () => {
+  const { telemetry } = normalizeModules([
+    [
+      {},
+      { source: V2HashboardSource.HASHBOARD_SOURCE_REMOTE, isolated: false },
+      { source: V2HashboardSource.HASHBOARD_SOURCE_REMOTE, isolated: true },
+    ],
+  ]);
+  expect([...telemetry.hashboards.values()].map((board) => board.isolated)).toEqual([false, undefined, true]);
 });
 
 test("retains explicit isolation separately from offline health", () => {

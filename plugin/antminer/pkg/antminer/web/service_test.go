@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/block/proto-fleet/plugin/antminer/pkg/antminer/networking"
 	"github.com/block/proto-fleet/plugin/antminer/pkg/antminer/web"
@@ -550,6 +551,27 @@ func TestGetKernelLog(t *testing.T) {
 	assert.Contains(t, log, "Temperature warning")
 }
 
+func TestGetKernelLogRejectsRedirect(t *testing.T) {
+	var redirected atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/cgi-bin/get_kernel_log.cgi", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/moved", http.StatusFound)
+	})
+	mux.HandleFunc("/moved", func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Store(true)
+		w.WriteHeader(http.StatusOK)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	connInfo := newTestAntminerConnectionInfo(t, server.URL, sdk.UsernamePassword{})
+	log, err := web.NewService().GetKernelLog(t.Context(), connInfo)
+
+	assert.ErrorContains(t, err, "unexpected status code: 302")
+	assert.Empty(t, log)
+	assert.False(t, redirected.Load())
+}
+
 func TestErrorHandling(t *testing.T) {
 	testCases := []struct {
 		name       string
@@ -825,6 +847,44 @@ func TestUploadFirmware(t *testing.T) {
 
 		err := service.UploadFirmware(t.Context(), connInfo, firmware)
 		require.NoError(t, err)
+	})
+
+	t.Run("rejects redirect without reading the response body", func(t *testing.T) {
+		var redirected atomic.Bool
+		finishResponse := make(chan struct{})
+		mux := http.NewServeMux()
+		mux.HandleFunc("/cgi-bin/upgrade.cgi", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("Content-Length", "1")
+			http.Redirect(w, r, "/moved", http.StatusFound)
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("flush redirect headers: %v", err)
+				return
+			}
+			<-finishResponse
+			_, _ = io.WriteString(w, "x")
+		})
+		mux.HandleFunc("/moved", func(w http.ResponseWriter, _ *http.Request) {
+			redirected.Store(true)
+			w.WriteHeader(http.StatusOK)
+		})
+		server := httptest.NewServer(mux)
+		defer server.Close()
+		defer close(finishResponse)
+
+		connInfo := newTestAntminerConnectionInfo(t, server.URL, sdk.UsernamePassword{})
+		firmware := sdk.FirmwareFile{
+			Reader:   bytes.NewReader(firmwareContent),
+			Filename: "firmware.tar.gz",
+			Size:     int64(len(firmwareContent)),
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		err := web.NewService().UploadFirmware(ctx, connInfo, firmware)
+
+		assert.ErrorContains(t, err, "firmware upload failed with status 302")
+		assert.NoError(t, ctx.Err())
+		assert.False(t, redirected.Load())
 	})
 
 	t.Run("nil reader returns error", func(t *testing.T) {

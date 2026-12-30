@@ -120,6 +120,37 @@ test("shows zeros and missing readings, ignores history, and clears a selection 
   expect(screen.queryByTestId("asic-popover")).not.toBeInTheDocument();
 });
 
+test("clears the selection when a reporting chip loses its cell", async () => {
+  const [f1] = samples();
+  const { rerender } = render(<Harness asics={[f1]} />);
+  await userEvent.click(screen.getByRole("button"));
+  expect(screen.getByTestId("asic-popover")).toHaveTextContent("F1");
+
+  rerender(<Harness asics={[{ ...f1, row: undefined, column: undefined }]} />);
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("asic-popover")).not.toBeInTheDocument();
+
+  rerender(<Harness asics={[f1]} />);
+  expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "false");
+});
+
+test("keeps empty CU1 rows and cells in place without adding controls", () => {
+  const board = samples();
+  const { container } = render(<Harness asics={[board[53], board[77]]} />);
+  const rows = container.querySelectorAll(".asic-table-row");
+  expect(rows).toHaveLength(12);
+  expect(rows[2].children).toHaveLength(26);
+  expect(rows[2].children[1]).toHaveTextContent("E2");
+  expect(rows[2].children[25]).toHaveTextContent("E26");
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+});
+
+test("keeps readings on boards with more than twelve rows", () => {
+  const { container } = render(<Harness asics={[{ ...samples()[0], row: 12 }]} />);
+  expect(container.querySelectorAll(".asic-table-row")).toHaveLength(13);
+  expect(screen.getByRole("button")).toHaveAccessibleName(/Temperature.*70/);
+});
+
 test("retains printed readings for rigs", () => {
   mocks.rig = true;
   render(<Harness />);

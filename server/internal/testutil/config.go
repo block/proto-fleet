@@ -9,7 +9,6 @@ import (
 
 type Config struct {
 	ServiceMasterKey    string // the service master key used for ENCRYPT / DECRYPT purposes
-	AuthTokenSecretKey  string
 	PairingSecretKey    string
 	antminerCredentials *AntminerCredentials
 	encryptService      *encrypt.Service
@@ -47,9 +46,8 @@ func GetTestConfig() (*Config, error) {
 		return nil, fleeterror.NewInternalErrorf("failed to create encrypt service for validation: %v", err)
 	}
 	return &Config{
-		ServiceMasterKey:   serviceMasterKey,
-		AuthTokenSecretKey: "00000000000000000000000000000000000000000000",
-		PairingSecretKey:   "00000000000000000000000000000000000000000000",
+		ServiceMasterKey: serviceMasterKey,
+		PairingSecretKey: "00000000000000000000000000000000000000000000",
 		antminerCredentials: &AntminerCredentials{
 			Username: "antminer-commander",
 			Password: "Ants-for-the-win",

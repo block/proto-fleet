@@ -11,6 +11,8 @@ import (
 	"time"
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const containerMapHealthMaxAge = 2 * time.Minute
@@ -34,6 +36,9 @@ func NewRESTApiHandler(state *ContainerState) *RESTApiHandler {
 	return &RESTApiHandler{state: state}
 }
 
+// native serves REST routes that share the gRPC implementation.
+func (h *RESTApiHandler) native() *grpcAPI { return &grpcAPI{state: h.state} }
+
 // RegisterRoutes wires the implemented v2 endpoints onto mux.
 //
 // Routes are method-qualified and use Go 1.22+ path wildcards ({moduleId},
@@ -55,6 +60,15 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	// System.
 	register("GET /api/v2/system/info", h.handleSystemInfo)
 	register("GET /api/v2/system/status", h.handleSystemStatus)
+	register("GET /api/v2/system/ha", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().GetHAStatus(r.Context(), &mdk.GetHAStatusRequest{})
+		if status.Code(err) == codes.Unimplemented {
+			// A simulator without an HA pair has no HA status, as a single controller.
+			writeError(w, http.StatusNotImplemented, status.Convert(err).Message())
+			return
+		}
+		writeProtoJSON(w, response, err)
+	})
 
 	// Container topology and telemetry.
 	register("GET /api/v2/container/map", h.handleContainerMap)
@@ -68,6 +82,14 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	register("POST /api/v2/power/container/alarm/mute", h.handleContainerAlarm((*ContainerState).muteContainerAlarm))
 	register("POST /api/v2/power/container/alarm/reset", h.handleContainerAlarm((*ContainerState).resetContainerAlarm))
 	register("POST /api/v2/power/feeds/{powerFeedId}/state", h.handlePowerFeedState)
+	register("GET /api/v2/power/feeds", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().ListPowerFeeds(r.Context(), &mdk.ListPowerFeedsRequest{})
+		writeProtoJSON(w, response, err)
+	})
+	register("GET /api/v2/power/recovery/active", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().GetActivePowerRecoveryCycle(r.Context(), &mdk.GetActivePowerRecoveryCycleRequest{})
+		writeProtoJSON(w, response, err)
+	})
 
 	// Mining status and global lifecycle.
 	register("GET /api/v2/mining/status", h.handleMiningStatus)

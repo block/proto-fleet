@@ -98,9 +98,10 @@ export async function mockUpdatesSettings(
   let currentUpgradeStatus = initialUpgradeStatus;
   const releaseChannelRequests: ReleaseChannel[] = [];
   const triggerUpgradeRequests: string[] = [];
+  const permissions = ["instance:update"];
 
   await page.addInitScript(
-    ({ authStorageKey, authSessionTtlMs }) => {
+    ({ authStorageKey, authSessionTtlMs, permissions }) => {
       const raw = window.localStorage.getItem(authStorageKey);
       let parsed: { state?: { auth?: Record<string, unknown> }; version?: number } = {};
 
@@ -113,12 +114,6 @@ export async function mockUpdatesSettings(
       }
 
       const auth = parsed.state?.auth ?? {};
-      const permissions = Array.isArray(auth.permissions)
-        ? auth.permissions.filter((value) => typeof value === "string")
-        : [];
-      const nextPermissions = permissions.includes("instance:update")
-        ? permissions
-        : [...permissions, "instance:update"];
       const sessionExpiry = new Date(Date.now() + authSessionTtlMs).toISOString();
 
       window.localStorage.setItem(
@@ -130,15 +125,17 @@ export async function mockUpdatesSettings(
               ...auth,
               authLoading: false,
               isAuthenticated: true,
-              permissions: nextPermissions,
+              permissions,
               sessionExpiry,
             },
           },
         }),
       );
     },
-    { authStorageKey: AUTH_STORAGE_KEY, authSessionTtlMs: AUTH_SESSION_TTL_MS },
+    { authStorageKey: AUTH_STORAGE_KEY, authSessionTtlMs: AUTH_SESSION_TTL_MS, permissions },
   );
+
+  await page.route(/AuthService\/GetSessionPermissions$/, (route) => route.fulfill({ json: { permissions } }));
 
   await page.route(GET_FLEET_INIT_STATUS_RPC_PATTERN, async (route) => {
     return await fulfill(

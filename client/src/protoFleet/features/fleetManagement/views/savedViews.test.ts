@@ -16,6 +16,11 @@ import {
 
 describe("savedViews helpers", () => {
   describe("canonicalizeSearchParams", () => {
+    it("saves Pool Config selections and alphabetical sorting", () => {
+      expect(canonicalizeSearchParams("pool-config=z&pool-config=a&sort=pool-config&dir=asc", "miners")).toBe(
+        "dir=asc&pool-config=a&pool-config=z&sort=pool-config",
+      );
+    });
     it("saves container selections on both unified lists and tank scope on miners", () => {
       const params = "container=9&container=8&tank=7&building=8&sort=name";
       expect(canonicalizeSearchParams(params, "miners")).toBe("building=8&container=8&container=9&sort=name&tank=7");

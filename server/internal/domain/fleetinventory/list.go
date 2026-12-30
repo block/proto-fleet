@@ -91,7 +91,6 @@ func (s *Service) list(ctx context.Context, view pb.InventoryView, p listQueryPa
 			SortField:         p.SortField,
 			SiteIds:           p.SiteIds,
 			IncludeUnassigned: p.IncludeUnassigned,
-			SearchQuery:       p.SearchQuery,
 			Ancestors:         p.Ancestors,
 			Ranges:            p.Ranges,
 			Descending:        p.Descending,

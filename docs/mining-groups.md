@@ -17,6 +17,26 @@ enables groups. Default keeps its pools and stays stopped until an operator
 starts it. Release factory-test reservations before activation. Every configured
 controller must also meet Frigate's activation prerequisites.
 
+Activation preparation has a five-minute deadline from the saved operation's
+start time. Preparation retries and Fleet restarts do not reset the deadline.
+Before activation is sent, retry backoff cannot postpone the deadline check.
+The first dispatch also checks the deadline, so a late successful read cannot
+start activation after expiry. Only a failed cleanup permits retry backoff
+beyond the preparation deadline.
+At the next worker pass after expiry, Fleet ends preparation and releases its
+write reservation. Fleet does not send activation after ending preparation.
+Container pool assignments stay unchanged. A new operator request is required
+to retry. A previously sent stop-mining command can still take effect; Fleet
+does not undo that command or restart mining.
+
+Once activation may have been sent, this deadline no longer applies. Fleet
+retains the saved request and write reservation until the existing recovery
+flow resolves it. This includes lost replies, unknown dispatch history, and
+controller prerequisite errors such as factory run-in reservations. A successful
+activation keeps normal readback and pool-assignment verification. Existing
+attempts retain their dispatch history across deployment; no new confirmation
+field is required.
+
 Activation reads the complete controller map through Fleet Node. It verifies
 each MAC and serial against one stored hashboard identity and its current owner.
 Unlocated boards and conflicting slot positions do not prevent this check.
@@ -131,14 +151,20 @@ a module with different or partially assigned boards displays mixed configuratio
 Mining groups support ordered TCP Stratum V1 pools. Fleet appends the controller's
 existing worker name when the configuration uses hardware-managed worker names,
 and freezes the rendered usernames in an encrypted execution snapshot. Imported
-fixed usernames retain their original values. Each controller/configuration
-revision/rendering has its own group identity; equal credentials in independently
-owned configurations do not merge their groups. Passwords are write-only in MDK,
+fixed usernames retain their original values. Fleet identifies each pool
+snapshot by controller, configuration revision, and rendered usernames.
+Groups with custom settings can share a snapshot and stay separate. Fleet keeps
+independently owned configurations separate even when credentials match.
+Passwords are write-only in MDK,
 encrypted at rest and encrypted for Fleet Node transport. Successful application
 is reported as **verified** once the readable pool settings and board membership
 match the intended configuration. Passwords are compared when firmware exposes
 them; write-only passwords do not prevent verification. A failed readback remains
 unverified.
+
+Custom power and tuning settings do not affect pool verification. Fleet reports
+a difference if a pool is disabled or has a share weight. It also reports a
+difference if the pool priority, URL, or username differs from the saved settings.
 
 ## Pairing, import, and worker names
 
@@ -160,12 +186,25 @@ Imported fixed pool usernames retain the full username without an inferred suffi
 
 ## Reconciliation and recovery
 
-After shared assignment confirmation, the worker projects the complete sequence
-with the same planner used for reconciliation, before admitting a controller
-workflow. Unsupported custom-policy moves or insufficient group capacity mark
-the accepted operation failed without dispatching firmware writes. Whole-group pool changes that preserve
-custom policy remain supported. A pending controller transfer requires a refresh
-after it finishes before a new assignment can be accepted.
+After you confirm a shared assignment, Fleet checks the complete sequence before
+the first controller write. If a move would change custom policy or exceed group
+capacity, Fleet fails the operation without a write. If a transfer is pending,
+wait for it to finish and refresh the controller.
+
+To change pools on a Fleet-managed group with custom power or tuning settings,
+select every board in that group. All selected members must use the same
+configuration and rendered username. A saved assignment on another board does
+not include that board in your selection. Fleet replaces the pools in place
+and preserves group membership, mining state, and tuning. Other groups with
+custom settings stay separate even if they use the same configuration.
+Fleet cannot use this operation to rewrite Default or an unmanaged group.
+
+When you clear pools on a complete tuned group, Fleet stops the group and
+leaves other tuned groups unchanged. When you assign pools to the cleared
+group again, Fleet resumes mining unless you explicitly paused the group.
+A regular pool edit preserves the stopped state of a tuned group. Clearing
+requires known group membership. An installed board without a group can
+still join an ordinary group through an explicit assignment.
 
 The planner returns one mutation at a time. It reuses the destination group,
 reconfigures an entire selected group in place where possible, and otherwise
@@ -178,10 +217,13 @@ split or merged. Container suspension remains an independent interlock. Once gro
 Fleet labels its legacy sleep/wake action as applying to the default group only;
 use the controller interface to suspend all groups.
 
-Before I/O, Fleet commits the exact encrypted request and idempotency key. A
-lost response or process restart replays that request. A confirmed revision
-conflict permits a fresh observation and new plan; a timeout does not. Async
-transfers retain their operation receipt until Frigate reports a terminal result.
+Before dispatch, Fleet saves the encrypted request and its idempotency key.
+After an upgrade, Fleet checks older shared pool steps that lack a record of
+the selection check. If the dispatch record shows that Fleet never sent the
+step, Fleet plans it again with the current group membership. If delivery is
+uncertain, Fleet retries the original request with the same key. A confirmed
+revision conflict permits a new observation and plan. A timeout does not.
+Transfers keep their operation receipt until Frigate reports a terminal result.
 An explicit `FAILED` result retires that transfer identity. Fleet observes current
 ownership before planning another attempt with fresh revisions and a new key.
 The workflow permits two automatic retries (three confirmed transfer failures
@@ -222,8 +264,9 @@ configuration and start. That affected membership is saved with the request so
 retries retain the same checks even if later observations change.
 Saved requests without a confirmed receipt remain protected: Fleet cannot safely
 replay them after authority or installation changes, or forget them because of a
-timeout. Activation's legacy stop is also retained until its outcome is known;
-revocation never triggers an automatic resume. Restoring valid prerequisites can
+timeout. Activation preparation can end before activation is sent, even if an
+earlier stop-mining command has an unknown outcome. That stop can still take effect.
+Revocation never triggers an automatic resume. Restoring valid prerequisites can
 resume unresolved work. There is no unsafe force-complete API.
 
 The request ledger retains request identities after completion. Reusing an ID
@@ -246,6 +289,17 @@ V18. Fleet reads the saved Default settings before stopping mining for
 activation. Return reviews use committed Default settings. Fleet reads them
 again before it accepts a return and while it verifies the transfer. If an
 eligible review has no saved settings, Fleet refreshes them on demand.
+Container-wide Return to Default selects only members of non-default groups.
+Membership is refreshed before container-wide selection and again at confirmation.
+The review token preserves the selection mode. If a selected board leaves its
+non-default group, the operator must review the required moves again.
+Unassigned inventory boards are excluded, even if offline. Explicit board
+selection can include unassigned boards for deliberate adoption. Boards already
+in Default need no transfer and do not need live inventory for that move. After a transfer
+receipt confirms completion, an offline returned board does not block the remaining
+moves. Fleet still checks every selected board's identity, installation, ownership,
+and pool policy. A saved transfer awaiting its receipt keeps its exact board set.
+
 Direct controllers use the same SDK operation contract.
 The underlying MDK sources and pins are documented in [sdk/mdk](../sdk/mdk/README.md).
 
@@ -261,8 +315,11 @@ groups. Frigate creates the Default group while mining-group mode is disabled.
 Fleet reads its saved intent before stopping and uses a durable request to enable
 groups. Completion requires fresh confirmation that groups are enabled. When
 ready, choose **Wake default mining group** from the Fleet container menu.
-If activation is blocked after stopping, mining stays paused until the
-prerequisite is resolved and activation can finish. While waiting,
+If activation preparation times out after stopping, mining stays paused and the dialog
+shows an error. Closing and reopening the dialog allows a new request. Each
+active status has a spinner; terminal success and failure have matching icons.
+When retry is available, the dialog shows the stop-mining warning beside the error.
+While waiting,
 known controller prerequisites produce specific guidance; unknown failures use a
 neutral retry message without exposing raw controller errors. The open dialog
 polls until it can display **Mining groups enabled**. Its button says **Close**

@@ -53,6 +53,7 @@ type PluginCapabilitiesProvider interface {
 }
 
 type CommandProtocolChecker interface {
+	SupportsCT1FanReversal(fleetNodeID int64) bool
 	CommandProtocolUpgradeRequiredForVersion(fleetNodeID int64, minimumCommandProtocolVersion gatewaypb.CommandProtocolVersion) bool
 	CommandProtocolUpgradeRequiredForDispatch(fleetNodeID int64, minimumCommandProtocolVersion gatewaypb.CommandProtocolVersion) bool
 }
@@ -280,6 +281,8 @@ func activityEventType(t commandtype.Type) string {
 		return "frigate_server_update"
 	case commandtype.ControlPowerFeed:
 		return "control_power_feed"
+	case commandtype.RunDryCoolerFanReversal:
+		return "run_dry_cooler_fan_reversal"
 	default:
 		return t.String()
 	}
@@ -1055,6 +1058,9 @@ func (s *Service) resolveDeviceCommandRoutes(ctx context.Context, orgID int64, d
 		rows, err = db.WithTransaction(ctx, s.conn, resolve)
 	}
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
 		return nil, fleeterror.NewInternalErrorf("resolve device command routes: %v", err)
 	}
 	routeByID := make(map[int64]sqlc.GetDeviceCommandRoutesRow, len(rows))

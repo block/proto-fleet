@@ -1,5 +1,6 @@
 import SettingsRow from "../SettingsRow";
 import { useNetworkInfo } from "@/protoOS/api";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const ContainerNetwork = () => {
   const { data, error } = useNetworkInfo({ poll: false });
@@ -17,7 +18,7 @@ const ContainerNetwork = () => {
       </h3>
       {rows.map(([label, value]) => (
         <SettingsRow key={label} label={label}>
-          {error ? "—" : value || "—"}
+          {error ? INACTIVE_PLACEHOLDER : value || INACTIVE_PLACEHOLDER}
         </SettingsRow>
       ))}
     </section>

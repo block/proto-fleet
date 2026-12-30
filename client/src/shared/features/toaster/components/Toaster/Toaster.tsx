@@ -21,7 +21,7 @@ const Toaster = () => {
   }, [toasts]);
 
   useEffect(() => {
-    ToastsObserver.subscribe((data) => {
+    return ToastsObserver.subscribe((data) => {
       if (data.action == ACTIONS.push) {
         setToasts((prev) => [...prev, data.toast]);
       } else if (data.action == ACTIONS.remove) {

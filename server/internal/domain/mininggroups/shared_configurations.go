@@ -49,7 +49,7 @@ func (s *Service) ExecutePoolConfiguration(ctx context.Context, orgID int64, ope
 		ctx = poolconfigurations.WithLifecycleTransition(ctx, first.LifecycleID.UUID)
 	}
 	scope := poolconfigurations.Scope{OrganizationID: orgID, AccountID: first.AccountID.Int64}
-	ctx, err = poolActorContext(ctx, orgID, first.ActorID, first.ExternalAccountID)
+	ctx, err = hostedaccounts.WithPoolOperationIdentity(ctx, s.queries, orgID, first.ActorID, first.ExternalAccountID, operationID)
 	if err != nil {
 		return err
 	}
@@ -282,13 +282,14 @@ func (s *Service) groupCredentials(ctx context.Context, q sqlc.Querier, orgID, d
 
 // Every new mutation rechecks the initiating user's current account authority,
 // ownership and exact physical installation. Receipt polling stays read-only.
-func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState) (bool, error) {
+// Record the reviewed boards separately from retained controller-wide intent.
+func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, reviewedTargets map[string]string) (bool, error) {
 	targets, err := q.ListPoolGroupAttemptTargets(ctx, sqlc.ListPoolGroupAttemptTargetsParams{OrganizationID: row.OrganizationID, PhysicalAttemptID: row.AttemptID})
 	if err != nil {
 		return false, err
 	}
 	if len(targets) == 0 {
-		return s.authorizeRemovalWorkflow(ctx, q, row, nil)
+		return s.authorizeRemovalWorkflow(ctx, q, row, nil, reviewedTargets)
 	}
 	for _, target := range targets {
 		work, err := q.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: row.OrganizationID, OperationID: target.OperationID, TargetKind: target.TargetKind, TargetID: target.TargetID})
@@ -302,7 +303,7 @@ func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, r
 		if work.LifecycleID.Valid {
 			lifecycleCtx = poolconfigurations.WithLifecycleTransition(ctx, work.LifecycleID.UUID)
 		}
-		actorCtx, err := poolActorContext(lifecycleCtx, row.OrganizationID, target.ActorID, target.ExternalAccountID)
+		actorCtx, err := hostedaccounts.WithPoolOperationIdentity(lifecycleCtx, q, row.OrganizationID, target.ActorID, target.ExternalAccountID, target.OperationID)
 		if err != nil {
 			return true, err
 		}
@@ -339,6 +340,10 @@ func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, r
 		if len(boards) != 1 || boards[0].MacAddress != saved.Board.MAC || boards[0].DeviceID != row.DeviceID || boards[0].WorkerName != saved.Board.WorkerName || boards[0].WorkerNameSet != saved.Board.WorkerNameSet || boards[0].WorkerNameMode != saved.Board.WorkerNameMode || boards[0].InheritedWorkerName != saved.Board.InheritedWorkerName {
 			return true, newWorkflowChangedError("Board installation or worker settings changed. Review the boards again.")
 		}
+		if _, duplicate := reviewedTargets[saved.Board.MAC]; duplicate || !target.GroupSnapshotID.Valid || target.GroupSnapshotID.String == "" {
+			return true, newWorkflowChangedError("Board assignment changed. Review the boards again.")
+		}
+		reviewedTargets[saved.Board.MAC] = target.GroupSnapshotID.String
 	}
 	return true, nil
 }
@@ -415,7 +420,7 @@ func (s *Service) authorizeWorkflowBoards(ctx context.Context, q sqlc.Querier, r
 		return err
 	}
 	if len(authority) == 0 {
-		_, err := s.authorizeRemovalWorkflow(ctx, q, row, boards)
+		_, err := s.authorizeRemovalWorkflow(ctx, q, row, boards, nil)
 		return err
 	}
 	actor := authority[0]
@@ -429,7 +434,7 @@ func (s *Service) authorizeWorkflowBoards(ctx context.Context, q sqlc.Querier, r
 	if work.LifecycleID.Valid {
 		ctx = poolconfigurations.WithLifecycleTransition(ctx, work.LifecycleID.UUID)
 	}
-	actorCtx, err := poolActorContext(ctx, row.OrganizationID, actor.ActorID, actor.ExternalAccountID)
+	actorCtx, err := hostedaccounts.WithPoolOperationIdentity(ctx, q, row.OrganizationID, actor.ActorID, actor.ExternalAccountID, actor.OperationID)
 	if err != nil {
 		return err
 	}
@@ -484,7 +489,7 @@ func (s *Service) authorizeAffectedWorkflowBoards(ctx context.Context, q sqlc.Qu
 		return err
 	}
 	if len(authority) == 0 {
-		removal, err := s.authorizeRemovalWorkflow(ctx, q, row, nil)
+		removal, err := s.authorizeRemovalWorkflow(ctx, q, row, nil, nil)
 		if err != nil || !removal {
 			return err
 		}

@@ -7,8 +7,11 @@ import { AsicMetricProvider, type SelectedMetric } from "./AsicMetricContext";
 import BoardHistorySection from "./BoardHistorySection";
 import FitBoardView from "./FitBoardView";
 import HashboardSelector from "./HashboardSelector";
+import PerformanceTestsPanel from "./PerformanceTestsPanel";
 import { useTelemetry } from "@/protoOS/api";
+import { uniquePerformanceSerial } from "@/protoOS/api/adapters/performanceTests";
 import LocationBreadcrumb from "@/protoOS/components/LocationBreadcrumb/LocationBreadcrumb";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import {
   type Rail,
   type RailEnd,
@@ -36,6 +39,7 @@ import Header from "@/shared/components/Header";
 import { PopoverProvider } from "@/shared/components/Popover";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const pagePadX = "px-6 tablet:px-10 laptop:px-14";
 const pageMarginX = "mx-6 tablet:mx-10 laptop:mx-14";
@@ -50,8 +54,8 @@ type RailReadings = Record<RailReading, Measurement | undefined>;
 
 type HashboardRailProps = {
   rail: Rail;
-  /** Optional centered label (the top rail carries the board serial). */
-  center?: string;
+  identifier?: string;
+  serialNumber?: string;
   readings: RailReadings;
   temperatureUnit: TemperatureUnit;
 };
@@ -60,7 +64,7 @@ type HashboardRailProps = {
  * A labelled rail running alongside the ASIC grid. Which edge names appear and
  * which temperature each end shows come from the device's layout descriptor.
  */
-const HashboardRail = ({ rail, center, readings, temperatureUnit }: HashboardRailProps) => {
+const HashboardRail = ({ rail, identifier, serialNumber, readings, temperatureUnit }: HashboardRailProps) => {
   const endText = (end: RailEnd) => {
     const measurement = readings[end.reading];
 
@@ -72,7 +76,16 @@ const HashboardRail = ({ rail, center, readings, temperatureUnit }: HashboardRai
   return (
     <div className={`${railChrome} justify-between`}>
       <div className={`asic-board-rail-chip ${railChip} pr-4`}>{endText(rail.left)}</div>
-      {center ? <div className={`asic-board-serial asic-board-rail-chip ${railChip} px-4`}>{center}</div> : null}
+      {identifier ? (
+        <div className={`asic-board-serial asic-board-rail-chip ${railChip} px-4`}>
+          {identifier}
+          {serialNumber ? <span className="asic-board-upper-serial"> · S/N {serialNumber}</span> : null}
+        </div>
+      ) : serialNumber ? (
+        <div className={`asic-board-serial asic-board-lower-serial asic-board-rail-chip ${railChip}`}>
+          S/N {serialNumber}
+        </div>
+      ) : null}
       <div className={`asic-board-rail-chip ${railChip} pl-4`}>{endText(rail.right)}</div>
     </div>
   );
@@ -111,6 +124,7 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
 
   // Get hashboard data from store
   const hashboard = useMinerHashboard(serial);
+  const { adapter, isFleetHosted } = useMinerHosting();
 
   // Subscribe only to hardware slice to avoid telemetry updates triggering hashboardList recomputation
   const hardwareHashboards = useHashboardsHardware();
@@ -119,6 +133,21 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
     () => [...(topology?.hashboards.values() ?? [])].find((board) => board.identity.value === serial),
     [topology, serial],
   );
+
+  const connectionGeneration = useMinerStore((state) => state.connectionGeneration);
+  const boards = useMinerStore((state) => state.hardware.hashboards);
+  const reportedSerial =
+    currentBoard?.identity.kind === "mac" ? boards.get(currentBoard.id)?.serialNumber?.trim() : undefined;
+  const boardSerial = useMemo(() => {
+    if (!adapter?.performanceTests || isFleetHosted || currentBoard?.identity.kind !== "mac") return;
+    return uniquePerformanceSerial(
+      currentBoard.identity.value,
+      Array.from(boards.values(), (board) => ({
+        macAddress: board.identity.kind === "mac" ? board.identity.value : undefined,
+        serial: board.serialNumber,
+      })),
+    );
+  }, [adapter, isFleetHosted, currentBoard, boards]);
 
   // Memoize hashboard list - only recreate when hardware changes, not on telemetry updates
   const hashboardList = useMemo(() => {
@@ -158,7 +187,7 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
     };
     return layout.detailStats.map(({ metric, label }) => ({
       label,
-      value: metric === "efficiency" && efficiency === null ? "—" : formatValue(measurements[metric]),
+      value: metric === "efficiency" && efficiency === null ? INACTIVE_PLACEHOLDER : formatValue(measurements[metric]),
       units: measurements[metric]?.units,
     }));
   }, [hashboard, layout, temperatureUnit]);
@@ -184,7 +213,13 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
   );
 
   const topRail = (
-    <HashboardRail rail={layout.rails.top} center={serial} readings={railReadings} temperatureUnit={temperatureUnit} />
+    <HashboardRail
+      rail={layout.rails.top}
+      identifier={serial}
+      serialNumber={reportedSerial}
+      readings={railReadings}
+      temperatureUnit={temperatureUnit}
+    />
   );
   const table = (
     <AsicMetricProvider selectedMetric={selectedMetric}>
@@ -293,6 +328,14 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
     currentBoard?.identity.kind === "mac" ? (
       <div className={clsx(pagePadX, "pb-10")}>
         <BoardHistorySection mac={currentBoard.identity.value} />
+        {boardSerial && adapter?.performanceTests ? (
+          <PerformanceTestsPanel
+            key={`${connectionGeneration}/${currentBoard.id}/${boardSerial}`}
+            mac={currentBoard.identity.value}
+            serial={boardSerial}
+            service={adapter.performanceTests}
+          />
+        ) : null}
       </div>
     ) : null;
 
@@ -311,7 +354,12 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
         bottomRail={
           layout.rails.bottom ? (
             <div className="pt-2">
-              <HashboardRail rail={layout.rails.bottom} readings={railReadings} temperatureUnit={temperatureUnit} />
+              <HashboardRail
+                rail={layout.rails.bottom}
+                serialNumber={reportedSerial}
+                readings={railReadings}
+                temperatureUnit={temperatureUnit}
+              />
             </div>
           ) : null
         }

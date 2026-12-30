@@ -21,12 +21,13 @@ import { PoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/
 import { getMinerBuildingLabel, getMinerRackLabel, getMinerSiteLabel } from "@/protoFleet/utils/minerPlacement";
 import { type ColConfig } from "@/shared/components/List/types";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 type CreateMinerColConfigParams = {
   onOpenStatusFlow: (deviceIdentifier: string) => void;
   onOpenFirmwareHistory?: (deviceIdentifier: string) => void;
   availableGroups: DeviceSet[];
-  errorsLoaded: boolean;
+  errorsLoaded: boolean | "unavailable";
   /** Ref to avoid recreating the column config on every miners change. Read at render time. */
   minersRef: MutableRefObject<Record<string, MinerStateSnapshot>>;
   /** Ref to avoid recreating the column config on every callback change. Read at render time. */
@@ -100,6 +101,10 @@ const createMinerColConfig = ({
     component: (device: DeviceListItem) => <MinerMacAddress miner={device.miner} />,
     width: "w-[160px]",
   },
+  [minerCols.serialNumber]: {
+    component: (device: DeviceListItem) => <span>{device.miner.serialNumber || INACTIVE_PLACEHOLDER}</span>,
+    width: "w-[176px]",
+  },
   [minerCols.ipAddress]: {
     component: (device: DeviceListItem) => <MinerIpAddress miner={device.miner} />,
     width: "w-24",
@@ -108,7 +113,7 @@ const createMinerColConfig = ({
     component: (device: DeviceListItem) => (
       <MinerStatusCell
         device={device}
-        errorsLoaded={errorsLoaded}
+        errorsLoaded={errorsLoaded !== false}
         onOpenStatusFlow={onOpenStatusFlow}
         isRefreshing={device.isRefreshing}
       />

@@ -12,10 +12,6 @@ import (
 
 func TestFleetdBareInvocationSelectsServerCommand(t *testing.T) {
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
 encrypt:
   service-master-key: "test-master-key"
 http:

@@ -36,11 +36,11 @@ describe("adapter probe response parsing", () => {
   test("preserves an unrecognized MDK v2 product", () => {
     expect(
       mdkV2Definition.probe.parseResponse({
-        info: { id: "unknown-1", version: "v2.0.0", product: "Frigate" },
+        info: { id: "unknown-1", version: "v2.0.0", product: "S1" },
       }),
     ).toEqual({
       deviceId: "unknown-1",
-      product: "Frigate",
+      product: "S1",
       reportedVersion: "v2.0.0",
     });
   });
@@ -57,6 +57,20 @@ describe("adapter probe response parsing", () => {
       reportedVersion: "v2",
     });
     expect(definition.probe.parseResponse({ info: { version: "v2", product: "R2" } })).toBeUndefined();
+  });
+
+  test("recognizes the CT1 identities that discovery accepts", () => {
+    const definition = createMdkV2Ct1Definition(() => ct1Adapter);
+    expect(definition.probe.parseResponse({ info: { id: "c-1", version: "v2", product: "Frigate" } })).toEqual({
+      deviceId: "c-1",
+      product: "Frigate",
+      reportedVersion: "v2",
+    });
+    expect(definition.probe.parseResponse({ info: { version: "v2", product: "Other", model: "CT1" } })).toEqual({
+      deviceId: undefined,
+      product: "Other",
+      reportedVersion: "v2",
+    });
   });
 
   test("recognizes the MDK v1 system-info envelope", () => {

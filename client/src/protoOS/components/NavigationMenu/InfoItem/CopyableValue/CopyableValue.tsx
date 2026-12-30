@@ -1,8 +1,7 @@
 import { Copy } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import Button, { sizes, variants } from "@/shared/components/Button";
-import { pushToast, STATUSES } from "@/shared/features/toaster";
-import { copyToClipboard } from "@/shared/utils/utility";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 
 export interface CopyableValueProps {
   // Field name for the button's accessible name and the toast message.
@@ -28,9 +27,10 @@ const CopyableValue = ({ label, value }: CopyableValueProps) => {
           ariaLabel={`Copy ${label} ${value}`}
           className="-m-1 p-1"
           onClick={() => {
-            void copyToClipboard(value)
-              .then(() => pushToast({ message: `${label} copied to clipboard`, status: STATUSES.success }))
-              .catch(() => pushToast({ message: `Failed to copy ${label}`, status: STATUSES.error }));
+            void copyToClipboardWithToast(value, {
+              copied: `${label} copied to clipboard`,
+              failed: `Failed to copy ${label}`,
+            });
           }}
         />
       </span>

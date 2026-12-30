@@ -5,8 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -17,10 +20,9 @@ import (
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 )
 
-// Board history follows Frigate's HashboardService event and recovery
-// evidence reads. Each board has a deterministic fault episode every
-// boardEpisodeInterval, offset per slot, so history is stable across restarts
-// and different boards show different times.
+// Board history models how the controller software serves HashboardService
+// events and recovery evidence. Each board has a fault every boardEpisodeInterval.
+// A fixed offset per slot keeps the times distinct and stable across restarts.
 const (
 	boardEpisodeInterval   = 9 * time.Hour
 	boardEpisodeBackfill   = 40 * 24 * time.Hour
@@ -82,9 +84,9 @@ func (s *ContainerState) boardEpisodes(board *Hashboard, start, end time.Time) [
 	}
 }
 
-// boardEventWindow mirrors Frigate's eventWindow: a missing bound is filled
-// from the default span, a span over seven days keeps the end and moves the
-// start, and the window is half-open.
+// boardEventWindow follows eventWindow in the controller software. It uses
+// the default span for a missing bound. For spans over seven days, it moves
+// the start and keeps the end. The window is half-open.
 func boardEventWindow(window *mdk.TimeRange, now time.Time) (time.Time, time.Time, error) {
 	start, end := window.GetStart(), window.GetEnd()
 	switch {
@@ -107,10 +109,10 @@ func boardEventWindow(window *mdk.TimeRange, now time.Time) (time.Time, time.Tim
 
 func inWindow(at, start, end time.Time) bool { return !at.Before(start) && at.Before(end) }
 
-// boardEvents builds Frigate's merged event list. Like Frigate, error and
-// last-shutdown causes aggregate per cause within the window, counting health
-// samples, and the current isolation record is appended whatever the window.
-func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) []*mdk.HashboardEvent {
+// boardEvents merges events as the controller software does. It counts health
+// samples per error or last-shutdown cause within the window. It appends the
+// current isolation record regardless of the window.
+func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) ([]*mdk.HashboardEvent, *mdk.HashboardEventSources) {
 	now := s.now()
 	end = minTime(end, now)
 	var events []*mdk.HashboardEvent
@@ -176,6 +178,25 @@ func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) []*
 			Detail: fmt.Sprintf("error %s reported %d times", cause, agg.count),
 		})
 	}
+	sources := &mdk.HashboardEventSources{
+		RecoveryComplete:        boardHistoryScenario() != "evidence-unavailable",
+		FirmwareFlashesComplete: true,
+		FirmwareServersRead:     []string{s.ServerID},
+	}
+	if sources.RecoveryComplete {
+		for _, snapshot := range s.boardEvidence(board) {
+			if inWindow(snapshot.Summary.CapturedAt.AsTime(), start, end) {
+				events = append(events, recoveryEvent(snapshot.Summary))
+			}
+		}
+	}
+	for _, job := range s.firmware.jobs {
+		for _, target := range job.Targets {
+			if target.MacAddress == board.MAC && inWindow(target.UpdatedAt.AsTime(), start, end) {
+				events = append(events, firmwareFlashEvent(job, target))
+			}
+		}
+	}
 	sort.SliceStable(events, func(i, j int) bool { return events[i].GetTime().AsTime().Before(events[j].GetTime().AsTime()) })
 	if board.Isolated {
 		events = append(events, &mdk.HashboardEvent{
@@ -183,7 +204,50 @@ func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) []*
 			IsolationReason: "isolated by operator", IsolatedBy: "proto-os", Detail: "hashboard is isolated",
 		})
 	}
-	return events
+	return events, sources
+}
+
+func recoveryEvent(summary *mdk.RecoveryEvidenceSummary) *mdk.HashboardEvent {
+	kind := mdk.HashboardEventType_HASHBOARD_EVENT_TYPE_POWER_RECOVERY
+	outcome := mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_UNSPECIFIED
+	switch summary.Trigger {
+	case "ready_recovery":
+		kind = mdk.HashboardEventType_HASHBOARD_EVENT_TYPE_READY_RECOVERY
+		outcome = mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_ENDED
+	case "power_recovery":
+		outcome = mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_RESTORED
+	case "power_recovery_capture_only":
+		outcome = mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY
+	}
+	return &mdk.HashboardEvent{
+		Time: summary.CapturedAt, Type: kind,
+		RecoveryEpisode: &mdk.HashboardRecoveryEpisode{
+			EpisodeId: summary.EpisodeId, Causes: summary.Causes, Outcome: outcome, EvidenceCaptured: true,
+		},
+	}
+}
+
+func firmwareFlashEvent(job *mdk.FirmwareUpdate, target *mdk.FirmwareUpdateTarget) *mdk.HashboardEvent {
+	outcome := mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_UNSPECIFIED
+	switch target.Status {
+	case mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_SUCCEEDED:
+		outcome = mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_SUCCEEDED
+	case mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_SKIPPED_UP_TO_DATE:
+		outcome = mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_UP_TO_DATE
+	case mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_FAILED:
+		outcome = mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED
+	case mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_QUEUED, mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_FLASHING:
+		if job.CompletedAt == nil {
+			outcome = mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_IN_PROGRESS
+		}
+	}
+	return &mdk.HashboardEvent{
+		Time: target.UpdatedAt, Type: mdk.HashboardEventType_HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH,
+		FirmwareFlash: &mdk.HashboardFirmwareFlash{
+			TaskId: job.TaskId, ServerId: job.ServerId, Outcome: outcome, Reason: target.Reason,
+			FromVersion: target.FromVersion, ToVersion: target.ToVersion,
+		},
+	}
 }
 
 func (s *ContainerState) getHashboardEvents(req *mdk.GetHashboardEventsRequest) (*mdk.GetHashboardEventsResponse, error) {
@@ -203,15 +267,18 @@ func (s *ContainerState) getHashboardEvents(req *mdk.GetHashboardEventsRequest) 
 	if err != nil {
 		return nil, err
 	}
+	events, sources := s.boardEvents(board, start, end)
 	return &mdk.GetHashboardEventsResponse{
 		MacAddress:      board.MAC,
-		Events:          s.boardEvents(board, start, end),
+		Events:          events,
+		EventSources:    sources,
 		EffectiveWindow: &mdk.TimeRange{Start: timestamppb.New(start), End: timestamppb.New(end)},
 	}, nil
 }
 
-// boardEvidence returns the board's retained snapshots, newest first. Every
-// third episode captured one; Frigate keeps 30 days and ten per board.
+// boardEvidence returns a present board's retained snapshots, newest first:
+// those captured in its current slot, then those kept from earlier slots. Every
+// third episode has one. Caller must hold s.mu.
 func (s *ContainerState) boardEvidence(board *Hashboard) []*mdk.GetRecoveryEvidenceResponse {
 	now := s.now()
 	var out []*mdk.GetRecoveryEvidenceResponse
@@ -219,16 +286,58 @@ func (s *ContainerState) boardEvidence(board *Hashboard) []*mdk.GetRecoveryEvide
 	for i := len(episodes) - 1; i >= 0 && len(out) < evidencePerBoard; i-- {
 		episode := episodes[i]
 		captured := episode.start.Add(boardEpisodeFault).Add(30 * time.Second)
-		if episode.index%3 != 0 || captured.After(now) || captured.Before(now.Add(-evidenceRetention)) {
+		if episode.index%3 != 0 || captured.After(now) || !captured.After(board.SeatedAt) {
 			continue
 		}
 		out = append(out, s.evidenceSnapshot(board, episode, captured))
 	}
-	return out
+	return s.retainedEvidence(append(out, s.keptEvidence[board.MAC]...))
+}
+
+// retainedEvidence applies the controller software's retention to one board's
+// snapshots: at most ten, for up to 30 days.
+func (s *ContainerState) retainedEvidence(snapshots []*mdk.GetRecoveryEvidenceResponse) []*mdk.GetRecoveryEvidenceResponse {
+	oldest := s.now().Add(-evidenceRetention)
+	snapshots = slices.DeleteFunc(slices.Clone(snapshots), func(snapshot *mdk.GetRecoveryEvidenceResponse) bool {
+		return snapshot.GetSummary().GetCapturedAt().AsTime().Before(oldest)
+	})
+	return snapshots[:min(len(snapshots), evidencePerBoard)]
+}
+
+// evidenceOf returns the snapshots for one identifier. The controller software
+// selects them by MAC address and does not check that the board is present. A
+// removed board keeps its snapshots, and an address without snapshots gives an
+// empty list. Only a serial number must belong to a present board.
+func (s *ContainerState) evidenceOf(identifier string) ([]*mdk.GetRecoveryEvidenceResponse, error) {
+	if board := s.findBoard(identifier); board != nil {
+		return s.boardEvidence(board), nil
+	}
+	mac, err := net.ParseMAC(identifier)
+	if err != nil {
+		return nil, notFoundf("unknown hashboard %q", identifier)
+	}
+	return s.retainedEvidence(s.keptEvidence[strings.ToUpper(mac.String())]), nil
+}
+
+// allEvidence returns the snapshots of every board, present or removed.
+func (s *ContainerState) allEvidence() []*mdk.GetRecoveryEvidenceResponse {
+	var all []*mdk.GetRecoveryEvidenceResponse
+	for _, board := range s.boardsByMAC {
+		all = append(all, s.boardEvidence(board)...)
+	}
+	for mac, kept := range s.keptEvidence {
+		if s.boardsByMAC[mac] == nil {
+			all = append(all, s.retainedEvidence(kept)...)
+		}
+	}
+	return all
 }
 
 func (s *ContainerState) evidenceSnapshot(board *Hashboard, episode boardEpisode, captured time.Time) *mdk.GetRecoveryEvidenceResponse {
-	digest := sha256.Sum256([]byte(fmt.Sprintf("%s/evidence/%d", board.MAC, episode.index)))
+	// Episodes are numbered per slot. A moved board can have the same number in
+	// two slots, so its identifiers name the slot too.
+	episodeID := fmt.Sprintf("episode-%d-%d-%d-%d", board.TankID, board.ModuleNum, board.SlotIndex+1, episode.index)
+	digest := sha256.Sum256([]byte(board.MAC + "/evidence/" + episodeID))
 	id := fmt.Sprintf("%x-%x-%x-%x-%x", digest[0:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])
 	// Only every third episode captures evidence, so rotate by capture.
 	trigger := evidenceTriggers[(episode.index/3)%len(evidenceTriggers)]
@@ -265,7 +374,7 @@ func (s *ContainerState) evidenceSnapshot(board *Hashboard, episode boardEpisode
 	payload, _ := json.Marshal(document)
 	return &mdk.GetRecoveryEvidenceResponse{
 		Summary: &mdk.RecoveryEvidenceSummary{
-			EvidenceId: id, EpisodeId: fmt.Sprintf("episode-%d", episode.index), MacAddress: board.MAC,
+			EvidenceId: id, EpisodeId: episodeID, MacAddress: board.MAC,
 			Trigger: trigger, Causes: []mdk.HashboardErrorCause{episode.cause}, CapturedAt: timestamppb.New(captured),
 			CapturedBy: s.ServerID, Truncated: truncated, PayloadBytes: uint32(len(payload)),
 		},
@@ -283,24 +392,19 @@ func (s *ContainerState) listRecoveryEvidence(req *mdk.ListRecoveryEvidenceReque
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	boards := make([]*Hashboard, 0, len(s.boardsByMAC))
-	if req.GetIdentifier() != "" {
-		board := s.findBoard(req.GetIdentifier())
-		if board == nil {
-			return nil, notFoundf("unknown hashboard %q", req.GetIdentifier())
-		}
-		boards = append(boards, board)
+	var snapshots []*mdk.GetRecoveryEvidenceResponse
+	if identifier := strings.TrimSpace(req.GetIdentifier()); identifier == "" {
+		snapshots = s.allEvidence()
 	} else {
-		for _, board := range s.boardsByMAC {
-			boards = append(boards, board)
+		var err error
+		if snapshots, err = s.evidenceOf(identifier); err != nil {
+			return nil, err
 		}
 	}
 	var all []*mdk.RecoveryEvidenceSummary
-	for _, board := range boards {
-		for _, snapshot := range s.boardEvidence(board) {
-			if req.GetEpisodeId() == "" || snapshot.GetSummary().GetEpisodeId() == req.GetEpisodeId() {
-				all = append(all, snapshot.GetSummary())
-			}
+	for _, snapshot := range snapshots {
+		if req.GetEpisodeId() == "" || snapshot.GetSummary().GetEpisodeId() == req.GetEpisodeId() {
+			all = append(all, snapshot.GetSummary())
 		}
 	}
 	sort.Slice(all, func(i, j int) bool {
@@ -322,11 +426,9 @@ func (s *ContainerState) getRecoveryEvidence(req *mdk.GetRecoveryEvidenceRequest
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, board := range s.boardsByMAC {
-		for _, snapshot := range s.boardEvidence(board) {
-			if snapshot.GetSummary().GetEvidenceId() == req.GetEvidenceId() {
-				return snapshot, nil
-			}
+	for _, snapshot := range s.allEvidence() {
+		if snapshot.GetSummary().GetEvidenceId() == req.GetEvidenceId() {
+			return snapshot, nil
 		}
 	}
 	return nil, notFoundf("recovery evidence %q not found", req.GetEvidenceId())

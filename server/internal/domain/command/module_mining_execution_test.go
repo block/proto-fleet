@@ -60,3 +60,15 @@ func TestModuleMiningExecutionRejectsReplacedRetiredMovedAndStaleIdentities(t *t
 		require.Equal(t, 2, controller.writes)
 	}
 }
+
+func TestModuleMiningExecutionRejectsModeChangedAfterQueueing(t *testing.T) {
+	svc, conn, deviceID, _, tank := setupTankMiningExecution(t)
+	var moduleID int64
+	require.NoError(t, conn.QueryRowContext(t.Context(), `INSERT INTO container_module(tank_id,position,reported_id,identity_confirmed,first_seen_at,last_seen_at,state) VALUES($1,2,'module-a',true,now(),now(),'active') RETURNING id`, tank.TankIDs[0]).Scan(&moduleID))
+	payload := scopedMiningPayload{TankMiningRequest: sdk.TankMiningRequest{Mining: new(false)}, OrgID: tank.OrgID, ModuleIDs: []int64{moduleID}, Modules: []sdk.ModuleMiningTarget{{Tank: 1, Module: 2, ReportedID: "module-a"}}}
+	controller := &executionModuleController{}
+	_, err := conn.ExecContext(t.Context(), `INSERT INTO container_mining_group_state(device_id,organization_id,observed,observed_at) VALUES($1,$2,'{"supported":true,"enabled":true}',now())`, deviceID, tank.OrgID)
+	require.NoError(t, err)
+	require.ErrorContains(t, svc.executeModuleMining(t.Context(), deviceID, tank.OrgID, payload, controller), "review the affected group")
+	require.Zero(t, controller.writes)
+}

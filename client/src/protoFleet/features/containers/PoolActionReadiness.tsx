@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { isCurrentObservation } from "./moduleDetail";
+import { isCurrentObservation } from "./observationFreshness";
 import { miningGroupsClient } from "@/protoFleet/api/clients";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import Modal from "@/shared/components/Modal";

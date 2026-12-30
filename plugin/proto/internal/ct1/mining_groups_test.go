@@ -273,3 +273,16 @@ func TestDefaultReviewFingerprintDetectsRedactedChanges(t *testing.T) {
 	require.Equal(t, before.Group.Pools, after.Group.Pools)
 	require.NotEqual(t, before.Group.DefaultURLFingerprint, after.Group.DefaultURLFingerprint)
 }
+
+func TestMiningGroupsSelectionFailureIsNotDispatched(t *testing.T) {
+	stub := &groupsServer{}
+	device := newMiningGroupsTestDevice(t, stub)
+	device.info.Endpoints = []sdk.DeviceEndpoint{{DeviceKey: "pair"}}
+	device.clients[0].system = mdk.NewSystemServiceClient(device.clients[0].conn)
+	_, err := device.MiningGroups(t.Context(), sdk.MiningGroupRequest{Action: "start", GroupID: "g", Revision: 1, Key: "selection-failure"})
+	require.Error(t, err)
+	require.Nil(t, stub.intent)
+	evidence := sdk.WriteEvidence(err)
+	require.Equal(t, sdk.WriteNotDispatched, evidence.GetReason())
+	require.Equal(t, string(sdk.WriteStageBackendSelection), evidence.GetMetadata()["stage"])
+}

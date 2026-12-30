@@ -21,7 +21,7 @@ import {
   PairingStatus,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
-import type { SingleMinerRouteState } from "@/protoFleet/components/SingleMinerWrapper/routeState";
+import type { EmbeddedViewRouteState } from "@/protoFleet/components/EmbeddedDeviceWrapper/routeState";
 import { useFleetStore } from "@/protoFleet/store";
 
 const { mockMinerListActionBar } = vi.hoisted(() => ({
@@ -201,7 +201,7 @@ const PathDisplay = () => {
 
 const RouteStateDisplay = () => {
   const location = useLocation();
-  const metadata = (location.state as SingleMinerRouteState | undefined)?.singleMinerMetadata;
+  const metadata = (location.state as EmbeddedViewRouteState | undefined)?.singleMinerMetadata;
 
   return (
     <div>
@@ -269,7 +269,10 @@ describe("MinerList", () => {
     expect(screen.queryByRole("button", { name: /reporting|coverage/i })).not.toBeInTheDocument();
   });
 
-  it("opens the native module route from the Miners list", () => {
+  it.each([
+    [true, "/miners/ct1/module/2/5"],
+    [false, "/fleet/miners"],
+  ])("opens the embedded module view only when it is available (%s)", (embeddedWebViewAvailable, path) => {
     renderMinerList(
       {
         onAddMiners: vi.fn(),
@@ -281,13 +284,16 @@ describe("MinerList", () => {
             name: "CT1 module",
             deviceIdentifier: "ct1",
             ancestors: [{ kind: EntityKind.TANK, id: 81n }],
+            tankPosition: 2,
+            position: 5,
+            embeddedWebViewAvailable,
           }),
         ],
       },
       ["/fleet/miners"],
     );
     fireEvent.click(screen.getByText("CT1 module"));
-    expect(screen.getByTestId("path-display")).toHaveTextContent("/containers/ct1/tanks/81/modules/91");
+    expect(screen.getByTestId("path-display")).toHaveTextContent(path);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -295,6 +301,7 @@ describe("MinerList", () => {
     const miner = createMinerSnapshot("A miner");
     renderMinerList({
       onAddMiners: vi.fn(),
+      onExportCsv: vi.fn(),
       minerIds: ["A miner"],
       miners: { "A miner": miner },
       totalMiners: 2,
@@ -551,6 +558,179 @@ describe("MinerList", () => {
     );
   });
 
+  it("expands board matches without selecting parents and respects collapse until the search changes", async () => {
+    const user = userEvent.setup();
+    const fetch = vi.spyOn(fleetInventoryClient, "getModuleHashboards").mockResolvedValue(
+      create(GetModuleHashboardsResponseSchema, {
+        modules: [
+          {
+            moduleId: 7n,
+            slots: [11n, 12n, 99n].map((installationId, index) => ({
+              position: index + 1,
+              occupancy: "occupied",
+              board: { installationId, serial: "duplicate" },
+            })),
+          },
+        ],
+      }),
+    );
+    const view = (matches: bigint[]) => (
+      <MemoryRouter initialEntries={["/?search=duplicate"]}>
+        <MinerList
+          minerIds={[]}
+          miners={{}}
+          errorsByDevice={{}}
+          errorsLoaded
+          getActiveBatches={mockGetActiveBatches}
+          onAddMiners={vi.fn()}
+          totalMiners={2}
+          inventoryMinerCount={0}
+          inventoryItems={[
+            create(InventoryItemSchema, {
+              ref: { kind: EntityKind.MODULE, id: 7n },
+              name: "Module 7",
+              matchingHashboardInstallationIds: matches,
+            }),
+            create(InventoryItemSchema, { ref: { kind: EntityKind.MODULE, id: 8n }, name: "duplicate" }),
+          ]}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view([]));
+    expect(fetch).not.toHaveBeenCalled();
+    rerender(view([11n, 12n, 13n]));
+    const matches = await screen.findAllByRole("row", { name: /search match/ });
+    expect(matches).toHaveLength(2);
+    expect(fetch.mock.calls[0][0]).toEqual({ moduleIds: [7n] });
+    expect(screen.getByRole("row", { name: "Hashboard 3 in Module 7" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("list-row")).toHaveLength(2);
+    await user.click(matches[0]);
+    expect(screen.getByRole("checkbox", { name: "Select module:7" })).not.toBeChecked();
+    expect(screen.queryByTestId("mock-miner-list-action-bar")).toBeNull();
+    rerender(view([12n]));
+    expect(screen.getByRole("row", { name: /search match/ })).toHaveAccessibleName(
+      "Hashboard 2 in Module 7, search match",
+    );
+    await user.click(screen.getByRole("button", { name: "Collapse hashboards for Module 7" }));
+    rerender(view([12n]));
+    expect(screen.queryByTestId("list-child-row")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 7" }));
+    await screen.findByRole("row", { name: /search match/ });
+    await user.click(screen.getByRole("button", { name: "Clear Search miners" }));
+    await waitFor(() => expect(screen.queryByTestId("list-child-row")).toBeNull());
+    fetch.mockRestore();
+  });
+
+  it("keeps manual board expansion while page requests resolve and clears selection on paging", async () => {
+    const user = userEvent.setup();
+    const fetch = vi
+      .spyOn(fleetInventoryClient, "getModuleHashboards")
+      .mockResolvedValue(create(GetModuleHashboardsResponseSchema, { modules: [{ moduleId: 7n }, { moduleId: 8n }] }));
+    const firstPage = [
+      create(InventoryItemSchema, {
+        ref: { kind: EntityKind.MODULE, id: 7n },
+        name: "Module 7",
+        matchingHashboardInstallationIds: [11n],
+      }),
+      create(InventoryItemSchema, {
+        ref: { kind: EntityKind.MODULE, id: 8n },
+        name: "Module 8",
+        embeddedWebViewAvailable: true,
+      }),
+    ];
+    const secondPage = [create(InventoryItemSchema, { ref: { kind: EntityKind.MODULE, id: 9n }, name: "Module 9" })];
+    const view = (currentPage: number, inventoryItems: typeof firstPage) => (
+      <MemoryRouter initialEntries={["/?search=board"]}>
+        <MinerList
+          minerIds={[]}
+          miners={{}}
+          errorsByDevice={{}}
+          errorsLoaded
+          getActiveBatches={mockGetActiveBatches}
+          onAddMiners={vi.fn()}
+          totalMiners={3}
+          pageSize={2}
+          currentPage={currentPage}
+          inventoryItems={inventoryItems}
+        />
+      </MemoryRouter>
+    );
+
+    const { rerender } = render(view(0, firstPage));
+    await user.click(screen.getByRole("button", { name: "Collapse hashboards for Module 7" }));
+    await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 8" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select module:8" }));
+    expect(screen.getByRole("checkbox", { name: "Select module:8" })).toBeChecked();
+    fetch.mockClear();
+
+    // Fleet updates the page index before the next inventory response arrives.
+    rerender(view(1, firstPage));
+    expect(screen.getByRole("button", { name: "Expand hashboards for Module 7" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse hashboards for Module 8" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select module:8" })).not.toBeChecked();
+    expect(fetch).not.toHaveBeenCalled();
+
+    rerender(view(1, secondPage));
+    expect(screen.queryByTestId("list-child-row")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+
+    rerender(view(0, firstPage));
+    expect(screen.getByRole("button", { name: "Expand hashboards for Module 7" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse hashboards for Module 8" })).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toEqual({ moduleIds: [8n] });
+    fetch.mockRestore();
+  });
+
+  it("clears the highlight when a board poll changes the MAC on a matching installation", async () => {
+    vi.useFakeTimers();
+    const response = (macAddress: string) =>
+      create(GetModuleHashboardsResponseSchema, {
+        modules: [
+          {
+            moduleId: 7n,
+            slots: [
+              { position: 1, occupancy: "occupied", board: { installationId: 11n, serial: "board", macAddress } },
+            ],
+          },
+        ],
+      });
+    let macAddress = "aa:bb:cc:dd:ee:01";
+    const fetch = vi.spyOn(fleetInventoryClient, "getModuleHashboards").mockImplementation(async () => {
+      return response(macAddress);
+    });
+    try {
+      renderMinerList(
+        {
+          minerIds: [],
+          onAddMiners: vi.fn(),
+          totalMiners: 1,
+          inventoryItems: [
+            create(InventoryItemSchema, {
+              ref: { kind: EntityKind.MODULE, id: 7n },
+              name: "Module 7",
+              matchingHashboardInstallationIds: [11n],
+            }),
+          ],
+        },
+        ["/?search=AABB.CCDD.EE01"],
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(screen.getByRole("row", { name: "Hashboard 1 in Module 7, search match" })).toBeInTheDocument();
+
+      // Board details change before Fleet refreshes the matching installation IDs.
+      fetch.mockClear();
+      macAddress = "aa:bb:cc:dd:ee:02";
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("row", { name: "Hashboard 1 in Module 7" })).toBeInTheDocument();
+      expect(screen.queryByRole("row", { name: /search match/ })).toBeNull();
+    } finally {
+      fetch.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("expands a module by keyboard into three read-only slots and preserves expansion through refresh", async () => {
     const user = userEvent.setup();
     const fetch = vi.spyOn(fleetInventoryClient, "getModuleHashboards").mockResolvedValue(
@@ -562,7 +742,13 @@ describe("MinerList", () => {
               {
                 position: 1,
                 occupancy: "occupied",
-                board: { hashboardId: 20n, state: "hashing", serial: "board-A", hashrateHs: 100e12 },
+                board: {
+                  hashboardId: 20n,
+                  state: "hashing",
+                  serial: "board-A",
+                  macAddress: "aa:bb:cc:00:00:01",
+                  hashrateHs: 100e12,
+                },
               },
               { position: 2, occupancy: "empty" },
               { position: 3, occupancy: "unknown" },
@@ -603,7 +789,10 @@ describe("MinerList", () => {
     const button = screen.getByRole("button", { name: "Expand hashboards for Module 7" });
     button.focus();
     await user.keyboard("{Enter}");
-    await screen.findByText("Hashboard 1 - board-A");
+    const occupiedRow = () => within(screen.getByRole("row", { name: "Hashboard 1 in Module 7" }));
+    await within(occupiedRow().getByTestId("serialNumber")).findByText("board-A");
+    expect(occupiedRow().getByTestId("macAddress")).toHaveTextContent(/^aa:bb:cc:00:00:01$/);
+    expect(occupiedRow().getByTestId("name")).toHaveTextContent(/^Hashboard 1$/);
     expect(screen.getAllByTestId("list-child-row")).toHaveLength(3);
     expect(screen.getByText("Empty slot")).toBeInTheDocument();
     expect(
@@ -622,7 +811,13 @@ describe("MinerList", () => {
     await user.click(screen.getByRole("button", { name: "Collapse hashboards for Module 7" }));
     expect(screen.queryAllByTestId("list-child-row")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 7" }));
-    await screen.findByText("Hashboard 1 - board-A");
+    await screen.findByText("board-A");
+    await user.click(screen.getByRole("button", { name: "Manage columns" }));
+    await user.click(screen.getByRole("checkbox", { name: "Toggle Serial number column" }));
+    await user.click(screen.getByTestId("manage-columns-save-button"));
+    expect(occupiedRow().queryByTestId("serialNumber")).not.toBeInTheDocument();
+    expect(occupiedRow().getByTestId("macAddress")).toHaveTextContent(/^aa:bb:cc:00:00:01$/);
+    expect(occupiedRow().getByTestId("name")).toHaveTextContent(/^Hashboard 1$/);
     await user.click(screen.getByRole("button", { name: "Next test page" }));
     expect(screen.queryAllByTestId("list-child-row")).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Back test page" }));
@@ -708,7 +903,7 @@ describe("MinerList", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(within(rows[0]).getByRole("button", { name: "Retry hashboards" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry hashboards" }));
-    await screen.findByText("Hashboard 1 - board-A");
+    await screen.findByText("board-A");
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText("Board identity conflict")).toBeInTheDocument();
@@ -717,19 +912,19 @@ describe("MinerList", () => {
     expect(details).toHaveTextContent("Hashboard · Fault");
     await user.click(screen.getByRole("button", { name: "Done" }));
     await user.click(screen.getByRole("button", { name: "Expand hashboards for Module 8" }));
-    expect(screen.getByText("Hashboard 1 - board-A")).toBeInTheDocument();
+    expect(screen.getByText("board-A")).toBeInTheDocument();
     expect(screen.getByText("Hashboard 1 failure")).toBeInTheDocument();
     expect(screen.getAllByTestId("list-child-row")).toHaveLength(6);
     await act(async () => finishBatch(response("board-A")));
     expect(await screen.findByRole("alert")).toHaveTextContent("Hashboards unavailable");
-    expect(screen.getByText("Hashboard 1 - board-A")).toBeInTheDocument();
+    expect(screen.getByText("board-A")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry hashboards" }));
-    await screen.findByText("Hashboard 1 - replacement-board");
-    expect(screen.queryByText("Hashboard 1 - board-A")).not.toBeInTheDocument();
+    await screen.findByText("replacement-board");
+    expect(screen.queryByText("board-A")).not.toBeInTheDocument();
     fetch.mockRestore();
   });
 
-  it.each(["tank=7", "container=9", "container=9&container=10&tank=7"])(
+  it.each(["tank=7", "container=9", "container=9&container=10&tank=7", "pool-config=alpha&pool-config=beta"])(
     "preserves ancestor scope when applying filters (%s)",
     async (ancestor) => {
       const user = userEvent.setup();
@@ -741,6 +936,31 @@ describe("MinerList", () => {
       ancestor.split("&").forEach((param) => expect(screen.getByTestId("path-display")).toHaveTextContent(param));
     },
   );
+
+  it("selects and clears Pool Config without losing the existing filters", async () => {
+    const user = userEvent.setup();
+    renderMinerList(
+      {
+        minerIds: ["miner"],
+        totalMiners: 1,
+        onAddMiners: vi.fn(),
+        availablePoolConfigurations: [
+          { id: "alpha", label: "Alpha pool" },
+          { id: "beta", label: "Beta pool" },
+        ],
+      },
+      ["/?status=offline&sort=pool-config&dir=asc"],
+    );
+    await user.click(screen.getByRole("button", { name: "Add Filter" }));
+    await user.click(screen.getByText("Pool Config", { exact: true, selector: "button *" }));
+    await user.click(screen.getByText("Alpha pool", { exact: true }));
+    await waitFor(() => expect(screen.getByTestId("path-display")).toHaveTextContent("pool-config=alpha"));
+    expect(screen.getByTestId("path-display")).toHaveTextContent("status=offline");
+    expect(screen.getByTestId("path-display")).toHaveTextContent("sort=pool-config");
+    await user.click(screen.getByRole("button", { name: "Clear Pool Config filter" }));
+    await waitFor(() => expect(screen.getByTestId("path-display")).not.toHaveTextContent("pool-config=alpha"));
+    expect(screen.getByTestId("path-display")).toHaveTextContent("status=offline");
+  });
 
   it("selects and clears containers while preserving tank, search, sort, and view state", async () => {
     const user = userEvent.setup();
@@ -968,6 +1188,17 @@ describe("MinerList", () => {
   });
 
   describe("export csv", () => {
+    it.each(["/?pool-config=alpha", "/?sort=pool-config", "/?container=1"])(
+      "hides desktop and mobile export controls without a callback (%s)",
+      async (url) => {
+        const user = userEvent.setup();
+        renderMinerList({ minerIds: ["m1"], totalMiners: 1, onAddMiners: vi.fn(), onExportCsv: undefined }, [url]);
+        expect(screen.queryByRole("button", { name: /Export.*CSV/ })).not.toBeInTheDocument();
+        await user.click(screen.getByTestId("overflow-menu-trigger"));
+        expect(screen.getByTestId("list-header-action-sheet-content")).not.toHaveTextContent(/Export.*CSV/);
+      },
+    );
+
     it("renders an export button and calls the export handler", async () => {
       const user = userEvent.setup();
       const onExportCsv = vi.fn();
@@ -992,6 +1223,7 @@ describe("MinerList", () => {
         minerIds: ["m1"],
         totalMiners: 1,
         onAddMiners: vi.fn(),
+        onExportCsv: vi.fn(),
         exportCsvLoading: true,
         loading: false,
       });
@@ -1006,6 +1238,7 @@ describe("MinerList", () => {
           minerIds: [],
           totalMiners: 0,
           onAddMiners: vi.fn(),
+          onExportCsv: vi.fn(),
           loading: false,
         },
         ["/?status=hashing"],
@@ -1016,6 +1249,25 @@ describe("MinerList", () => {
   });
 
   describe("manage columns", () => {
+    it("shows miner serial numbers independently of MAC addresses", async () => {
+      const user = userEvent.setup();
+      const miner = createMinerSnapshot("m1");
+      miner.serialNumber = "MINER-01";
+      miner.macAddress = "aa:bb:cc:00:00:01";
+      renderMinerList({ minerIds: ["m1"], miners: { m1: miner }, totalMiners: 1, onAddMiners: vi.fn() });
+
+      expect(screen.getByText("Serial number")).toBeInTheDocument();
+      expect(screen.getByTestId("serialNumber")).toHaveTextContent("MINER-01");
+      await user.click(screen.getByRole("button", { name: "Manage columns" }));
+      expect(screen.getByRole("checkbox", { name: "Toggle Serial number column" })).toBeChecked();
+      expect(screen.getByTestId("manage-columns-reorder-serialNumber")).toBeInTheDocument();
+      await user.click(screen.getByRole("checkbox", { name: "Toggle MAC address column" }));
+      await user.click(screen.getByTestId("manage-columns-save-button"));
+
+      expect(screen.queryByTestId("macAddress")).not.toBeInTheDocument();
+      expect(screen.getByTestId("serialNumber")).toHaveTextContent("MINER-01");
+    });
+
     it("opens the manage columns modal", async () => {
       const user = userEvent.setup();
 
@@ -1779,7 +2031,7 @@ describe("MinerList", () => {
       expect(screen.queryByTestId("mock-action-bar-select-all")).not.toBeInTheDocument();
     });
 
-    it.each(["container=9", "tank=9"])(
+    it.each(["container=9", "tank=9", "pool-config=alpha"])(
       "keeps bulk selection limited to displayed miner IDs for a mixed %s scope",
       async (ct1Scope) => {
         const user = userEvent.setup();
@@ -2149,6 +2401,28 @@ describe("MinerList", () => {
   });
 
   describe("null state", () => {
+    it("does not offer pairing for empty read-only inventory", () => {
+      renderMinerList({ minerIds: [], totalMiners: 0, totalUnfilteredMiners: 0, inventoryItems: [] });
+      expect(screen.queryByRole("button", { name: /^(Add miners|Get started)$/ })).not.toBeInTheDocument();
+    });
+
+    it("shows telemetry and marks unavailable diagnostics for a site-only reader", () => {
+      const miner = createMinerSnapshot("miner-a");
+      const item = create(InventoryItemSchema, {
+        ref: { kind: EntityKind.MINER, id: 2n },
+        deviceIdentifier: miner.deviceIdentifier,
+        details: { case: "miner", value: miner },
+      });
+      renderMinerList({
+        minerIds: [miner.deviceIdentifier],
+        inventoryItems: [item],
+        totalMiners: 1,
+        errorsLoaded: "unavailable",
+      });
+      expect(screen.getByText("Hashing")).toBeInTheDocument();
+      expect(screen.getByLabelText("Diagnostics unavailable")).toBeInTheDocument();
+    });
+
     it("should show null state when no miners are paired", () => {
       const onAddMiners = vi.fn();
 

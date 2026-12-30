@@ -418,8 +418,12 @@ func TestControlStream_RecordsHelloDiscoveryConfig(t *testing.T) {
 		wantRanges []string
 	}{
 		{
-			name:       "ranges",
-			hello:      &pb.ControlHello{DiscoveryConfig: &pb.DiscoveryConfig{Ranges: []string{"10.0.0.0-10.0.0.255", "192.168.1.1"}}},
+			name: "ranges",
+			hello: &pb.ControlHello{
+				MaxCommandProtocolVersion: pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22,
+				SupportsCt1FanReversal:    true,
+				DiscoveryConfig:           &pb.DiscoveryConfig{Ranges: []string{"10.0.0.0-10.0.0.255", "192.168.1.1"}},
+			},
 			wantRanges: []string{"10.0.0.0-10.0.0.255", "192.168.1.1"},
 		},
 		{
@@ -449,6 +453,7 @@ func TestControlStream_RecordsHelloDiscoveryConfig(t *testing.T) {
 			// Assert
 			require.NoError(t, err)
 			require.NotNil(t, accepted.GetAccepted())
+			require.Equal(t, tt.hello.GetSupportsCt1FanReversal(), h.registry.SupportsCT1FanReversal(h.fleetNodeID))
 			config := h.registry.DiscoveryConfig(h.fleetNodeID)
 			if tt.wantNil {
 				require.Nil(t, config)
@@ -566,6 +571,64 @@ func TestControlStream_SendsPeriodicLiveness(t *testing.T) {
 	second, err := stream.Receive()
 	require.NoError(t, err)
 	require.NotNil(t, second.GetAccepted())
+}
+
+func TestControlStream_RequestsPendingFanReversalResultOnReconnect(t *testing.T) {
+	h := newControlHarness(t)
+	client := startControlServer(t, h)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const version = pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22
+	first := client.ControlStream(ctx)
+	require.NoError(t, first.Send(controlHello(version)))
+	_, err := first.Receive()
+	require.NoError(t, err)
+
+	action := &pb.MinerCommand_RunDryCoolerFanReversal{RunDryCoolerFanReversal: &pb.RunDryCoolerFanReversalAction{DurationMinutes: 10}}
+	payload, err := proto.Marshal(&pb.AgentCommand{Command: &pb.AgentCommand_MinerCommand{MinerCommand: &pb.MinerCommand{Action: action}}})
+	require.NoError(t, err)
+	const id = "reversal-1"
+	done := make(chan *pb.ControlAck, 1)
+	go func() {
+		ack, err := h.registry.SendCommand(ctx, h.fleetNodeID, version, &pb.ControlCommand{CommandId: id, Payload: payload})
+		assert.NoError(t, err)
+		done <- ack
+	}()
+	start, err := first.Receive()
+	require.NoError(t, err)
+	require.Equal(t, id, start.GetCommand().GetCommandId())
+	require.NoError(t, first.CloseRequest())
+	_ = first.CloseResponse()
+
+	second := client.ControlStream(ctx)
+	t.Cleanup(func() { _ = second.CloseRequest(); _ = second.CloseResponse() })
+	require.NoError(t, second.Send(controlHello(version)))
+	hello, err := second.Receive()
+	require.NoError(t, err)
+	require.Equal(t, []string{id}, hello.GetAccepted().GetPendingFanReversalIds())
+	reply := &pb.ControlAck{CommandId: id, Code: pb.AckCode_ACK_CODE_OK, Succeeded: true, Payload: []byte("finished")}
+	require.NoError(t, second.Send(&pb.ControlStreamRequest{Kind: &pb.ControlStreamRequest_Ack{Ack: reply}}))
+	select {
+	case ack := <-done:
+		require.Equal(t, "finished", string(ack.GetPayload()))
+	case <-ctx.Done():
+		t.Fatal("the new control stream did not deliver the original reply")
+	}
+}
+
+func TestControlStream_ConfirmsFanReversalAfterPluginStartup(t *testing.T) {
+	h := newControlHarness(t)
+	client := startControlServer(t, h)
+	stream := client.ControlStream(t.Context())
+	t.Cleanup(func() { _ = stream.CloseRequest(); _ = stream.CloseResponse() })
+	require.NoError(t, stream.Send(controlHello(pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22)))
+	_, err := stream.Receive()
+	require.NoError(t, err)
+	supported := func() bool { return h.registry.SupportsCT1FanReversal(h.fleetNodeID) }
+	require.False(t, supported())
+	ping := &pb.ControlPing{SupportsCt1FanReversal: true}
+	require.NoError(t, stream.Send(&pb.ControlStreamRequest{Kind: &pb.ControlStreamRequest_Ping{Ping: ping}}))
+	require.Eventually(t, supported, time.Second, time.Millisecond)
 }
 
 func TestControlStream_NegotiatesKeepalive(t *testing.T) {

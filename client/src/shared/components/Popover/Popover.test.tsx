@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 
 import Popover, { PopoverProvider, usePopover } from ".";
 import Dialog from "@/shared/components/Dialog";
@@ -39,6 +40,59 @@ const OwnerManagedPopoverFixture = () => {
 };
 
 describe("Popover", () => {
+  describe("keyboard navigation in a portal menu", () => {
+    beforeEach(() => {
+      setViewport(1280);
+      // jsdom does not lay out the trigger or the controls in the Tab order.
+      const rect = new DOMRect(20, 20, 100, 40);
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect);
+      vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue(Object.assign([rect], { item: () => null }));
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each(["page", "dialog"])("closes the menu at both ends and follows the %s Tab order", async (context) => {
+      const user = userEvent.setup();
+      const controls = (
+        <>
+          <RowActionsMenu
+            actions={[
+              { label: "Edit", onClick: vi.fn() },
+              { label: "Delete", onClick: vi.fn() },
+            ]}
+          />
+          <button type="button">Next</button>
+        </>
+      );
+      render(
+        context === "dialog" ? (
+          <Dialog open manageFocus title="Module history">
+            {controls}
+          </Dialog>
+        ) : (
+          controls
+        ),
+      );
+
+      const trigger = screen.getByRole("button", { name: "Row actions" });
+      trigger.focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(trigger).toHaveFocus();
+      expect(screen.queryByText("Edit")).not.toBeInTheDocument();
+
+      await user.keyboard("{Enter}");
+      await user.tab();
+      const last = screen.getByRole("button", { name: "Delete" });
+      expect(last).toHaveFocus();
+      await user.tab();
+      expect(last).not.toBeInTheDocument();
+      const next = context === "dialog" ? screen.getByRole("button", { name: "Next" }) : trigger;
+      expect(next).toHaveFocus();
+    });
+  });
+
   it("places a dialog's portal menu above its overlay", () => {
     setViewport(1280);
     const action = vi.fn();

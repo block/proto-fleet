@@ -8,6 +8,22 @@ import (
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
+// Recovery evidence reads added request fields that older nodes reject. Log and
+// audit reads keep their minimum, so an older node still serves them.
+const (
+	ControllerRecordsCommandProtocolVersion = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V11
+	RecoveryEvidenceCommandProtocolVersion  = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23
+)
+
+// controllerRecordsCommandVersion takes the newer minimum for a request it
+// cannot decode, so an older node never sees one.
+func controllerRecordsCommandVersion(action *gatewaypb.ControllerRecordsAction) gatewaypb.CommandProtocolVersion {
+	if req, err := sdk.DecodeControllerRecordsRequest(action.GetRequest()); err == nil && req.Evidence == nil {
+		return ControllerRecordsCommandProtocolVersion
+	}
+	return RecoveryEvidenceCommandProtocolVersion
+}
+
 // ControllerRecords runs the bounded read on the assigned Fleet Node, next to
 // the controller; only the bounded result crosses the gateway.
 func (m *Miner) ControllerRecords(ctx context.Context, req sdk.ControllerRecordsRequest) (sdk.ControllerRecordsResult, error) {

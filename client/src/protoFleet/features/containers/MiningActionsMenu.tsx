@@ -1,16 +1,19 @@
 import { useRef, useState } from "react";
 import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
+import GroupMiningDialog from "./GroupMiningDialog";
 import MiningDialog from "./MiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import PoolActionReadiness from "./PoolActionReadiness";
+import RenameDialog from "./RenameDialog";
 import { isPermanentMenuError, useMenuRefresh } from "./useMenuRefresh";
 import { containersClient } from "@/protoFleet/api/clients";
 import type { GetModuleMiningOptionsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
+import { useModulePermissions } from "@/protoFleet/hooks/useInventoryPermissions";
 import { usePermissions } from "@/protoFleet/store";
-import { ChevronDown, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
+import { ChevronDown, Edit, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import { variants } from "@/shared/components/Button";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
@@ -35,7 +38,7 @@ export default function MiningActionsMenu({
 }) {
   const permissions = usePermissions();
   const [workersOpen, setWorkersOpen] = useState(false);
-  const canRename =
+  const canUpdateWorkerNames =
     kind === "module" &&
     hasMiningGroupPermissions(permissions, "pools") &&
     permissions.includes("miner:update_worker_names") &&
@@ -48,6 +51,9 @@ export default function MiningActionsMenu({
   const canEditPools =
     kind === "module" && hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = kind === "module" && permissions.includes("miner:blink_led");
+  const { canRename, canStartGroup, canStopGroup, checkMiningOptions } = useModulePermissions(items);
+  const canRenameModule = kind === "module" && canRename;
+  const [renameTarget, setRenameTarget] = useState<string>();
   const [result, setResult] = useState<{
     key: string;
     options?: Pick<GetModuleMiningOptionsResponse, "canStart" | "canStop" | "unavailableReason">;
@@ -58,26 +64,42 @@ export default function MiningActionsMenu({
     .map((item) => String(item.ref!.id))
     .sort()
     .join(",");
-  const currentResult = result?.key === key ? result : undefined;
+  // A poll can move the same module to a site with different grants.
+  const selection = items
+    .map((item) => `${item.ref!.id}:${item.siteId ?? "unassigned"}`)
+    .sort()
+    .join(",");
+  if (renameTarget && (!canRenameModule || renameTarget !== selection)) setRenameTarget(undefined);
+  const currentResult = checkMiningOptions && result?.key === selection ? result : undefined;
   const options = currentResult?.options;
-  const start = options?.canStart ?? false;
-  const stop = options?.canStop ?? false;
+  const groupMining = kind === "module" && items.some((item) => item.miningGroups?.enabled);
+  const allGroupsEnabled = items.every((item) => item.miningGroups?.enabled);
+  const start = groupMining
+    ? allGroupsEnabled && (canStartGroup || (options?.canStart ?? false))
+    : (options?.canStart ?? false);
+  const stop = groupMining
+    ? allGroupsEnabled && (canStopGroup || (options?.canStop ?? false))
+    : (options?.canStop ?? false);
   const poolsApplicable = items.every((item) => item.miningGroups?.supported && item.miningGroups.enabled);
-  const hasIndependentAction = canIdentify || ((canEditPools || canRename) && poolsApplicable);
-  useMenuRefresh(`${kind}:${key}:${open}:${unavailable}:${hasIndependentAction}`, !!key, async (signal) => {
-    // Org-only permissions omit site-scoped grants. The server decides access.
-    const ids = key.split(",").map(BigInt);
-    try {
-      const next = await (kind === "tank"
-        ? containersClient.getTankMiningOptions({ tankIds: ids }, { signal, timeoutMs: 10_000 })
-        : containersClient.getModuleMiningOptions({ moduleIds: ids }, { signal, timeoutMs: 10_000 }));
-      if (!signal.aborted) setResult({ key, options: next });
-      if (!next.canStart && !next.canStop && !hasIndependentAction) return "retry";
-    } catch (error) {
-      // Keep known options for this selection. Confirmation checks readiness.
-      if (!isPermanentMenuError(error) && !start && !stop && !hasIndependentAction) return "retry";
-    }
-  });
+  const hasIndependentAction =
+    canIdentify || canRenameModule || ((canEditPools || canUpdateWorkerNames) && poolsApplicable);
+  useMenuRefresh(
+    `${kind}:${selection}:${open}:${unavailable}:${hasIndependentAction}`,
+    !!key && checkMiningOptions,
+    async (signal) => {
+      const ids = key.split(",").map(BigInt);
+      try {
+        const next = await (kind === "tank"
+          ? containersClient.getTankMiningOptions({ tankIds: ids }, { signal, timeoutMs: 10_000 })
+          : containersClient.getModuleMiningOptions({ moduleIds: ids }, { signal, timeoutMs: 10_000 }));
+        if (!signal.aborted) setResult({ key: selection, options: next });
+        if (!next.canStart && !next.canStop && !hasIndependentAction) return "retry";
+      } catch (error) {
+        // Keep known options for this selection. Confirmation checks readiness.
+        if (!isPermanentMenuError(error) && !start && !stop && !hasIndependentAction) return "retry";
+      }
+    },
+  );
   if (!items.length) return null;
   const label = items.length === 1 ? items[0].name : `${items.length} selected ${kind}s`;
   const actionLabel = `${kind === "tank" ? "Tank" : "Module"} actions`;
@@ -110,13 +132,13 @@ export default function MiningActionsMenu({
         onOpenChange={setOpen}
         actions={[
           {
-            label: "Stop mining",
+            label: groupMining ? "Stop mining group" : "Stop mining",
             icon: <Power />,
             hidden: !stop,
             onClick: () => beginMiningAction(false),
           },
           {
-            label: "Start mining",
+            label: groupMining ? "Start mining group" : "Start mining",
             icon: <Play />,
             hidden: !start,
             showGroupDivider: true,
@@ -146,11 +168,36 @@ export default function MiningActionsMenu({
             label: "Update worker names",
             testId: `${kind}-${key}-update-workers`,
             icon: <MiningPools />,
-            hidden: !canRename || !poolsApplicable,
+            hidden: !canUpdateWorkerNames || !poolsApplicable,
+            showGroupDivider: canRenameModule,
             onClick: () => setWorkersOpen(true),
+          },
+          {
+            label: "Rename",
+            icon: <Edit />,
+            hidden: !canRenameModule,
+            onClick: () => setRenameTarget(selection),
           },
         ]}
       />
+      {renameTarget === selection && canRenameModule ? (
+        <RenameDialog
+          key={key}
+          subject="module"
+          currentName={items[0].name}
+          hint={
+            items[0].reportedId
+              ? "The name stays with the module when it moves. Leave the field empty to use the default name."
+              : "This module has no reported identity. It keeps the name until it moves or reports an identity. Leave the field empty to use the default name."
+          }
+          rename={(name) => containersClient.renameModule({ moduleId: items[0].ref!.id, name })}
+          onRenamed={onRefresh}
+          onClose={() => {
+            setRenameTarget(undefined);
+            containerRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+          }}
+        />
+      ) : null}
       {workersOpen ? (
         <PoolActionReadiness
           deviceIdentifiers={items.map((item) => item.deviceIdentifier)}
@@ -195,7 +242,19 @@ export default function MiningActionsMenu({
           }}
         />
       ) : null}
-      {mining !== undefined ? (
+      {mining !== undefined && groupMining ? (
+        <GroupMiningDialog
+          key={`${key}:${mining}`}
+          moduleIds={items.map((item) => item.ref!.id)}
+          mining={mining}
+          onComplete={() => onRefresh?.()}
+          onClose={() => {
+            setMining(undefined);
+            completeAction();
+            containerRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+          }}
+        />
+      ) : mining !== undefined ? (
         <MiningDialog
           key={`${key}:${mining}`}
           items={items}

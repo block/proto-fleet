@@ -103,7 +103,9 @@ export function ModuleIssues({
     grouped[componentType].push({ componentType, slot: componentType === "hashboard" ? hashboardPosition : undefined });
   }
   const { summary } = useMinerIssues(false, false, grouped);
-  const statusTitle = issues.length ? "Needs attention" : unavailable && !statusKnown ? "Status unknown" : status;
+  // The pill shows the state that the list, the tank grid and the health counts
+  // show. Fleet derives that state from current issues, so do not derive it again here.
+  const statusTitle = unavailable && !statusKnown ? "Status unknown" : status;
   if (!issues.length && !status) return null;
   const icon =
     new Set(issues.map((issue) => issue.component)).size > 1 ? (
@@ -120,7 +122,7 @@ export function ModuleIssues({
       ) : status ? (
         <StatusPill
           summary={statusTitle}
-          circle={issues.length ? "error" : unavailable && !statusKnown ? "inactive" : statusCircle}
+          circle={unavailable && !statusKnown ? "inactive" : statusCircle}
           ariaLabel={`${item.name} health: ${statusTitle}`}
           onClick={() => setOpen(true)}
         />

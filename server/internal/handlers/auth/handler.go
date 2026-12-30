@@ -160,3 +160,18 @@ func (s *Handler) VerifyCredentials(ctx context.Context, req *connect.Request[pb
 
 	return connect.NewResponse(&pb.VerifyCredentialsResponse{}), nil
 }
+
+func (s *Handler) GetSessionPermissions(ctx context.Context, _ *connect.Request[pb.GetSessionPermissionsRequest]) (*connect.Response[pb.GetSessionPermissionsResponse], error) {
+	permissions, err := middleware.SessionClientPermissions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sites := make(map[int64]*pb.SitePermissions)
+	for id, keys := range permissions.SiteKeys() {
+		sites[id] = &pb.SitePermissions{Permissions: keys}
+	}
+	return connect.NewResponse(&pb.GetSessionPermissionsResponse{
+		Permissions:     permissions.ClientKeys(),
+		SitePermissions: sites,
+	}), nil
+}

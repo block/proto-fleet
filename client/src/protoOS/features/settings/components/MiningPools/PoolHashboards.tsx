@@ -6,6 +6,8 @@ import Button from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 import Search from "@/shared/components/Search";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 
 const PAGE_SIZE = 25;
 const searchText = (value: string) => value.toLowerCase().replaceAll("·", " ").trim().replace(/\s+/g, " ");
@@ -42,7 +44,11 @@ function HashboardsModal({
     const query = searchText(search);
     return sortedBoards.filter((board) => {
       const location = searchText(board.location ?? "Location unavailable");
-      return location.includes(query) || board.mac.toLowerCase().includes(query);
+      return (
+        location.includes(query) ||
+        board.mac.toLowerCase().includes(query) ||
+        searchText(board.serialNumber ?? "").includes(query)
+      );
     });
   }, [sortedBoards, search]);
   const matchCount = filteredBoards.length;
@@ -74,8 +80,7 @@ function HashboardsModal({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-5 pt-4">
               {matchCount ? (
                 <p role="status" className="text-200 text-text-primary-70">
-                  Showing {start + 1}–{start + visibleBoards.length} of {matchCount}{" "}
-                  {matchCount === 1 ? "hashboard" : "hashboards"}
+                  Showing {start + 1}–{start + visibleBoards.length} of {countLabel(matchCount, "hashboard")}
                 </p>
               ) : null}
               {lastPage > 0 ? (
@@ -112,7 +117,7 @@ function HashboardsModal({
             {onEditPool ? (
               <div className="pt-3">
                 <ModalSelectAllFooter
-                  label={`${selected.length} ${selected.length === 1 ? "hashboard" : "hashboards"} selected`}
+                  label={`${countLabel(selected.length, "hashboard")} selected`}
                   onSelectAll={() => setSelection(selectableMatches.map(({ mac }) => mac))}
                   selectAllDisabled={!selectableMatches.length}
                   onSelectNone={() => setSelection([])}
@@ -126,7 +131,7 @@ function HashboardsModal({
       <div className="mb-4">
         <Search
           id="pool-hashboard-search"
-          label="Search MAC or location"
+          label="Search MAC, serial number or location"
           initValue={search}
           onChange={(value) => {
             setSearch(value);
@@ -134,7 +139,7 @@ function HashboardsModal({
           }}
         />
       </div>
-      <List<PoolBoardAssignment, string, "location" | "mac">
+      <List<PoolBoardAssignment, string, "location" | "mac" | "serialNumber">
         items={visibleBoards}
         itemKey="mac"
         itemName={{ singular: "hashboard", plural: "hashboards on this page" }}
@@ -143,17 +148,17 @@ function HashboardsModal({
         preserveOffPageSelection
         customSelectedItems={selected}
         customSetSelectedItems={setSelection}
-        activeCols={["location", "mac"]}
-        colTitles={{ location: "Location", mac: "MAC address" }}
+        activeCols={["location", "mac", "serialNumber"]}
+        colTitles={{ location: "Location", mac: "MAC address", serialNumber: "Serial number" }}
         stickyBgColor="bg-surface-elevated-base"
         colConfig={{
           location: {
-            width: "w-40 tablet:w-72",
+            width: "w-24 tablet:w-52",
             allowWrap: true,
             component: (board) => board.location ?? "Location unavailable",
           },
           mac: {
-            width: "w-40 tablet:w-48",
+            width: "w-32 wrap-anywhere tablet:w-44",
             allowWrap: true,
             component: ({ mac }) => {
               const blocker = assignmentBlockers?.get(macKey(mac));
@@ -167,6 +172,11 @@ function HashboardsModal({
               );
             },
           },
+          serialNumber: {
+            width: "w-28 wrap-anywhere tablet:w-44",
+            allowWrap: true,
+            component: (board) => board.serialNumber || INACTIVE_PLACEHOLDER,
+          },
         }}
         hideTotal
         noDataElement={<p className="py-6">No matching hashboards.</p>}
@@ -176,7 +186,7 @@ function HashboardsModal({
 }
 
 export default function PoolHashboards({
-  countLabel = "Hashboards",
+  countLabel: label = "Hashboards",
   ...props
 }: PoolHashboardsProps & { countLabel?: string }) {
   const { boards, title } = props;
@@ -185,7 +195,7 @@ export default function PoolHashboards({
     <>
       <div className="flex items-center justify-between gap-4">
         <p className="text-300 text-text-primary">
-          {countLabel}: {boards.length}
+          {label}: {boards.length}
         </p>
         {boards.length ? (
           <Button variant="textOnly" text="View hashboards" ariaLabel={`View ${title}`} onClick={() => setOpen(true)} />

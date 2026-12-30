@@ -802,6 +802,7 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 		subject.SessionFingerprint,
 		hello.GetMaxCommandProtocolVersion(),
 		control.WithDiscoveryConfig(hello.GetDiscoveryConfig()),
+		control.WithCT1FanReversal(hello.GetSupportsCt1FanReversal()),
 	)
 	if err != nil {
 		return fleeterror.NewUnauthenticatedError("fleet node session was replaced or revoked")
@@ -828,7 +829,7 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 		})
 		defer watchdog.Stop()
 	}
-	if err := sendControlStreamAccepted(ctx, stream.Send, keepalive); err != nil {
+	if err := sendControlStreamAccepted(ctx, stream.Send, keepalive, regHandle.PendingFanReversalIDs()...); err != nil {
 		return err
 	}
 	liveness := time.NewTicker(livenessInterval)
@@ -852,6 +853,9 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 	}()
 
 	sendCommand := func(cmd *pb.ControlCommand) error {
+		if !regHandle.ClaimOutgoingCommand(ctx, cmd) {
+			return nil
+		}
 		observeSend := regHandle.ObserveCommandSend(ctx, cmd)
 		err := sendControlCommand(stream.Send, cmd)
 		observeSend(err)
@@ -890,6 +894,9 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 			}
 			if watchdog != nil {
 				watchdog.Reset(silence)
+			}
+			if r.msg.GetPing().GetSupportsCt1FanReversal() {
+				regHandle.ConfirmCT1FanReversal()
 			}
 			if ack := r.msg.GetAck(); ack != nil {
 				// Trust boundary for node input: drop a malformed/oversized ack rather than
@@ -947,8 +954,8 @@ func controlStreamExitError(ctx context.Context, fallback error) error {
 	return fallback
 }
 
-func sendControlStreamAccepted(ctx context.Context, send func(*pb.ControlStreamResponse) error, keepalive time.Duration) error {
-	accepted := &pb.ControlAccepted{ServerTime: timestamppb.New(time.Now().UTC())}
+func sendControlStreamAccepted(ctx context.Context, send func(*pb.ControlStreamResponse) error, keepalive time.Duration, pendingFanReversals ...string) error {
+	accepted := &pb.ControlAccepted{ServerTime: timestamppb.New(time.Now().UTC()), PendingFanReversalIds: pendingFanReversals}
 	if keepalive > 0 {
 		accepted.KeepaliveInterval = durationpb.New(keepalive)
 	}

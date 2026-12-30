@@ -21,8 +21,9 @@ import { observationState } from "@/protoOS/features/diagnostic/components/Diagn
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { plantComponentLabel, plantName } from "@/protoOS/utils/plantLabels";
-import Button, { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import Button from "@/shared/components/Button";
+import { ConfirmDialog } from "@/shared/components/Dialog";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useNow } from "@/shared/hooks/useNow";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
 import { withDeadline } from "@/shared/utils/withDeadline";
@@ -86,7 +87,7 @@ interface ContainerPlantAlarmsProps {
  * command's progress and result are the app-level toast's; this section only shows the state.
  */
 export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsProps) {
-  const { adapter, isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
   const authRetry = useAuthRetry();
   // Keeps the alarm ages and the readback window current between polls.
   const nowMs = useNow(1_000);
@@ -153,7 +154,7 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
   const offered = settings.alarmReset === true ? (["mute", "reset"] as const) : (["mute"] as const);
   const actions = offered.map((action) => ({
     action,
-    availability: alarmActionAvailability(action, { settings, plant, adapter, isFleetHosted }),
+    availability: alarmActionAvailability(action, { settings, plant, adapter }),
   }));
   // Reasons sit under the whole button row, so a reason shared by both actions shows once.
   const unavailableReasons = [
@@ -161,24 +162,19 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
   ];
 
   const dialog = confirming ? (
-    <Dialog
+    <ConfirmDialog
       title={COPY[confirming.action].title}
       subtitle={COPY[confirming.action].subtitle}
       manageFocus
       preventScroll
+      confirmText={COPY[confirming.action].button}
+      whileBusy="dismissible"
       onDismiss={() => setConfirming(undefined)}
-      buttons={[
-        { text: "Cancel", variant: variants.secondary, onClick: () => setConfirming(undefined) },
-        {
-          text: COPY[confirming.action].button,
-          variant: variants.primary,
-          onClick: () => {
-            const { action, generation } = confirming;
-            setConfirming(undefined);
-            void send(action, generation);
-          },
-        },
-      ]}
+      onConfirm={() => {
+        const { action, generation } = confirming;
+        setConfirming(undefined);
+        void send(action, generation);
+      }}
     />
   ) : null;
 
@@ -291,7 +287,7 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
                         <span className="block text-text-primary-70">{formatSeenAt(firstSeen[alarmKey(alarm)])}</span>
                       </>
                     ) : (
-                      "—"
+                      INACTIVE_PLACEHOLDER
                     )}
                   </td>
                 </tr>

@@ -34,7 +34,7 @@ func (q *Queries) CompleteCoveredContainerPoolClears(ctx context.Context, transi
 
 const createAutomaticPoolConfigurationOperation = `-- name: CreateAutomaticPoolConfigurationOperation :one
 INSERT INTO pool_configuration_operation(operation_id,organization_id,configuration_id,revision_id,actor_id,lifecycle_id)
-VALUES($1,$2,$3,$4,0,$5) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id
+VALUES($1,$2,$3,$4,0,$5) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id, api_key_id
 `
 
 type CreateAutomaticPoolConfigurationOperationParams struct {
@@ -63,6 +63,7 @@ func (q *Queries) CreateAutomaticPoolConfigurationOperation(ctx context.Context,
 		&i.CreatedAt,
 		&i.Kind,
 		&i.LifecycleID,
+		&i.ApiKeyID,
 	)
 	return i, err
 }
@@ -394,16 +395,82 @@ func (q *Queries) ListPendingPoolLifecycleTransitions(ctx context.Context) ([]Po
 	return items, nil
 }
 
+const listPoolLifecycleModuleInventory = `-- name: ListPoolLifecycleModuleInventory :many
+SELECT m.id AS module_id,
+ COALESCE(inventory.hashboard_inventory_complete AND inventory.unlocated_hashboards IN ('[]'::jsonb,'null'::jsonb)
+  AND inventory.observed_at>statement_timestamp()-INTERVAL '2 minutes'
+  AND inventory.observed_at<=statement_timestamp()+INTERVAL '5 seconds'
+  AND ($3::timestamptz IS NULL OR inventory.observed_at>=$3::timestamptz)
+  AND m.last_seen_at=inventory.observed_at AND slots.current_observation,FALSE)::boolean AS inventory_current,
+ slots.confirmed_empty::boolean AS confirmed_empty
+FROM container_module m JOIN container_tank t ON t.id=m.tank_id
+JOIN device d ON d.id=t.device_id
+LEFT JOIN container_inventory inventory ON inventory.device_id=d.id AND inventory.org_id=d.org_id
+CROSS JOIN LATERAL (
+ SELECT count(*)=3 AND COALESCE(bool_and(s.observed_at=inventory.observed_at
+  AND s.unavailable_reason='' AND s.occupancy IN ('empty','occupied')
+  AND (s.occupancy<>'empty' OR (s.hashboard_id IS NULL AND NOT EXISTS (
+   SELECT 1 FROM hashboard_installation i WHERE i.module_id=m.id AND i.position=s.position AND i.removed_at IS NULL
+  )))),FALSE) AS current_observation,
+ count(*)=3 AND COALESCE(bool_and(s.occupancy='empty' AND s.hashboard_id IS NULL),FALSE) AS confirmed_empty
+ FROM hashboard_slot s WHERE s.module_id=m.id
+) slots
+WHERE d.org_id=$1 AND d.id=$2 AND d.deleted_at IS NULL AND t.present AND m.retired_at IS NULL
+ORDER BY m.id
+`
+
+type ListPoolLifecycleModuleInventoryParams struct {
+	OrgID          int64
+	ID             int64
+	InventorySince sql.NullTime
+}
+
+type ListPoolLifecycleModuleInventoryRow struct {
+	ModuleID         int64
+	InventoryCurrent bool
+	ConfirmedEmpty   bool
+}
+
+// Missing membership is not proof of emptiness. Require all three slots from
+// complete current inventory and reject empty slots that retain an installation.
+func (q *Queries) ListPoolLifecycleModuleInventory(ctx context.Context, arg ListPoolLifecycleModuleInventoryParams) ([]ListPoolLifecycleModuleInventoryRow, error) {
+	rows, err := q.query(ctx, q.listPoolLifecycleModuleInventoryStmt, listPoolLifecycleModuleInventory, arg.OrgID, arg.ID, arg.InventorySince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPoolLifecycleModuleInventoryRow
+	for rows.Next() {
+		var i ListPoolLifecycleModuleInventoryRow
+		if err := rows.Scan(&i.ModuleID, &i.InventoryCurrent, &i.ConfirmedEmpty); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVisiblePoolLifecycleTransitions = `-- name: ListVisiblePoolLifecycleTransitions :many
-SELECT l.transition_id, l.organization_id, l.device_id, l.asset_kind, l.asset_id, l.owner_account_id, l.allocation_revision, l.pairing_defaults, l.reason, l.pairing_cycle_id, l.configuration_id, l.revision_id, l.target_kind, l.target_id, l.reviewed_binding, l.state, l.result_code, l.operation_id, l.physical_attempt_id, l.created_at, l.updated_at, l.next_attempt_at,COALESCE(c.name,'')::text AS configuration_name,
+SELECT l.transition_id, l.organization_id, l.device_id, l.asset_kind, l.asset_id, l.owner_account_id, l.allocation_revision, l.pairing_defaults, l.reason, l.pairing_cycle_id, l.configuration_id, l.revision_id, l.target_kind, l.target_id, l.reviewed_binding, l.state, l.result_code, l.operation_id, l.physical_attempt_id, l.created_at, l.updated_at, l.next_attempt_at,COALESCE(c.name,'')::text AS configuration_name,COALESCE(w.status,'')::text AS physical_attempt_status,
  COALESCE(NULLIF(l.target_kind,''),CASE WHEN l.asset_kind=7 THEN 'hashboard_installation' ELSE 'device' END)::text AS display_kind,
  COALESCE(NULLIF(l.target_id,0),CASE WHEN l.asset_kind=7 THEN i.id ELSE l.device_id END)::bigint AS display_id
 FROM pool_lifecycle_transition l
+LEFT JOIN device_write_attempt w ON w.attempt_id=l.physical_attempt_id
 LEFT JOIN pool_configuration c ON c.organization_id=l.organization_id AND c.configuration_id=l.configuration_id
 LEFT JOIN hashboard_installation i ON l.asset_kind=7 AND i.hashboard_id=l.asset_id AND i.device_id=l.device_id AND i.removed_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id
 WHERE l.organization_id=$1 AND l.owner_account_id=$2::bigint
- AND (l.device_id=ANY($3::bigint[]) OR i.id=ANY($4::bigint[]))
+ AND (l.device_id=ANY($3::bigint[]) OR i.id=ANY($4::bigint[])
+  OR (l.asset_kind=0 AND l.reason='pairing' AND l.state='pending' AND l.result_code='inventory_unavailable'
+   AND EXISTS(SELECT 1 FROM pool_pairing_cycle cycle WHERE cycle.device_id=l.device_id AND cycle.cycle_id=l.pairing_cycle_id)
+   AND EXISTS(SELECT 1 FROM hashboard_installation selected WHERE selected.device_id=l.device_id
+    AND selected.removed_at IS NULL AND selected.id=ANY($4::bigint[]))))
  AND l.state<>'superseded' AND (l.asset_kind<>0 OR l.state IN ('pending','deferred'))
  AND (l.asset_kind<>7 OR l.target_id>0 OR i.id IS NOT NULL)
  AND COALESCE(owner.subclient_id,owner.client_id,0)=l.owner_account_id AND COALESCE(owner.revision,0)=l.allocation_revision
@@ -423,31 +490,32 @@ type ListVisiblePoolLifecycleTransitionsParams struct {
 }
 
 type ListVisiblePoolLifecycleTransitionsRow struct {
-	TransitionID       uuid.UUID
-	OrganizationID     int64
-	DeviceID           int64
-	AssetKind          int32
-	AssetID            int64
-	OwnerAccountID     int64
-	AllocationRevision int64
-	PairingDefaults    json.RawMessage
-	Reason             string
-	PairingCycleID     uuid.NullUUID
-	ConfigurationID    sql.NullString
-	RevisionID         sql.NullString
-	TargetKind         string
-	TargetID           int64
-	ReviewedBinding    string
-	State              string
-	ResultCode         string
-	OperationID        sql.NullString
-	PhysicalAttemptID  uuid.NullUUID
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	NextAttemptAt      time.Time
-	ConfigurationName  string
-	DisplayKind        string
-	DisplayID          int64
+	TransitionID          uuid.UUID
+	OrganizationID        int64
+	DeviceID              int64
+	AssetKind             int32
+	AssetID               int64
+	OwnerAccountID        int64
+	AllocationRevision    int64
+	PairingDefaults       json.RawMessage
+	Reason                string
+	PairingCycleID        uuid.NullUUID
+	ConfigurationID       sql.NullString
+	RevisionID            sql.NullString
+	TargetKind            string
+	TargetID              int64
+	ReviewedBinding       string
+	State                 string
+	ResultCode            string
+	OperationID           sql.NullString
+	PhysicalAttemptID     uuid.NullUUID
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	NextAttemptAt         time.Time
+	ConfigurationName     string
+	PhysicalAttemptStatus string
+	DisplayKind           string
+	DisplayID             int64
 }
 
 // Retirement ends current intent even when it retains the automatic operation
@@ -490,6 +558,7 @@ func (q *Queries) ListVisiblePoolLifecycleTransitions(ctx context.Context, arg L
 			&i.UpdatedAt,
 			&i.NextAttemptAt,
 			&i.ConfigurationName,
+			&i.PhysicalAttemptStatus,
 			&i.DisplayKind,
 			&i.DisplayID,
 		); err != nil {

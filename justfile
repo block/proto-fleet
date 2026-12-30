@@ -125,6 +125,7 @@ check-changed base="origin/main":
 # validate developer workflow configuration and shared agent skills
 test-developer-workflows:
   scripts/check-changed_test.sh
+  bash .github/scripts/testmo/submit_test.sh
   just --list >/dev/null
 
 # run all code generation
@@ -485,7 +486,7 @@ update-go-deps:
   mkdir -p .cache/go-work-sync && touch .cache/go-work-sync/stamp
   echo "All Go dependencies updated successfully"
 
-govulncheck_version := "v1.9.0"
+govulncheck_version := "v1.11.0"
 # osv-scanner v2.6.0 and later require Go 1.27.
 osv_scanner_version := "v2.5.1"
 
@@ -513,6 +514,7 @@ vuln-scan-go:
 vuln-scan-lockfiles:
   go run github.com/google/osv-scanner/v2/cmd/osv-scanner@{{osv_scanner_version}} scan source \
     --config osv-scanner.toml \
+    -L .github/scripts/testmo/package-lock.json \
     -L client/package-lock.json \
     -L plugin/asicrs/Cargo.lock \
     -L sdk/rust/proto-fleet-plugin/Cargo.lock \

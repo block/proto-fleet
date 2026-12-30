@@ -1,3 +1,5 @@
+import type { AsicGridSize } from "@/shared/utils/asicGrid";
+
 export interface AsicData {
   row: number;
   col: number;
@@ -6,6 +8,7 @@ export interface AsicData {
 
 export interface AsicTablePreviewProps {
   asics: AsicData[];
+  minSize?: AsicGridSize;
   min?: number; // Start of scale (default: 0°C)
   warningThreshold?: number; // Warning threshold (default: 65°C)
   dangerThreshold?: number; // Danger threshold (default: 82°C)

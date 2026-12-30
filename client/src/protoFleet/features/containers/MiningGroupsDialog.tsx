@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
-import { isCurrentObservation } from "./moduleDetail";
+import { isCurrentObservation } from "./observationFreshness";
 import ReturnHashboardsToDefaultDialog from "./ReturnHashboardsToDefaultDialog";
 import { miningGroupsClient } from "@/protoFleet/api/clients";
 import type { GetStateResponse } from "@/protoFleet/api/generated/mininggroups/v1/mininggroups_pb";
@@ -9,7 +9,9 @@ import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { refreshPoolAssignments } from "@/protoFleet/features/poolConfigurations/assignmentProgress";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
 import { usePermissions } from "@/protoFleet/store";
+import { Alert, Success } from "@/shared/assets/icons";
 import Modal from "@/shared/components/Modal";
+import ProgressCircular from "@/shared/components/ProgressCircular";
 import { useNow } from "@/shared/hooks/useNow";
 import { newUUID } from "@/shared/utils/uuid";
 
@@ -239,9 +241,15 @@ function MiningGroupsForm({ deviceIdentifier, onClose, mode = "activate" }: Mini
       ]}
     >
       <div className="flex flex-col gap-4">
-        {!started && !complete && !disableBlocked ? <p>{introduction}</p> : null}
-        {prerequisite ? <p role="status">{prerequisite}</p> : null}
-        {progressMessage && !disableBlocked ? <p role={progressRole}>{progressMessage}</p> : null}
+        {!started && !complete && !disableBlocked && (!failed || ready) ? <p>{introduction}</p> : null}
+        {prerequisite ? (
+          <MiningGroupStatus kind={!state && allowed ? "pending" : "error"}>{prerequisite}</MiningGroupStatus>
+        ) : null}
+        {progressMessage && !disableBlocked ? (
+          <MiningGroupStatus role={progressRole} kind={failed ? "error" : complete ? "success" : "pending"}>
+            {progressMessage}
+          </MiningGroupStatus>
+        ) : null}
         {complete &&
         !deactivating &&
         !progressMessage?.includes(defaultWakeMessage) &&
@@ -249,11 +257,36 @@ function MiningGroupsForm({ deviceIdentifier, onClose, mode = "activate" }: Mini
           <p>{defaultWakeMessage}</p>
         ) : null}
         {error || observationError ? (
-          <p role="alert" className="text-intent-critical-fill">
+          <MiningGroupStatus role="alert" kind="error">
             {error || observationError}
-          </p>
+          </MiningGroupStatus>
         ) : null}
       </div>
     </Modal>
+  );
+}
+
+function MiningGroupStatus({
+  children,
+  kind,
+  role = "status",
+}: {
+  children: ReactNode;
+  kind: "pending" | "success" | "error";
+  role?: "status" | "alert";
+}) {
+  return (
+    <div role={role} className="flex items-start gap-2">
+      <span aria-hidden="true" className="shrink-0">
+        {kind === "success" ? (
+          <Success className="text-intent-success-fill" />
+        ) : kind === "error" ? (
+          <Alert className="text-intent-critical-fill" />
+        ) : (
+          <ProgressCircular indeterminate size={14} />
+        )}
+      </span>
+      <p>{children}</p>
+    </div>
   );
 }

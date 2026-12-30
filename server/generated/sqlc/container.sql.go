@@ -104,6 +104,27 @@ func (q *Queries) GetContainerMiningTarget(ctx context.Context, arg GetContainer
 	return i, err
 }
 
+const getContainerModuleSite = `-- name: GetContainerModuleSite :one
+SELECT d.site_id
+FROM container_module m JOIN container_tank t ON t.id = m.tank_id AND t.present
+JOIN device d ON d.id = t.device_id
+JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+WHERE m.id = $1 AND m.retired_at IS NULL
+  AND d.org_id = $2 AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
+`
+
+type GetContainerModuleSiteParams struct {
+	ModuleID int64
+	OrgID    int64
+}
+
+func (q *Queries) GetContainerModuleSite(ctx context.Context, arg GetContainerModuleSiteParams) (sql.NullInt64, error) {
+	row := q.queryRow(ctx, q.getContainerModuleSiteStmt, getContainerModuleSite, arg.ModuleID, arg.OrgID)
+	var site_id sql.NullInt64
+	err := row.Scan(&site_id)
+	return site_id, err
+}
+
 const hasPendingContainerCommand = `-- name: HasPendingContainerCommand :one
 SELECT EXISTS (
  SELECT 1 FROM queue_message
@@ -313,6 +334,14 @@ SELECT d.id, d.device_identifier, d.site_id, d.serial_number,
  ha.observed_at AS ha_observed_at, ha.degraded AS ha_degraded,
        COALESCE(d.custom_name, '')::text AS name,
        COALESCE(s.name, '')::text AS site_name,
+       -- Same eligibility as GetProtoMinerProxyTarget. A node-assigned
+       -- container also needs a live node that relays containers; the
+       -- projection checks that with fleet_node_id.
+       (dp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD') AND dd.is_active AND dd.driver_name = 'proto'
+        AND (web_node.device_id IS NULL OR (
+            web_node.fleet_node_id IS NOT NULL
+            AND COALESCE(dd.discovered_by_fleet_node_id = web_node.fleet_node_id, FALSE))))::boolean AS embedded_web_view_available,
+       web_node.fleet_node_id AS web_view_fleet_node_id,
        COALESCE(fans.readings, '[]'::jsonb)::jsonb AS fans,
        COALESCE(plant.metrics, 'null'::jsonb)::jsonb AS plant,
        COALESCE(to_jsonb(controls) || jsonb_build_object('controls', COALESCE(control_states.readings, '[]'::jsonb), 'setpoints', COALESCE(setpoints.readings, '[]'::jsonb)), 'null'::jsonb)::jsonb AS controls,
@@ -326,6 +355,14 @@ LEFT JOIN site s ON s.id = d.site_id AND s.org_id = d.org_id AND s.deleted_at IS
 LEFT JOIN container_mining_group_state mg ON mg.device_id=d.id AND mg.organization_id=d.org_id
 LEFT JOIN container_inventory ci ON ci.device_id = d.id
 LEFT JOIN container_ha_observation ha ON ha.device_id = d.id
+LEFT JOIN LATERAL (
+ -- fleet_node_id is NULL when the assignment has no confirmed node.
+ SELECT fnd.device_id, fn.id AS fleet_node_id
+ FROM fleet_node_device fnd
+ LEFT JOIN fleet_node fn ON fn.id = fnd.fleet_node_id AND fn.org_id = fnd.org_id
+  AND fn.deleted_at IS NULL AND fn.enrollment_status = 'CONFIRMED'
+ WHERE fnd.device_id = d.id AND fnd.org_id = d.org_id
+) web_node ON TRUE
 LEFT JOIN LATERAL (
  SELECT metrics FROM container_plant_metrics WHERE device_id = d.id
  ORDER BY time DESC LIMIT 1
@@ -380,29 +417,31 @@ type ListContainersParams struct {
 }
 
 type ListContainersRow struct {
-	ID               int64
-	DeviceIdentifier string
-	SiteID           sql.NullInt64
-	SerialNumber     sql.NullString
-	MiningGroups     json.RawMessage
-	HaObservedAt     sql.NullTime
-	HaDegraded       sql.NullBool
-	Name             string
-	SiteName         string
-	Fans             json.RawMessage
-	Plant            json.RawMessage
-	Controls         json.RawMessage
-	UnlocatedBoards  json.RawMessage
-	ObservedAt       sql.NullTime
-	TankHealth       json.RawMessage
-	MetricsAt        time.Time
-	HashRateHs       sql.NullFloat64
-	PowerW           sql.NullFloat64
-	TempC            sql.NullFloat64
-	EfficiencyJh     sql.NullFloat64
-	MinTemperatureC  sql.NullFloat64
-	MaxTemperatureC  sql.NullFloat64
-	Coverage         pqtype.NullRawMessage
+	ID                       int64
+	DeviceIdentifier         string
+	SiteID                   sql.NullInt64
+	SerialNumber             sql.NullString
+	MiningGroups             json.RawMessage
+	HaObservedAt             sql.NullTime
+	HaDegraded               sql.NullBool
+	Name                     string
+	SiteName                 string
+	EmbeddedWebViewAvailable bool
+	WebViewFleetNodeID       sql.NullInt64
+	Fans                     json.RawMessage
+	Plant                    json.RawMessage
+	Controls                 json.RawMessage
+	UnlocatedBoards          json.RawMessage
+	ObservedAt               sql.NullTime
+	TankHealth               json.RawMessage
+	MetricsAt                time.Time
+	HashRateHs               sql.NullFloat64
+	PowerW                   sql.NullFloat64
+	TempC                    sql.NullFloat64
+	EfficiencyJh             sql.NullFloat64
+	MinTemperatureC          sql.NullFloat64
+	MaxTemperatureC          sql.NullFloat64
+	Coverage                 pqtype.NullRawMessage
 }
 
 // Reuse the inventory state projection so cards agree with module lists about
@@ -431,6 +470,8 @@ func (q *Queries) ListContainers(ctx context.Context, arg ListContainersParams) 
 			&i.HaDegraded,
 			&i.Name,
 			&i.SiteName,
+			&i.EmbeddedWebViewAvailable,
+			&i.WebViewFleetNodeID,
 			&i.Fans,
 			&i.Plant,
 			&i.Controls,
@@ -643,6 +684,25 @@ func (q *Queries) LockContainerCommandTarget(ctx context.Context, arg LockContai
 	return i, err
 }
 
+const lockRenameSite = `-- name: LockRenameSite :one
+SELECT id FROM site
+WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL
+FOR KEY SHARE
+`
+
+type LockRenameSiteParams struct {
+	OrgID  int64
+	SiteID int64
+}
+
+// Take the activity event's site lock before the device lock.
+func (q *Queries) LockRenameSite(ctx context.Context, arg LockRenameSiteParams) (int64, error) {
+	row := q.queryRow(ctx, q.lockRenameSiteStmt, lockRenameSite, arg.OrgID, arg.SiteID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const renameContainer = `-- name: RenameContainer :one
 UPDATE device d SET custom_name = NULLIF($1::text, '')
 FROM discovered_device dd
@@ -672,4 +732,43 @@ func (q *Queries) RenameContainer(ctx context.Context, arg RenameContainerParams
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const renameContainerModule = `-- name: RenameContainerModule :execrows
+WITH authorized_tank AS (
+    SELECT t.id
+    FROM device d
+    JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+    JOIN container_tank t ON t.device_id = d.id AND t.present
+    JOIN container_module m ON m.tank_id = t.id AND m.retired_at IS NULL
+    WHERE m.id = $2 AND d.org_id = $3
+      AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
+      AND d.site_id IS NOT DISTINCT FROM $4::bigint
+    FOR SHARE OF d
+)
+UPDATE container_module m SET custom_name = $1
+FROM authorized_tank t
+WHERE m.id = $2 AND m.tank_id = t.id AND m.retired_at IS NULL
+`
+
+type RenameContainerModuleParams struct {
+	Name     string
+	ModuleID int64
+	OrgID    int64
+	SiteID   sql.NullInt64
+}
+
+// Lock the device before updating the module. If a site move is in progress,
+// PostgreSQL waits for it and checks the authorized site against the locked row.
+func (q *Queries) RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error) {
+	result, err := q.exec(ctx, q.renameContainerModuleStmt, renameContainerModule,
+		arg.Name,
+		arg.ModuleID,
+		arg.OrgID,
+		arg.SiteID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

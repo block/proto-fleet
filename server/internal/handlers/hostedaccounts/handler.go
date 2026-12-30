@@ -16,7 +16,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type BoardASICReader interface {
+	GetAccountBoardASICReadings(ctx context.Context, actorID, orgID, boardID, installationID int64) (*pb.GetAccountBoardASICReadingsResponse, error)
+}
+
 type Handler struct {
+	boardASICs  BoardASICReader
 	accounts    *domain.Service
 	invitations *domain.InvitationService
 	keys        *domain.KeyService
@@ -26,8 +31,8 @@ type Handler struct {
 
 var _ hostedv1connect.HostedAccountServiceHandler = (*Handler)(nil)
 
-func NewHandler(accounts *domain.Service, invitations *domain.InvitationService, keys *domain.KeyService, users interfaces.UserStore, permissions *authz.PermissionResolver) *Handler {
-	return &Handler{accounts: accounts, invitations: invitations, keys: keys, users: users, permissions: permissions}
+func NewHandler(accounts *domain.Service, invitations *domain.InvitationService, keys *domain.KeyService, users interfaces.UserStore, permissions *authz.PermissionResolver, boardASICs BoardASICReader) *Handler {
+	return &Handler{boardASICs: boardASICs, accounts: accounts, invitations: invitations, keys: keys, users: users, permissions: permissions}
 }
 
 func principal(ctx context.Context, accountID string) (*session.Info, error) {

@@ -131,6 +131,7 @@ const observe = (value: Partial<MiningGroupObservation> & Record<string, unknown
 const container = create(ContainerSchema, {
   deviceIdentifier: "ct1/board",
   name: "Container 1",
+  embeddedWebViewAvailable: true,
 });
 const request = state.request;
 const statusRequest = state.statusRequest;
@@ -522,11 +523,19 @@ describe("container command dispatch", () => {
     expect(screen.getByRole("button", { name: "Manage power" })).toBeEnabled();
   });
 
-  it("opens native container details using the controller identifier", async () => {
+  it("opens the embedded container view using the controller identifier", async () => {
     renderMenu({ site: { id: 1n, label: "West site" } });
     await openAction("View container");
-    expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1%2Fboard");
+    expect(screen.getByTestId("location")).toHaveTextContent("/miners/ct1%2Fboard");
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("hides the view and log actions when Fleet cannot reach the controller", () => {
+    state.permissions = ["miner:read", "miner:download_logs", "miner:set_power_target"];
+    renderMenu({ embeddedWebViewAvailable: false });
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    expect(screen.queryByRole("button", { name: "View container" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Controller logs" })).not.toBeInTheDocument();
   });
 
   it("opens controller logs only with the log download permission", async () => {
@@ -537,7 +546,7 @@ describe("container command dispatch", () => {
 
     state.permissions = ["miner:read", "miner:download_logs"];
     await openAction("Controller logs");
-    expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1%2Fboard/controller-logs");
+    expect(screen.getByTestId("location")).toHaveTextContent("/miners/ct1%2Fboard/logs");
   });
 
   it("hides pool and worker actions with unknown readiness", async () => {
@@ -601,7 +610,7 @@ describe("container command dispatch", () => {
     expect(screen.getByRole("button", { name: "Manage power" })).toBeEnabled();
     expect(request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "View container" }));
-    expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1%2Fboard");
+    expect(screen.getByTestId("location")).toHaveTextContent("/miners/ct1%2Fboard");
   });
 
   it("checks command availability for operators with only power permissions", async () => {

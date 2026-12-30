@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import type { FrigateServerUpdate, FrigateUpdateStatus } from "@/protoOS/api/adapters/frigateServerUpdate";
+import type { ControllerUpdate, ControllerUpdateStatus } from "@/protoOS/api/adapters/controllerUpdate";
 import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { SYSTEM_INFO_POLL_INTERVAL_MS } from "@/protoOS/api/hooks/useSystemInfo";
 import { useIsMiningDriverRunning, useIsWebServerRunning } from "@/protoOS/store/hooks/useSystemInfo";
@@ -160,7 +160,7 @@ vi.mock("@/shared/features/toaster", () => ({
     error: "error",
     success: "success",
   },
-  Toaster: () => null,
+  Toaster: () => <div data-testid="protoos-toaster" />,
   pushToast: vi.fn(),
 }));
 
@@ -325,7 +325,7 @@ describe("App auth gating", () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  it("does not render a direct ProtoOS login modal while fleet-hosted", () => {
+  it("uses Fleet's login and toaster while embedded", () => {
     const setShowLoginModal = vi.fn();
     mocks.useMinerHosting.mockReturnValue({
       mode: "fleet",
@@ -339,6 +339,7 @@ describe("App auth gating", () => {
 
     expect(mocks.LoginModal).not.toHaveBeenCalled();
     expect(setShowLoginModal).toHaveBeenCalledWith(false);
+    expect(screen.queryByTestId("protoos-toaster")).not.toBeInTheDocument();
   });
 
   it("hides the no-pools callout on the mining pools null state page", () => {
@@ -393,13 +394,13 @@ describe("App auth gating", () => {
       useMinerStore.getState().resetDeviceData();
     });
 
-    const renderSystems = async (updateStatus: FrigateUpdateStatus) => {
+    const renderSystems = async (updateStatus: ControllerUpdateStatus) => {
       const getSystemInfo = vi
         .fn()
         .mockResolvedValueOnce(toCanonicalSystemInfo({ info: { id: "ct1-a" } }))
         .mockRejectedValueOnce(new Error("Connection refused"));
-      const status = vi.fn<FrigateServerUpdate["status"]>().mockResolvedValue(updateStatus);
-      const adapter = { getSystemInfo, frigateServerUpdate: { status } };
+      const status = vi.fn<ControllerUpdate["status"]>().mockResolvedValue(updateStatus);
+      const adapter = { getSystemInfo, controllerUpdate: { status } };
       mocks.useMinerHosting.mockReturnValue({
         mode: "direct",
         isFleetHosted: false,

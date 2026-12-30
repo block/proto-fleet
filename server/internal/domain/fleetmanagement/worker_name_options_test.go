@@ -102,3 +102,19 @@ func TestWorkerNameOptionsJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestMinerRequestsRejectPoolConfigurationSort(t *testing.T) {
+	selector := &pb.DeviceSelector{SelectionType: &pb.DeviceSelector_IncludeDevices{IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: []string{"miner"}}}}
+	config := &pb.MinerNameConfig{Properties: []*pb.NameProperty{{Kind: &pb.NameProperty_Counter{Counter: &pb.CounterProperty{CounterScale: 1}}}}}
+	sortConfig := &commonpb.SortConfig{Field: commonpb.SortField_SORT_FIELD_NAME}
+	requests := []proto.Message{
+		&pb.RenameMinersRequest{DeviceSelector: selector, NameConfig: config, Sort: []*commonpb.SortConfig{sortConfig}},
+		&pb.ReviewWorkerNamesRequest{DeviceSelector: selector, NameConfig: config, Sort: []*commonpb.SortConfig{sortConfig}},
+	}
+	for _, request := range requests {
+		sortConfig.Field = commonpb.SortField_SORT_FIELD_NAME
+		require.NoError(t, protovalidate.Validate(request))
+		sortConfig.Field = commonpb.SortField_SORT_FIELD_POOL_CONFIGURATION
+		require.ErrorContains(t, protovalidate.Validate(request), "sort[0].field")
+	}
+}

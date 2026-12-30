@@ -149,3 +149,11 @@ describe("getSettingsLandingPath", () => {
     expect(getSettingsLandingPath([])).toBe("/settings/preferences");
   });
 });
+
+it("requires the recovery permission for blocking operations", () => {
+  const item = secondaryNavItems.find((item) => item.path === "/settings/blocking-operations")!;
+  expect(item).toBeDefined();
+  expect(isNavItemAllowedByPermissions(item, ["devicewrite:recover"])).toBe(true);
+  expect(isNavItemAllowedByPermissions(item, ["role:manage"])).toBe(false);
+  expect(isNavItemAllowedByPermissions(item, [])).toBe(false);
+});

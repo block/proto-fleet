@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Code } from "@connectrpc/connect";
+import { Code, createClient, createRouterTransport } from "@connectrpc/connect";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "../alarmMessages";
 import { BREAKER_OUTCOME_UNKNOWN } from "../breakerMessages";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "../fanReversalMessages";
@@ -19,6 +19,7 @@ import {
   V2PoolConnState,
   V2Severity,
 } from "./generated/generatedApi";
+import { RunInService } from "./generated/proto/mdk/v2/runin_pb";
 import { MdkV2Adapter, type MdkV2Client } from "./MdkV2Adapter";
 import { ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import { psuFaultReportNotice, psuFreshness, psuHealth } from "@/protoOS/store/utils/psuFreshness";
@@ -94,6 +95,57 @@ const plantEventAdapter = (
 };
 
 describe("MdkV2Adapter", () => {
+  test("enqueues a board test only when the latest map identifies the selected board by both MAC and serial", async () => {
+    const target = { mac: "02:00:00:00:00:aa", serial: "HB-1" };
+    const selected = { macAddress: target.mac.toUpperCase(), serial: target.serial.toLowerCase() };
+    const neighbor = { macAddress: "02:00:00:00:00:bb", serial: "HB-2" };
+    let boards = [selected, { ...neighbor, serial: " HB-1 " }];
+    const inventory = vi.fn(async () => ({
+      data: {
+        containerMap: {
+          tanks: [{ id: 1, modules: [{ id: 1, slots: boards.map((hashboard) => ({ occupied: true, hashboard })) }] }],
+        },
+      },
+    }));
+    const definition = {
+      id: "settings",
+      revision: 1n,
+      description: "ProtoOS hashboard performance test",
+      boards: { serials: [target.serial] },
+      trials: [{ watts: 1000, duration: { seconds: 60n } }],
+    };
+    const enqueue = vi.fn(() => ({ campaign: { id: "run-1", definitionId: definition.id, definition } }));
+    const transport = createRouterTransport((router) =>
+      router.service(RunInService, {
+        getRunInCapabilities: () => ({
+          ownerAwareReads: true,
+          artifactIntegrityMetadata: true,
+          summaryArtifacts: true,
+        }),
+        getRunInDefinition: () => ({ definition }),
+        enqueueRunInCampaign: enqueue,
+      }),
+    );
+    const adapter = new MdkV2Adapter(
+      client({ hashboardServiceGetContainerMap: inventory }),
+      {},
+      undefined,
+      true,
+      createClient(RunInService, transport),
+    );
+    const start = () => adapter.performanceTests!.start("settings", target);
+
+    await expect(start()).rejects.toThrow("could not confirm");
+    boards = [{ ...neighbor, serial: target.serial }];
+    await expect(start()).rejects.toThrow("could not confirm");
+    expect(enqueue).not.toHaveBeenCalled();
+
+    boards = [selected, neighbor];
+    await start();
+    expect(enqueue).toHaveBeenCalledOnce();
+    expect(inventory).toHaveBeenCalledTimes(3);
+  });
+
   test("passes the alarm page token through and keeps controller order", async () => {
     const startedAt = "2026-11-25T18:00:00.000001Z";
     const readAlarms = vi.fn().mockResolvedValue({
@@ -833,7 +885,7 @@ describe("MdkV2Adapter", () => {
     expect(settings.setpoints[0]).toMatchObject({ value: 0, min: undefined, max: undefined });
     await adapter.setContainerControl("coolant_pump", false);
     expect(control).toHaveBeenCalledWith({ name: "coolant_pump" }, { enabled: false }, expect.anything());
-    await adapter.setPowerFeedState!("pdu-1-outlet-03", false);
+    await adapter.setPowerFeedState("pdu-1-outlet-03", false);
     expect(feed).toHaveBeenCalledWith({ powerFeedId: "pdu-1-outlet-03" }, { disabled: true }, expect.anything());
     await expect(adapter.setContainerSetpoint("temperature", Infinity)).rejects.toThrow("finite");
     await expect(adapter.setContainerSetpoint("temperature", 1e99)).rejects.toThrow("finite");
@@ -1991,20 +2043,19 @@ describe("MdkV2Adapter", () => {
   });
 
   describe("outlet switches", () => {
-    test("are not offered on the REST client, which Fleet's miner proxy does not forward them for", () => {
-      const adapter = new MdkV2Adapter(client({ powerServiceSetPowerFeedState: vi.fn() }));
-      expect(adapter.setPowerFeedState).toBeUndefined();
-      expect(adapter.getActivePowerRecoveryCycle).toBeUndefined();
+    test("are offered on the REST client, which Fleet's miner proxy forwards them for", async () => {
+      const feed = vi.fn().mockResolvedValue({ data: {} });
+      const adapter = new MdkV2Adapter(client({ powerServiceSetPowerFeedState: feed }));
+      await adapter.setPowerFeedState("pdu-1-outlet-03", true);
+      expect(feed).toHaveBeenCalledWith({ powerFeedId: "pdu-1-outlet-03" }, { disabled: false }, expect.anything());
     });
 
     test("read no recovery cycle from firmware without the read, and throw other failures", async () => {
       const read = vi.fn().mockRejectedValueOnce({ error: { code: Code.Unimplemented } });
-      const adapter = new MdkV2Adapter(
-        client({ powerServiceGetActivePowerRecoveryCycle: read, telemetryServiceFollowAsicHealth: vi.fn() }),
-      );
-      await expect(adapter.getActivePowerRecoveryCycle!()).resolves.toBeNull();
+      const adapter = new MdkV2Adapter(client({ powerServiceGetActivePowerRecoveryCycle: read }));
+      await expect(adapter.getActivePowerRecoveryCycle()).resolves.toBeNull();
       read.mockRejectedValueOnce({ error: { code: Code.Unavailable } });
-      await expect(adapter.getActivePowerRecoveryCycle!()).rejects.toBeDefined();
+      await expect(adapter.getActivePowerRecoveryCycle()).rejects.toBeDefined();
     });
   });
 

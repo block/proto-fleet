@@ -1,34 +1,15 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import clsx from "clsx";
 
-import type { IpAddressInfoProps } from "./InfoItem/IpAddressInfo";
-import type { LocationInfoProps } from "./InfoItem/LocationInfo";
-import type { MacAddressInfoProps } from "./InfoItem/MacAddressInfo";
-import type { MinerNameInfoProps } from "./InfoItem/MinerNameInfo";
-import type { VersionInfoProps } from "./InfoItem/VersionInfo";
 import Navigation from "./Navigation";
-import type { NavigationMenuType } from "./types";
+import type { NavigationData } from "./types";
 import { usePreventScroll } from "@/shared/hooks/usePreventScroll";
 
-interface FloatingNavigationProps {
+interface FloatingNavigationProps extends NavigationData {
   closeMenu?: () => void;
-  ipAddressInfo?: IpAddressInfoProps;
-  locationInfo?: LocationInfoProps;
-  macInfo?: MacAddressInfoProps;
-  minerNameInfo?: MinerNameInfoProps;
-  type: NavigationMenuType;
-  versionInfo?: VersionInfoProps;
 }
 
-const FloatingNavigation = ({
-  closeMenu,
-  ipAddressInfo,
-  locationInfo,
-  macInfo,
-  minerNameInfo,
-  type,
-  versionInfo,
-}: FloatingNavigationProps) => {
+const FloatingNavigation = ({ closeMenu, ...navigation }: FloatingNavigationProps) => {
   const [isVisible, setIsVisible] = useState(true);
   const { preventScroll } = usePreventScroll();
   useLayoutEffect(() => {
@@ -57,15 +38,7 @@ const FloatingNavigation = ({
           "animate-[slide-left-nav_.3s_ease-in-out]": !isVisible,
         })}
       >
-        <Navigation
-          ipAddressInfo={ipAddressInfo}
-          locationInfo={locationInfo}
-          macInfo={macInfo}
-          minerNameInfo={minerNameInfo}
-          onItemClick={handleCloseMenu}
-          versionInfo={versionInfo}
-          type={type}
-        />
+        <Navigation {...navigation} onItemClick={handleCloseMenu} />
       </div>
     </div>
   );

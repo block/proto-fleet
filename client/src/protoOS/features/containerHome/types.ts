@@ -1,5 +1,7 @@
 import { moduleStatuses } from "@/protoOS/features/tanks/tankView";
 
+import type { BoardTileState, FaultSeverity } from "@/shared/utils/ct1ModuleState";
+
 export const overviewModuleStatuses = moduleStatuses.filter((status) => status !== "isolated");
 export type OverviewModuleStatus = (typeof overviewModuleStatuses)[number];
 
@@ -46,8 +48,8 @@ export interface ModuleGridCell {
   to: string;
   state: OverviewModuleStatus;
   /** Hashboard states in slot order. */
-  boards: (OverviewModuleStatus | "warning" | "empty")[];
-  attentionSeverity?: "critical" | "warning";
+  boards: BoardTileState[];
+  attentionSeverity?: FaultSeverity;
 }
 
 export interface ModuleGrid {
@@ -58,7 +60,7 @@ export interface ModuleGrid {
 export interface IssueGroup {
   id: string;
   label: string;
-  severity: "critical" | "warning";
+  severity: "critical" | "warning" | "unknown";
   /** What the group affects, such as "154 boards". */
   affected: string;
 }
@@ -66,5 +68,6 @@ export interface IssueGroup {
 export interface IssueSummary {
   critical: number;
   warning: number;
+  unknown: number;
   groups: IssueGroup[];
 }

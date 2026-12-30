@@ -764,7 +764,7 @@ const AccountAssets = ({
             hashboardIds={selectableRows
               .filter((asset) => asset.kind === MiningAssetKind.HASHBOARD)
               .map((asset) => asset.id)}
-            enabled={activeColumns.includes("poolConfiguration")}
+            enabled={activeColumns.includes("poolConfiguration") || activeColumns.includes("status")}
           >
             <List<(typeof rows)[number], string, AssetColumn>
               getChildRows={(module) => {

@@ -72,3 +72,8 @@ export const ManyContainers: Story = {
   parameters: { boardCount: 250, containerCount: 6 },
 };
 export const RecallToConfirmation: Story = { parameters: { transition: true } };
+
+export const NoMovesNeeded: Story = {
+  args: { deviceIdentifier: "ct1-demo-1", hashboardIds: undefined },
+  parameters: { containerCount: 0 },
+};

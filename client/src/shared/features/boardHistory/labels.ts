@@ -35,6 +35,11 @@ const TRIGGERS: Record<string, string> = {
 export const triggerLabel = (trigger: string | undefined) =>
   trigger ? (TRIGGERS[trigger] ?? humanizeCode(trigger, "")) : "Unknown";
 
+const withOutcome = (label: string, outcome: string | undefined, prefix: string) => {
+  const code = known(outcome);
+  return code ? `${label}: ${humanizeCode(code, prefix)}` : label;
+};
+
 /** One line for an event row. Engineering detail stays out. */
 export const eventLabel = (event: BoardEvent) => {
   switch (event.kind) {
@@ -48,5 +53,13 @@ export const eventLabel = (event: BoardEvent) => {
       return `Last shutdown: ${causeLabel(event.cause)}`;
     case "stackDropout":
       return event.stack === undefined ? "Stack dropout" : `${stackLabel(event.stack)} dropped out`;
+    case "readyRecovery":
+      return withOutcome(triggerLabel("ready_recovery"), event.outcome, "HASHBOARD_RECOVERY_OUTCOME_");
+    case "powerRecovery":
+      if (event.outcome === "HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY")
+        return triggerLabel("power_recovery_capture_only");
+      return withOutcome(triggerLabel("power_recovery"), event.outcome, "HASHBOARD_RECOVERY_OUTCOME_");
+    case "firmwareFlash":
+      return withOutcome("Firmware update", event.outcome, "HASHBOARD_FIRMWARE_FLASH_OUTCOME_");
   }
 };

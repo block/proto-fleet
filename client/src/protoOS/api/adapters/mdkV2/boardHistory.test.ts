@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { MdkV2Client } from "./connectClient";
-import { V2HashboardErrorCause, V2HashboardEventType, V2MiningState } from "./generated/generatedApi";
+import {
+  V2HashboardErrorCause,
+  V2HashboardEventType,
+  V2HashboardFirmwareFlashOutcome,
+  V2HashboardRecoveryOutcome,
+  V2MiningState,
+} from "./generated/generatedApi";
 import { MdkV2Adapter } from "./MdkV2Adapter";
 
 const MAC = "02:00:00:00:00:0a";
@@ -109,6 +115,44 @@ describe("MdkV2 board history", () => {
       },
     ]);
     expect(new Set(page.events.map((event) => event.id)).size).toBe(5);
+    expect(page.partial).toBeUndefined();
+  });
+
+  it("keeps recovery and firmware outcomes when one history source is incomplete", async () => {
+    const time = "2026-11-15T01:00:00Z";
+    const getEvents = vi.fn().mockResolvedValue({
+      data: {
+        eventSources: { recoveryComplete: true, firmwareFlashesComplete: false },
+        events: [
+          {
+            type: V2HashboardEventType.HASHBOARD_EVENT_TYPE_READY_RECOVERY,
+            time,
+            recoveryEpisode: { outcome: V2HashboardRecoveryOutcome.HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED },
+          },
+          {
+            type: V2HashboardEventType.HASHBOARD_EVENT_TYPE_POWER_RECOVERY,
+            time,
+            recoveryEpisode: { outcome: V2HashboardRecoveryOutcome.HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY },
+          },
+          {
+            type: V2HashboardEventType.HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH,
+            time,
+            firmwareFlash: { outcome: V2HashboardFirmwareFlashOutcome.HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED },
+            detail: "engineering detail",
+          },
+          { type: "HASHBOARD_EVENT_TYPE_99", time },
+        ],
+      },
+    });
+    const adapter = new MdkV2Adapter(historyClient({ hashboardServiceGetHashboardEvents: getEvents }));
+    const page = await adapter.getBoardEvents!(MAC, { start: time, end: "2026-11-16T00:00:00Z" });
+
+    expect(page.partial).toBe(true);
+    expect(page.events.map(({ id: _id, ...event }) => event)).toEqual([
+      { kind: "readyRecovery", time, outcome: "HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED" },
+      { kind: "powerRecovery", time, outcome: "HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY" },
+      { kind: "firmwareFlash", time, outcome: "HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED" },
+    ]);
   });
 
   it("lists retained evidence for the board and reads one snapshot", async () => {

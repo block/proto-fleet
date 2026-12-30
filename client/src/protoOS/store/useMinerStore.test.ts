@@ -189,8 +189,13 @@ describe("partial normalized store updates", () => {
   test("preserves ASIC enrichment when refreshing the same hardware inventory", () => {
     const hardware = useMinerStore.getState().hardware;
     const asicId = getAsicId("HB-1", 0);
-    seedHashboards([{ serial: "HB-1", asicIds: [asicId] }]);
-    hardware.batchAddAsics([{ id: asicId, hashboardSerial: "HB-1", index: 0, row: 2, column: 3 }]);
+    const removed = getAsicId("HB-1", 1);
+    seedHashboards([{ serial: "HB-1", asicIds: [asicId, removed] }]);
+    hardware.batchAddAsics([
+      { id: asicId, hashboardSerial: "HB-1", index: 0, row: 2, column: 3 },
+      { id: removed, hashboardSerial: "HB-1", index: 1, row: 2, column: 4 },
+    ]);
+    hardware.batchAddHashboards([{ serial: "HB-1", asicIds: [asicId] }]);
 
     const current = useMinerStore.getState().hardware;
     seedHardware({
@@ -211,7 +216,7 @@ describe("partial normalized store updates", () => {
 
     const refreshed = useMinerStore.getState().hardware;
     expect(refreshed.asics.get(asicId)).toMatchObject({ index: 0, row: 2, column: 3 });
-    expect(refreshed.topology?.hashboards.get(asHashboardId("serial:HB-1"))?.asicIds).toContain(asicId);
+    expect(refreshed.topology?.hashboards.get(asHashboardId("serial:HB-1"))?.asicIds).toEqual([asicId]);
   });
 
   test("ignores undefined metric parts instead of clearing last-known telemetry", () => {

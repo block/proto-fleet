@@ -32,7 +32,7 @@ describe("module voltage", () => {
             readiness: V2ModuleVoltageReadiness.MODULE_VOLTAGE_READINESS_LIMITS_UNAVAILABLE,
             readinessMessage: "firmware voltage limits are unavailable for one or more hashboards",
           },
-          // Frigate reports the inverted bounds of disjoint member ranges.
+          // The controller software reports inverted bounds when member ranges do not overlap.
           {
             moduleId: "1111222233334444",
             supportedMinimumMillivolts: 29_000,

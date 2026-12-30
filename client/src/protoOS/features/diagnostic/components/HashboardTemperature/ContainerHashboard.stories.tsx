@@ -17,18 +17,19 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import ComponentSection from "../ComponentSection";
 import HashboardStatusCard from "../HashboardStatusCard/HashboardStatusCard";
 import HashboardTemperature from "./HashboardTemperature";
+import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { CONTAINER_HASHBOARD_COLUMNS, CONTAINER_HASHBOARD_ROWS, getHashboardId } from "@/protoOS/store";
 import { asAsicId, asDeviceId } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
-import { seedHashboard, seedHashboardTemperatures } from "@/protoOS/tests/seedMinerStore";
+import { seedHardware, seedHashboard, seedHashboardTemperatures } from "@/protoOS/tests/seedMinerStore";
 
 const N = CONTAINER_HASHBOARD_COLUMNS; // 26
 const ROWS = CONTAINER_HASHBOARD_ROWS; // 12
 
 const BOARDS = [
-  { serial: "CU1-HB-1", slot: 1, profile: "cool" as const },
-  { serial: "CU1-HB-2", slot: 2, profile: "cool" as const },
-  { serial: "CU1-HB-3", slot: 3, profile: "warm" as const },
+  { macAddress: "02:00:00:00:00:01", serial: "CT1HB00000000001", slot: 1, profile: "cool" as const },
+  { macAddress: undefined, serial: "CT1HB00000000002", slot: 2, profile: "cool" as const },
+  { macAddress: "02:00:00:00:00:03", serial: "CT1HB00000000003", slot: 3, profile: "warm" as const },
 ];
 
 // Deterministic pseudo-temperature so the heatmap is stable across renders.
@@ -66,7 +67,7 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
       identity: {
         deviceId: asDeviceId("device:CU1-CB-0001"),
         deviceType: "container",
-        adapterId: "mdk-v1",
+        adapterId: "mdk-v2",
         manufacturer: "Proto",
         model: "CU1",
         productName: "Proto CU1",
@@ -76,7 +77,14 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
       moduleModel: "ct1",
     });
 
-    BOARDS.forEach(({ serial, slot, profile }) => {
+    const slots = BOARDS.map(({ macAddress, serial, slot }) => ({
+      occupied: true,
+      hashboard: { macAddress, serial, location: { hashboardPosition: slot } },
+    }));
+    const tanks = [{ id: 1, modules: [{ id: 1, slots }] }];
+    seedHardware(toCanonicalContainer({ containerMap: { tanks } }, {}, {}, "ct1", Date.now()).hardware);
+    BOARDS.forEach(({ macAddress, serial, slot, profile }) => {
+      const identifier = macAddress ?? serial;
       const asicIds: string[] = [];
       const asics: { id: string; hashboardSerial: string; row: number; column: number; index: number }[] = [];
       const telemetry = new Map<string, { temperature: { latest: { value: number; units: "°C" } } }>();
@@ -84,9 +92,9 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
       let index = 0;
       for (let row = 0; row < ROWS; row++) {
         for (let col = 0; col < N; col++) {
-          const id = `${serial}-asic-${index}`;
+          const id = `${identifier}-asic-${index}`;
           asicIds.push(id);
-          asics.push({ id, hashboardSerial: serial, row, column: col, index });
+          asics.push({ id, hashboardSerial: identifier, row, column: col, index });
           telemetry.set(id, {
             temperature: {
               latest: { value: hotCluster ? clusterTemp(row, col) : temp(profile, row, col), units: "°C" },
@@ -96,7 +104,7 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
         }
       }
 
-      seedHashboard({ serial, slot, bay: 0, asicIds });
+      seedHashboard({ serial: identifier, slot, bay: 0, asicIds });
       store.hardware.batchAddAsics(asics);
 
       useMinerStore.setState((state) => {
@@ -114,7 +122,7 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
       });
 
       useMinerStore.setState((state) => {
-        const hashboardId = getHashboardId(serial);
+        const hashboardId = getHashboardId(identifier);
         state.telemetry.hashboards.set(hashboardId, {
           hashboardId,
           power: { latest: { value: 1370.2, units: "W" } },
@@ -122,7 +130,7 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
         });
       });
       seedHashboardTemperatures(
-        serial,
+        identifier,
         { value: profile === "warm" ? 59.5 : 41.2, units: "°C" },
         { value: profile === "warm" ? 62.1 : 43.8, units: "°C" },
         { value: profile === "warm" ? 55.2 : 30.1, units: "°C" },
@@ -168,9 +176,9 @@ export const BoardCards: Story = {
           <div className="grow text-heading-300">Systems</div>
         </div>
         <ComponentSection title="Hashboards">
-          <div className="grid gap-1 tablet:grid-cols-2 desktop:grid-flow-col desktop:grid-cols-3 desktop:grid-rows-3">
-            {BOARDS.map(({ serial }) => (
-              <HashboardStatusCard key={serial} identifier={serial} />
+          <div className="grid grid-cols-1 gap-2 laptop:grid-cols-3">
+            {BOARDS.map(({ macAddress, serial }) => (
+              <HashboardStatusCard key={serial} identifier={macAddress ?? serial} />
             ))}
           </div>
         </ComponentSection>
@@ -184,10 +192,10 @@ export const BoardCards: Story = {
 // SegmentedControl, top and bottom rails) wrapping the AsicTable grid.
 // Click any cell to see the serpentine ASIC label in the popover.
 export const ExpandedGrid: Story = {
-  render: () => <HashboardTemperature serial="CU1-HB-3" />,
+  render: () => <HashboardTemperature serial={BOARDS[2].macAddress ?? BOARDS[2].serial} />,
 };
 
 export const HotCluster: Story = {
   parameters: { hotCluster: true },
-  render: () => <HashboardTemperature serial="CU1-HB-3" />,
+  render: () => <HashboardTemperature serial={BOARDS[2].macAddress ?? BOARDS[2].serial} />,
 };

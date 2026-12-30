@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import Button from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import FileSizeValue from "@/shared/components/FileSizeValue";
 
 interface LocalFirmwareUploadProps {
@@ -18,7 +18,6 @@ const LocalFirmwareUpload = ({ disabled, pending, error, onClearError, onUpload 
   const [validationError, setValidationError] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
   const close = () => {
-    if (pending) return;
     setOpen(false);
     setFile(undefined);
     setValidationError(undefined);
@@ -31,25 +30,20 @@ const LocalFirmwareUpload = ({ disabled, pending, error, onClearError, onUpload 
         Upload firmware
       </Button>
       {open ? (
-        <Dialog
+        <ConfirmDialog
           title="Upload firmware"
           manageFocus
+          confirmText={pending ? "Uploading…" : "Upload and install"}
+          confirmDisabled={!file || disabled}
+          busy={pending}
+          whileBusy="locked"
           onDismiss={close}
-          buttons={[
-            { text: "Cancel", variant: "secondary", disabled: pending, onClick: close },
-            {
-              text: pending ? "Uploading…" : "Upload and install",
-              variant: "primary",
-              disabled: !file || disabled || pending,
-              loading: pending,
-              onClick: async () => {
-                if (file && (await onUpload(file))) {
-                  setOpen(false);
-                  setFile(undefined);
-                }
-              },
-            },
-          ]}
+          onConfirm={async () => {
+            if (file && (await onUpload(file))) {
+              setOpen(false);
+              setFile(undefined);
+            }
+          }}
         >
           <div className="space-y-4 text-300">
             <p>Choose an R2 .swu file. Installation starts when the upload finishes. Keep the rig powered on.</p>
@@ -92,7 +86,7 @@ const LocalFirmwareUpload = ({ disabled, pending, error, onClearError, onUpload 
               </p>
             ) : null}
           </div>
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
     </>
   );

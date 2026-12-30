@@ -16,7 +16,7 @@ const isMissingConfiguration = (cause: unknown) => {
   return error?.status === 404 || error?.error?.code === Code.NotFound;
 };
 
-// Only these Frigate errors come from the optional share lookup.
+// Only these controller software errors come from the optional share lookup.
 const classifyShareLookupFailure = (cause: unknown) => {
   const error = (cause as { error?: { code?: number; message?: string } } | undefined)?.error;
   if (error?.code === Code.Unavailable && error.message === "pool share results are not configured")
@@ -146,7 +146,7 @@ export function createPoolStatistics(
                   if (!requestRecordedShares || options.signal?.aborted) throw cause;
                   const shareLookupFailure = classifyShareLookupFailure(cause);
                   if (!shareLookupFailure) throw cause;
-                  // Frigate sets up the share reader at startup. Check again in case it restarts.
+                  // The controller software sets up the share reader at startup. Check again in case it restarts.
                   if (shareLookupFailure === "unconfigured")
                     retryShareLookupAt = performance.now() + SHARE_LOOKUP_RECHECK_MS;
                   // A failed share lookup can hide the connection diagnostics in the same RPC.

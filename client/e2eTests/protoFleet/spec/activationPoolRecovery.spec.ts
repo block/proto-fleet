@@ -8,7 +8,21 @@ test("remove retained container intent before assigning module pools with mining
   context,
   page,
 }) => {
-  await mockClientWorkspace(context, true, { fleet: true });
+  await mockClientWorkspace(context, true, {
+    fleet: true,
+    permissions: [
+      "account:manage",
+      "fleet:read",
+      "site:read",
+      "miner:read",
+      "pool:read",
+      "miner:update_pools",
+      "miner:update_worker_names",
+      "miner:deactivate_mining_groups",
+      "miner:start_mining",
+      "miner:stop_mining",
+    ],
+  });
   const calls: { method: string; body: Record<string, unknown> }[] = [];
   let groupReads = 0;
   const miningGroups = { supported: true, enabled: true, status: "complete", observedAt: new Date().toISOString() };
@@ -48,9 +62,12 @@ test("remove retained container intent before assigning module pools with mining
   });
   await context.route(/\/ListInventory$/, (route) => {
     const body = route.request().postDataJSON();
-    const items = body.kinds?.includes("ENTITY_KIND_TANK")
-      ? [tank]
-      : [{ ...module, observedAt: new Date().toISOString() }];
+    const items =
+      body.view === "INVENTORY_VIEW_FACILITIES"
+        ? [{ ref: parent, name: container.name, deviceIdentifier: container.deviceIdentifier, container }]
+        : body.kinds?.includes("ENTITY_KIND_TANK")
+          ? [tank]
+          : [{ ...module, observedAt: new Date().toISOString() }];
     return route.fulfill({ json: { items, totalCount: "1" } });
   });
   await context.route(/\/GetModuleHashboards$/, (route) =>
@@ -156,23 +173,6 @@ test("remove retained container intent before assigning module pools with mining
       });
     }
     return route.fulfill({ json: {} });
-  });
-  await page.goto("/");
-  await page.evaluate(() => {
-    const auth = JSON.parse(localStorage.getItem("proto-fleet-auth")!);
-    auth.state.auth.permissions = [
-      "account:manage",
-      "fleet:read",
-      "site:read",
-      "miner:read",
-      "pool:read",
-      "miner:update_pools",
-      "miner:update_worker_names",
-      "miner:deactivate_mining_groups",
-      "miner:start_mining",
-      "miner:stop_mining",
-    ];
-    localStorage.setItem("proto-fleet-auth", JSON.stringify(auth));
   });
   const recovery = new ActivationPoolRecoveryPage(page);
   await recovery.verifyContainerPoolsHidden();

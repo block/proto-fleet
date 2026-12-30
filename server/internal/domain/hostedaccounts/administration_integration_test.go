@@ -3,6 +3,7 @@ package hostedaccounts_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -49,6 +50,21 @@ func TestDirectAndAncestorCapabilitiesCombineWithoutInheritingSourceRole(t *test
 	require.NoError(t, f.svc.ConfigureChild(t.Context(), f.host, f.org, parent.AccountID, hostedaccounts.AllCapabilities, true))
 	_, err = f.svc.Resolve(t.Context(), f.user, f.org, child.AccountID)
 	require.Error(t, err, "suspension denies both authority paths")
+}
+
+func TestRootSitePolicyReadsWhileUserIsLocked(t *testing.T) {
+	f := setup(t)
+	tx, err := f.db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	_, err = sqlc.New(tx).GetUserByIdForUpdate(t.Context(), f.host)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	policy, err := f.svc.SitePolicy(ctx, f.host, f.org, f.root)
+	require.NoError(t, err)
+	require.False(t, policy.Restricted)
 }
 
 func TestSitePoliciesIntersectAndCannotGrantForeignOrganizationSites(t *testing.T) {

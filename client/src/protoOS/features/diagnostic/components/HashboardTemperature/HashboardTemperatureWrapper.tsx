@@ -25,12 +25,11 @@ const HashboardTemperatureWrapper = ({
   const valid =
     !moduleId || !!module?.hashboardIds.some((id) => topology?.hashboards.get(id)?.identity.value === serial);
   const hashboardSerialNumbers = useMemo(() => (valid && serial !== undefined ? [serial] : []), [serial, valid]);
-  // Containers stream the selected board's ASIC readings, polling only where
-  // the adapter has no stream.
+  // Containers poll the selected board's ASIC readings through their adapter.
   const container = topology?.kind === "container";
   // Other miners load the board once and keep refreshing through telemetry, so
   // a failed load leaves their readings current.
-  const { error } = useHashboardStatus({ hashboardSerialNumbers, poll: container, stream: container });
+  const { error } = useHashboardStatus({ hashboardSerialNumbers, poll: container });
   if (moduleId && !topology) return <p role="status">Loading module…</p>;
   if (!valid)
     return (

@@ -44,7 +44,7 @@ func (s *PoolService) authorizePoolAccess(ctx context.Context, q sqlc.Querier, a
 		if infoErr != nil || !info.AccountKey || info.AuthMethod != session.AuthMethodAPIKey || info.APIKeyDatabaseID <= 0 || s.keys == nil || !scoped || scope.accountID != account.AccountID {
 			return Account{}, denied()
 		}
-		fresh, err := s.keys.authorize(ctx, q, info.APIKeyDatabaseID, actorID, orgID, account.AccountID)
+		fresh, err := authorizeKeyTarget(ctx, q, info.APIKeyDatabaseID, actorID, orgID, account.AccountID)
 		if err != nil {
 			return Account{}, err
 		}

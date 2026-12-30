@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { poolStatusExplanation, poolStatusIsProblem, poolUpdateStatus } from "./status";
+import { poolConfigurationStatus, poolStatusExplanation, poolStatusIsProblem, poolUpdateStatus } from "./status";
 
 describe("pool configuration status copy", () => {
   it.each([
@@ -70,4 +70,13 @@ it("explains that placement recovery blocks only the affected board", () => {
   const explanation = poolStatusExplanation({ state: "placement_pending", resultCode: "" });
   expect(explanation).toContain("Other mapped boards can be updated");
   expect(explanation).toContain("location or ownership");
+});
+it("distinguishes inventory preparation from an active pool write", () => {
+  const result = { state: "pending", resultCode: "inventory_unavailable" };
+  expect(poolUpdateStatus(result)).toBe("Waiting for inventory");
+  expect(poolConfigurationStatus(result)).toBe("Waiting for inventory");
+  expect(poolStatusIsProblem(poolUpdateStatus(result))).toBe(true);
+  expect(poolStatusExplanation(result)).toBe(
+    "Waiting for current, complete container inventory and confirmed board ownership. This pool update has not started.",
+  );
 });

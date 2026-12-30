@@ -82,7 +82,7 @@ jobs:
   build-artifacts:
     name: Build nightly artifacts
     needs: [metadata]
-    uses: ./.github/workflows/proto-fleet-artifact-build.yml
+    uses: $/.github/workflows/proto-fleet-artifact-build.yml
     with:
       release_repository: ${{ github.repository }}
       version: ${{ needs.metadata.outputs.version }}

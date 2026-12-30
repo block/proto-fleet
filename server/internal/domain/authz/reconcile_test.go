@@ -346,3 +346,32 @@ var (
 	_ = context.Background
 	_ = authz.Reconcile
 )
+
+func TestReconcile_RecoveryPermissionCanBeGrantedToCustomRole(t *testing.T) {
+	db := testutil.GetTestDB(t)
+	ctx := t.Context()
+	orgID := insertTestOrganization(t, db)
+	require.NoError(t, authz.Reconcile(ctx, db))
+	require.Contains(t, orgRolePermissionKeys(t, db, orgID, "SUPER_ADMIN"), authz.PermDeviceWriteRecover)
+	require.NotContains(t, orgRolePermissionKeys(t, db, orgID, "ADMIN"), authz.PermDeviceWriteRecover)
+	require.NotContains(t, orgRolePermissionKeys(t, db, orgID, "FIELD_TECH"), authz.PermDeviceWriteRecover)
+
+	q := sqlc.New(db)
+	role, err := q.CreateCustomRole(ctx, sqlc.CreateCustomRoleParams{
+		Name:           "Super Admin",
+		OrganizationID: sql.NullInt64{Int64: orgID, Valid: true},
+	})
+	require.NoError(t, err)
+	require.NoError(t, authz.Reconcile(ctx, db))
+	keys, err := q.ListRolePermissionKeys(ctx, role.ID)
+	require.NoError(t, err)
+	require.Empty(t, keys, "a display name must not grant recovery access")
+
+	permission, err := q.GetPermissionByKey(ctx, authz.PermDeviceWriteRecover)
+	require.NoError(t, err)
+	require.NoError(t, q.AssignPermissionToRole(ctx, sqlc.AssignPermissionToRoleParams{RoleID: role.ID, PermissionID: permission.ID}))
+	require.NoError(t, authz.Reconcile(ctx, db))
+	keys, err = q.ListRolePermissionKeys(ctx, role.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{authz.PermDeviceWriteRecover}, keys)
+}

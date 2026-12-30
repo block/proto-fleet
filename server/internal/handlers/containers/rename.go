@@ -10,8 +10,8 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/session"
 )
 
-// A container name is Fleet display metadata, as a miner name is, so it uses
-// the miner rename permission at the container's current site.
+// Container and module names are Fleet display metadata, as a miner name is,
+// so they use the miner rename permission at the equipment's current site.
 var authorizeRename = authorizeAt([]string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerRename})
 
 func (h *Handler) RenameContainer(ctx context.Context, req *connect.Request[pb.RenameContainerRequest]) (*connect.Response[pb.RenameContainerResponse], error) {
@@ -36,4 +36,28 @@ func (h *Handler) RenameContainer(ctx context.Context, req *connect.Request[pb.R
 		return nil, err
 	}
 	return connect.NewResponse(&pb.RenameContainerResponse{Name: name}), nil
+}
+
+func (h *Handler) RenameModule(ctx context.Context, req *connect.Request[pb.RenameModuleRequest]) (*connect.Response[pb.RenameModuleResponse], error) {
+	info, err := session.GetInfo(ctx)
+	if err != nil {
+		return nil, fleeterror.NewUnauthenticatedError("authentication required")
+	}
+	site, err := h.service.ModuleSite(ctx, info.OrganizationID, req.Msg.ModuleId)
+	if err != nil {
+		return nil, err
+	}
+	// A module the caller cannot read is indistinguishable from a missing one.
+	if readable, err := canReadContainer(ctx)(site); err != nil {
+		return nil, err
+	} else if !readable {
+		return nil, fleeterror.NewNotFoundError("module not found")
+	}
+	if err := authorizeRename(ctx, site); err != nil {
+		return nil, err
+	}
+	if err := h.service.RenameModule(ctx, info.OrganizationID, req.Msg.ModuleId, req.Msg.Name, site); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.RenameModuleResponse{}), nil
 }

@@ -39,10 +39,18 @@ func lifecycleDisplayState(event sqlc.ListVisiblePoolLifecycleTransitionsRow) st
 func applyDeviceLifecycleStatus(row *sqlc.ListPoolEquipmentAssignmentsRow, events map[AssignmentTarget]sqlc.ListVisiblePoolLifecycleTransitionsRow) {
 	if event, ok := events[AssignmentTarget{Kind: TargetDevice, ID: row.DeviceID, DeviceID: row.DeviceID}]; ok && row.ConfigurationID == "" {
 		row.State = lifecycleDisplayState(event)
-		row.ResultCode = event.ResultCode
+		row.ResultCode = lifecycleDisplayResultCode(event)
 		row.OperationID = event.TransitionID.String()
 		row.UpdatedAt = event.UpdatedAt
 		row.ConfigurationID = event.ConfigurationID.String
 		row.Name = event.ConfigurationName
 	}
+}
+
+func lifecycleDisplayResultCode(event sqlc.ListVisiblePoolLifecycleTransitionsRow) string {
+	target := OperationTarget{State: lifecycleDisplayState(event), ResultCode: event.ResultCode}
+	if !event.ConfigurationID.Valid && event.Reason != "pairing" {
+		applyClearRecoveryStatus(&target, "clear", event.PhysicalAttemptStatus)
+	}
+	return target.ResultCode
 }

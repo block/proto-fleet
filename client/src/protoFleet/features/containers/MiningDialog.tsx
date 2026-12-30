@@ -35,7 +35,14 @@ export default function MiningDialog({
     submitted.current = true;
     const ids = items.map((item) => item.ref!.id);
     onClose();
-    void runMiningAction(ids, kind, mining, onRefresh, onActionComplete);
+    void runMiningAction(
+      ids,
+      kind,
+      mining,
+      onRefresh,
+      onActionComplete,
+      items.map((item) => item.deviceIdentifier),
+    );
   };
   return (
     <BulkActionConfirmDialog

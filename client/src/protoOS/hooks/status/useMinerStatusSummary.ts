@@ -11,7 +11,7 @@ import {
  */
 export const useMinerStatusSummary = (): string => {
   const miningStatus = useMiningStatus();
-  const groupedErrors = useGroupedErrors();
+  const groupedErrors = useGroupedErrors("issues");
 
   // Transform ProtoOS errors to shared format
   const sharedErrors = useMemo<GroupedStatusErrors>(

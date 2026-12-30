@@ -12,6 +12,7 @@ import {
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { pushToast, removeToast, STATUSES, updateToast } from "@/shared/features/toaster";
+import { pluralize } from "@/shared/utils/countLabel";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
 const STATUS_POLL_INTERVAL_MS = 3_000;
@@ -122,7 +123,7 @@ async function runWorkerNameUpdate(
 ): Promise<UpdateResult> {
   const count = review.groups.reduce((total, { assignment }) => total + assignment.boards.length, 0);
   const toastId = pushToast({
-    message: count === 1 ? "Updating worker name" : "Updating worker names",
+    message: pluralize(count, "Updating worker name"),
     status: STATUSES.loading,
     longRunning: true,
   });

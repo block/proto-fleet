@@ -117,6 +117,14 @@ to a release supporting this key before adding it to existing `fleet.env` files:
 older HA tools reject unknown keys. Setting the process environment on
 `fleet-ha update` does not change installed configuration.
 
+Fleet does not use `AUTH_CLIENT_SECRET_KEY`, and HA installation does not write
+it to `fleet.env`. An update keeps the key in a `fleet.env` file that an older
+release wrote, and the HA tools accept the key there. Older releases require the
+key with a value of 32 characters or more. Thus, do not remove the key from an
+existing `fleet.env` file while a rollback to an older release is possible.
+Before a rollback to an older release, make sure that both hosts' `fleet.env`
+files contain the key.
+
 Fleet API uses an 8-second timeout for telemetry polls by default. To set a
 different timeout, specify a positive duration in `TELEMETRY_METRIC_TIMEOUT`.
 For an existing deployment, upgrade both hosts before adding the setting to

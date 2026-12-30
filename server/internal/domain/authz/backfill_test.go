@@ -65,6 +65,12 @@ func TestOnboarding_FoundingUserGetsOrgScopeSuperAdminAssignment(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, superAdmin.ID, a.RoleID,
 		"founding user's assignment must point at their org's SUPER_ADMIN row, not a legacy global one")
+
+	// Organization creation must work from migrations alone, before Reconcile.
+	permissions, err := q.ListRolePermissionKeys(ctx, superAdmin.ID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, authz.AllPermissions(), permissions,
+		"migrations must seed every catalog key needed by built-in owners")
 }
 
 // anyUsernameMatching returns the single username from the "user"

@@ -67,6 +67,34 @@ describe("useFleet", () => {
     vi.clearAllMocks();
   });
 
+  it("resets pagination and fetches when only the pool configuration filter changes", async () => {
+    const response = create(ListInventoryResponseSchema, {
+      items: [{ ref: { kind: EntityKind.MINER, id: 1n }, name: "Selected miner" }],
+      totalCount: 2n,
+      nextPageToken: "next",
+    });
+    vi.mocked(fleetInventoryClient.listInventory).mockResolvedValue(response);
+    const { result, rerender } = renderHook(
+      ({ ids }) => useFleet({ inventory: true, poolConfigurationIds: ids, pageSize: 1 }),
+      {
+        initialProps: { ids: ["alpha"] },
+      },
+    );
+    await waitFor(() => expect(result.current.inventoryItems).toHaveLength(1));
+    act(() => result.current.goToNextPage());
+    await waitFor(() => expect(result.current.currentPage).toBe(1));
+    rerender({ ids: ["beta"] });
+    await waitFor(() =>
+      expect(vi.mocked(fleetInventoryClient.listInventory).mock.lastCall?.[0]).toMatchObject({
+        poolConfigurationIds: ["beta"],
+        pageToken: "",
+      }),
+    );
+    expect(result.current.currentPage).toBe(0);
+    rerender({ ids: ["beta"] });
+    expect(fleetInventoryClient.listInventory).toHaveBeenCalledTimes(3);
+  });
+
   it("settles with device errors while inventory is pending, failed, or disabled", async () => {
     let rejectInventory!: (error: Error) => void;
     vi.mocked(fleetInventoryClient.listInventory).mockImplementationOnce(

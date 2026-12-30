@@ -34,6 +34,9 @@ const (
 var processInstanceID = uuid.New()
 var logProcessOwner sync.Once
 
+// ErrFanReversalPending prevents a second start while the first can still reach the controller.
+var ErrFanReversalPending = errors.New("unresolved fan reversal")
+
 type Service struct {
 	conn    *sql.DB
 	queries sqlc.Querier
@@ -326,9 +329,9 @@ func dispatch(ctx context.Context, operation func(context.Context) error, mutati
 	if classification.evidence != nil {
 		attempt.recordWriteEvidence(classification.evidence)
 	}
-	// A finished invocation adds no outstanding work. It must never clear an
-	// earlier invocation that lacks completion evidence in the same attempt.
-	if classification.kind == sdk.WriteNotDispatched || classification.kind == sdk.WriteCompleted {
+	// Terminal evidence or an accepted all-target rejection retires this
+	// invocation only. Earlier unresolved invocations remain blocking.
+	if classification.kind == sdk.WriteNotDispatched || classification.kind == sdk.WriteCompleted || classification.kind == sdk.WriteRejected {
 		return outcome
 	}
 	attempt.dispatched.Store(true)
@@ -342,9 +345,11 @@ func dispatch(ctx context.Context, operation func(context.Context) error, mutati
 func (a *Attempt) recordWriteEvidence(evidence *errdetails.ErrorInfo) {
 	for {
 		previous := a.writeEvidence.Load()
-		// Unknown work stays unresolved. A refusal cannot erase a completed
-		// mutation when every invocation has authoritative terminal evidence.
-		if previous.GetReason() == sdk.WriteUnknown || (previous.GetReason() == sdk.WriteCompleted && evidence.Reason == sdk.WriteNotDispatched) {
+		// Preserve uncertainty, then policy-based rejection, then completion.
+		// Later terminal evidence cannot strengthen an earlier invocation's evidence.
+		if previous.GetReason() == sdk.WriteUnknown ||
+			(previous.GetReason() == sdk.WriteRejected && evidence.Reason != sdk.WriteUnknown) ||
+			(previous.GetReason() == sdk.WriteCompleted && evidence.Reason == sdk.WriteNotDispatched) {
 			return
 		}
 		if a.writeEvidence.CompareAndSwap(previous, evidence) {
@@ -377,6 +382,21 @@ func (s *Service) beginHost(ctx context.Context, organizationID, deviceID, epoch
 		}
 		if curtailmentCommand != "" {
 			epoch = fence.Epoch
+		}
+		if commandKind == commandtype.RunDryCoolerFanReversal {
+			// The fence serializes this check with attempt creation. A delayed
+			// start can still arrive after the controller reports standby.
+			attempts, err := q.ListUnresolvedDeviceWriteAttempts(ctx, sqlc.ListUnresolvedDeviceWriteAttemptsParams{
+				OrganizationID: organizationID, DeviceID: deviceID,
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, pending := range attempts {
+				if pending.CommandType == commandKind.String() {
+					return nil, ErrFanReversalPending
+				}
+			}
 		}
 		kind := operationMutation
 		if observation {
@@ -496,6 +516,9 @@ func isOrderedWrite(kind commandtype.Type) bool {
 		commandtype.SetPowerTarget, commandtype.UpdateMiningPools, commandtype.UpdateMinerPassword,
 		commandtype.Curtail, commandtype.Uncurtail, commandtype.ApplyCurtailmentConfig,
 		commandtype.SetContainerControl, commandtype.ContainerAlarmAction, commandtype.SetTankMining, commandtype.SetModuleMining, commandtype.ContainerMining:
+		return true
+	case commandtype.RunDryCoolerFanReversal:
+		// The PLC owns the procedure, refuses overlapping runs, and exposes its live state.
 		return true
 	case commandtype.ControlPowerFeed:
 		// Each feed write is one synchronous controller call. A cycle's restore

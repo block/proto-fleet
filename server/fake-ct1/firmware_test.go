@@ -82,6 +82,23 @@ func TestFirmwareSimulatorStreamsAndReportsPartialFailure(t *testing.T) {
 	if failures != 1 {
 		t.Fatalf("want one board failure, got %d", failures)
 	}
+	s.mu.Lock()
+	clock = clock.Add(time.Second) // The history window excludes its end.
+	s.mu.Unlock()
+	history, err := mdk.NewHashboardServiceClient(conn).GetHashboardEvents(t.Context(), &mdk.GetHashboardEventsRequest{Identifier: macs[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flashes []*mdk.HashboardFirmwareFlash
+	for _, event := range history.Events {
+		if event.Type == mdk.HashboardEventType_HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH {
+			flashes = append(flashes, event.GetFirmwareFlash())
+		}
+	}
+	if len(flashes) != 1 || flashes[0].GetTaskId() != job.Update.TaskId ||
+		flashes[0].GetOutcome() != mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED {
+		t.Fatalf("expected only the failed board's firmware result, got %v", flashes)
+	}
 	if s.Version == "9.0.0" {
 		t.Fatal("changed controller firmware")
 	}

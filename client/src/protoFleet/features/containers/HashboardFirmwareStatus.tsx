@@ -1,4 +1,4 @@
-import { isCurrentJsonObservation } from "./moduleDetail";
+import { isCurrentJsonObservation } from "./observationFreshness";
 import type { HashboardReading } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import ComponentMetadata from "@/shared/components/StatusModal/ComponentMetadata";
 import { useNow } from "@/shared/hooks/useNow";

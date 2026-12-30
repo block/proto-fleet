@@ -102,6 +102,14 @@ func TestCommandAdmissionPolicy(t *testing.T) {
 			wantKind:  "reboot",
 		},
 		{
+			name: "fan reversal",
+			command: minerAgentCommand(&gatewaypb.MinerCommand{Action: &gatewaypb.MinerCommand_RunDryCoolerFanReversal{
+				RunDryCoolerFanReversal: &gatewaypb.RunDryCoolerFanReversalAction{DurationMinutes: 3},
+			}}),
+			wantClass: CommandAdmissionProcedure,
+			wantKind:  "run_dry_cooler_fan_reversal",
+		},
+		{
 			name:      "empty action",
 			command:   minerAgentCommand(&gatewaypb.MinerCommand{}),
 			wantClass: CommandAdmissionGeneral,

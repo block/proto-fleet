@@ -375,7 +375,7 @@ test("production bundle probes CT1 and survives Systems and module deep-link ref
   const assetDocuments = new Map<Request, number>();
   const requiredAssets = new Map<number, Set<string>>();
   const documentStarts = new Map<number, number>();
-  const documentReads: Promise<void>[] = [];
+  const documentReads: Promise<{ generation: number; html: string; url: string }>[] = [];
   const errors: string[] = [];
   let documentGeneration = 0;
   let pendingDocument: Response | undefined;
@@ -410,20 +410,7 @@ test("production bundle probes CT1 and survives Systems and module deep-link ref
     awaitingProbe = true;
     const timing = response.request().timing();
     documentStarts.set(generation, timing.startTime + timing.responseStart);
-    documentReads.push(
-      response.text().then((html) => {
-        // Parse only Vite's emitted entry tags, not speculative links inserted
-        // into the live DOM by route prefetching after boot.
-        const tags = html.match(/<(?:script|link)\b[^>]*>/g) ?? [];
-        const urls = tags
-          .filter((tag) => tag.startsWith("<script") || /\brel=["'](?:stylesheet|modulepreload)["']/.test(tag))
-          .flatMap((tag) => {
-            const match = /\b(?:src|href)=["']([^"']+)["']/.exec(tag);
-            return match ? [new URL(match[1], response.url()).href] : [];
-          });
-        requiredAssets.set(generation, new Set(urls));
-      }),
-    );
+    documentReads.push(response.text().then((html) => ({ generation, html, url: response.url() })));
   });
   page.on("requestfailed", (request) => {
     if (assetTypes.has(request.resourceType())) failedAssets.push(request);
@@ -487,7 +474,24 @@ test("production bundle probes CT1 and survives Systems and module deep-link ref
   for (const type of assetTypes) {
     expect(assets.some((response) => response.request().resourceType() === type)).toBe(true);
   }
-  await Promise.all(documentReads);
+  // Wait for navigation to finish before using the browser's parser. Only the
+  // original response excludes speculative links inserted after boot.
+  for (const { generation, html, url } of await Promise.all(documentReads)) {
+    const urls = await page.evaluate(
+      ({ html, url }) => {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const entries = doc.querySelectorAll(
+          'script[src], link[rel~="stylesheet"][href], link[rel~="modulepreload"][href]',
+        );
+        return Array.from(entries).flatMap((entry) => {
+          const path = entry.getAttribute(entry.localName === "script" ? "src" : "href");
+          return path ? [new URL(path, url).href] : [];
+        });
+      },
+      { html, url },
+    );
+    requiredAssets.set(generation, new Set(urls));
+  }
   reattributeEntryAssets(assetDocuments, requiredAssets, documentStarts);
   expect(requiredAssets.size).toBe(documentGeneration);
   for (const [generation, urls] of requiredAssets) {

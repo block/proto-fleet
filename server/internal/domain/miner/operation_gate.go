@@ -41,16 +41,7 @@ func (s *Service) directWriteGate(binding sqlc.GetDeviceWithCredentialsAndIPByDe
 			}
 			return nil
 		}
-		if err := s.writeService.ValidateBinding(ctx, validate); err != nil {
-			return err
-		}
-		callWithAdmission := func(ctx context.Context) error {
-			return s.writeService.WithBindingDispatch(ctx, binding.ID, validate, call)
-		}
-		if kind.IsCurtailmentControl() {
-			return s.writeService.WithCurtailmentAttempt(ctx, binding.OrgID, binding.ID, binding.WriteEpoch, kind, callWithAdmission)
-		}
-		return s.writeService.WithHostAttempt(ctx, binding.OrgID, binding.ID, binding.WriteEpoch, kind, callWithAdmission)
+		return s.withAdmittedWrite(ctx, binding.OrgID, binding.ID, binding.WriteEpoch, kind, validate, call)
 	}
 }
 
@@ -74,17 +65,25 @@ func (s *Service) remoteWriteGate(binding sqlc.GetFleetNodeTelemetryRouteByDevic
 			}
 			return nil
 		}
-		if err := s.writeService.ValidateBinding(ctx, validate); err != nil {
-			return err
-		}
-		callWithAdmission := func(ctx context.Context) error {
-			return s.writeService.WithBindingDispatch(ctx, binding.ID, validate, call)
-		}
-		if kind.IsCurtailmentControl() {
-			return s.writeService.WithCurtailmentAttempt(ctx, binding.OrgID, binding.ID, binding.WriteEpoch, kind, callWithAdmission)
-		}
-		return s.writeService.WithHostAttempt(ctx, binding.OrgID, binding.ID, binding.WriteEpoch, kind, callWithAdmission)
+		return s.withAdmittedWrite(ctx, binding.OrgID, binding.ID, binding.WriteEpoch, kind, validate, call)
 	}
+}
+
+// withAdmittedWrite checks the binding before admission and again before dispatch.
+func (s *Service) withAdmittedWrite(ctx context.Context, orgID, deviceID, epoch int64, kind commandtype.Type, validate func(sqlc.Querier) error, call func(context.Context) error) error {
+	if err := s.writeService.ValidateBinding(ctx, validate); err != nil {
+		return err
+	}
+	dispatch := func(ctx context.Context) error {
+		if kind != commandtype.RunDryCoolerFanReversal {
+			return s.writeService.WithBindingDispatch(ctx, deviceID, validate, call)
+		}
+		return s.writeService.WithFanReversalDispatch(ctx, deviceID, validate, call)
+	}
+	if kind.IsCurtailmentControl() {
+		return s.writeService.WithCurtailmentAttempt(ctx, orgID, deviceID, epoch, kind, dispatch)
+	}
+	return s.writeService.WithHostAttempt(ctx, orgID, deviceID, epoch, kind, dispatch)
 }
 
 func changedOperationBinding() error {

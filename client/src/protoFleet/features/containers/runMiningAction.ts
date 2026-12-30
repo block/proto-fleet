@@ -1,5 +1,5 @@
 import { awaitEquipmentCommand } from "./awaitEquipmentCommand";
-import { containersClient } from "@/protoFleet/api/clients";
+import { containersClient, miningGroupsClient } from "@/protoFleet/api/clients";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { pushToast, STATUSES, updateToast } from "@/shared/features/toaster";
 import { pluralize } from "@/shared/utils/countLabel";
@@ -10,6 +10,7 @@ export async function runMiningAction(
   mining: boolean,
   onRefresh: () => void,
   onActionComplete?: () => void,
+  deviceIdentifiers: string[] = [],
 ) {
   const noun = pluralize(ids.length, kind);
   const toastId = pushToast({
@@ -18,6 +19,24 @@ export async function runMiningAction(
     longRunning: true,
   });
   try {
+    if (kind === "module") {
+      if (!deviceIdentifiers.length || deviceIdentifiers.some((id) => !id)) {
+        throw new Error("Container mode is unavailable. Refresh the selection before trying again.");
+      }
+      const states = await Promise.all(
+        [...new Set(deviceIdentifiers)].map((deviceIdentifier) =>
+          miningGroupsClient.getState({ deviceIdentifier }, { timeoutMs: 10_000 }),
+        ),
+      );
+      if (states.some((state) => state.enabled)) {
+        throw new Error(
+          "Mining groups are enabled. Refresh the selection and review the affected group before trying again.",
+        );
+      }
+      if (states.some((state) => state.suspended || ["pending", "applying", "blocked"].includes(state.status))) {
+        throw new Error("Container mode is changing. Refresh the selection before trying again.");
+      }
+    }
     const { commands } =
       kind === "tank"
         ? await containersClient.setTankMining({ tankIds: ids, mining }, { timeoutMs: 10_000 })

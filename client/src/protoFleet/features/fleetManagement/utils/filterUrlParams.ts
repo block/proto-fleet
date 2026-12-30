@@ -21,7 +21,7 @@ import {
 import type { ActiveFilters, NumericRangeValue } from "@/shared/components/List/Filters/types";
 import { classifySubnetLine, normalizeSubnetLine, validateSubnetLine } from "@/shared/utils/filterValidation";
 
-const URL_PARAMS = {
+export const URL_PARAMS = {
   STATUS: "status",
   ISSUES: "issues",
   MODEL: "model",
@@ -32,6 +32,7 @@ const URL_PARAMS = {
   TANK: "tank",
   SITE: "site",
   FIRMWARE: "firmware",
+  POOL_CONFIGURATION: "pool-config",
   ZONE: "zone",
   SUBNET: "subnet",
   SEARCH: "search",
@@ -480,6 +481,9 @@ export function parseUrlToActiveFilters(params: URLSearchParams): ActiveFilters 
     activeFilters.dropdownFilters.site = siteValues;
   }
 
+  const poolConfigurations = getMulti(params, URL_PARAMS.POOL_CONFIGURATION);
+  if (poolConfigurations.length) activeFilters.dropdownFilters["pool-config"] = [...new Set(poolConfigurations)];
+
   const firmwareValues = getMulti(params, URL_PARAMS.FIRMWARE).filter((v) => v !== "");
   if (firmwareValues.length > 0) {
     activeFilters.dropdownFilters.firmware = Array.from(new Set(firmwareValues));
@@ -539,6 +543,8 @@ export function encodeActiveFiltersToURL(filters: ActiveFilters): URLSearchParam
   if (siteFilters && siteFilters.length > 0) {
     setMulti(params, URL_PARAMS.SITE, [...siteFilters].sort());
   }
+
+  setMulti(params, URL_PARAMS.POOL_CONFIGURATION, [...(filters.dropdownFilters["pool-config"] ?? [])].sort());
 
   const firmwareFilters = filters.dropdownFilters.firmware;
   if (firmwareFilters && firmwareFilters.length > 0) {

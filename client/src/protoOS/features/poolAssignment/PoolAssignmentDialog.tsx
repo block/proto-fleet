@@ -45,6 +45,7 @@ import { PoolConfigurationPicker } from "@/shared/components/PoolConfigurations/
 import { poolSlotLabel } from "@/shared/components/PoolConfigurations/types";
 import { WorkerNameReviewDialog } from "@/shared/components/PoolConfigurations/WorkerNameReviewDialog";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 const configurationChanges = (original: LocalPoolConfiguration, plan: PoolAssignmentPlan) => {
   const changes: ConfigurationChange[] = [];
@@ -237,10 +238,7 @@ export default function PoolAssignmentDialog({
           </p>
         ) : null}
         {!state.busy && unsubmitted ? (
-          <p>
-            Review the other {unsubmitted} selected hashboard{unsubmitted === 1 ? "" : "s"} again after this update
-            finishes.
-          </p>
+          <p>Review the other {countLabel(unsubmitted, "selected hashboard")} again after this update finishes.</p>
         ) : null}
         {state.status?.blockers.map((blocker, index) => (
           <Callout
@@ -320,8 +318,8 @@ export default function PoolAssignmentDialog({
         summary={
           <>
             <p>
-              Verify each complete pool username before saving {boardCount}{" "}
-              {boardCount === 1 ? "worker name" : "worker names"}. Pool changes may briefly interrupt mining.
+              Verify each complete pool username before saving {countLabel(boardCount, "worker name")}. Pool changes may
+              briefly interrupt mining.
             </p>
             {split ? (
               <p>
@@ -342,9 +340,8 @@ export default function PoolAssignmentDialog({
   if (state.plan) {
     const plan = state.plan;
     const hashboardCount = plan.target.macs.length;
-    const singleHashboard = hashboardCount === 1;
-    const hashboardLabel = singleHashboard ? "hashboard" : "hashboards";
-    const hashboardSubject = singleHashboard ? "This hashboard" : "These hashboards";
+    const hashboardLabel = countLabel(hashboardCount, "hashboard");
+    const hashboardSubject = hashboardCount === 1 ? "This hashboard" : "These hashboards";
     const editing = plan.editingRevision && hashboardCount ? original : undefined;
     const pools = plan.savedPoolSet?.pools ?? plan.pools;
     const movingBoards = new Set(plan.transfers.flatMap((transfer) => transfer.macs));
@@ -357,9 +354,9 @@ export default function PoolAssignmentDialog({
       ? "Review pool configuration changes"
       : plan.configurationOnly
         ? "Enable local pool configurations?"
-        : `Assign pool configuration to ${hashboardCount} ${hashboardLabel}?`;
+        : `Assign pool configuration to ${hashboardLabel}?`;
     const description = editing
-      ? `Saving this change will update ${hashboardCount} ${hashboardLabel}. Pool changes may briefly interrupt mining.`
+      ? `Saving this change will update ${hashboardLabel}. Pool changes may briefly interrupt mining.`
       : plan.configurationOnly
         ? `Save ${plan.name}? Hashboard assignments stay unchanged.`
         : `Assign ${plan.name}? ${miningNotice}`;
@@ -482,7 +479,7 @@ export default function PoolAssignmentDialog({
           isLoadingPreview={loadingPreview}
           isBusy={state.busy}
           applyDisabled={!workerDraft || Boolean(generatedNameError)}
-          applyLabel={`Apply to ${boardCount} ${boardCount === 1 ? "hashboard" : "hashboards"}`}
+          applyLabel={`Apply to ${countLabel(boardCount, "hashboard")}`}
           propertyLabels={boardPropertyLabels}
           separatorIds={boardWorkerNameSeparators}
           onDismiss={close}
@@ -579,7 +576,7 @@ export default function PoolAssignmentDialog({
       }}
     >
       <PoolConfigurationPicker
-        selectionDescription={`${target.macs.length} ${target.macs.length === 1 ? "hashboard" : "hashboards"} selected.`}
+        selectionDescription={`${countLabel(target.macs.length, "hashboard")} selected.`}
         mixed={inspection?.mixedConfigurations}
         onCreate={() => {
           setSelectedId(undefined);

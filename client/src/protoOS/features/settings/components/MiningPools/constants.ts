@@ -1,5 +1,7 @@
 import { STATUSES, ToastStatusType } from "@/shared/features/toaster";
 
+export const CONTAINER_MINING_PAUSED = "Container mining is paused.";
+
 type StatusMessageType = {
   [key in ToastStatusType]: string;
 };

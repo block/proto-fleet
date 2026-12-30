@@ -14,6 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
+	"github.com/block/proto-fleet/server/internal/domain/fleetmanagement"
+	fleethandler "github.com/block/proto-fleet/server/internal/handlers/fleetmanagement"
+
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -45,6 +49,7 @@ import (
 	invitationhandler "github.com/block/proto-fleet/server/internal/handlers/invitation"
 	maintenancehandler "github.com/block/proto-fleet/server/internal/handlers/maintenance"
 	"github.com/block/proto-fleet/server/internal/handlers/middleware"
+	"github.com/block/proto-fleet/server/internal/handlers/minerproxy"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
 	"github.com/block/proto-fleet/server/internal/testutil/dbtest"
 	"github.com/google/uuid"
@@ -57,6 +62,7 @@ var rpcClientSequence atomic.Uint32
 const rpcPassword = "customer-password123"
 
 type rpcFixture struct {
+	fleet                fleetmanagementv1connect.FleetManagementServiceClient
 	configurationService *poolconfigurations.Service
 	configurations       poolconfigurationsv1connect.PoolConfigurationServiceClient
 	maintenance          maintenancev1connect.MaintenanceServiceClient
@@ -90,7 +96,7 @@ func newRPCFixture(t *testing.T) rpcFixture {
 	accounts := domain.NewService(db, ticketService)
 	keys := apikey.NewService(sqlstores.NewSQLApiKeyStore(db), nil)
 	accountKeys := domain.NewKeyService(accounts, keys)
-	authService := domainauth.NewService(users, users, sqlstores.NewSQLTransactor(db), nil, sessions, nil, nil, permissions)
+	authService := domainauth.NewService(users, users, sqlstores.NewSQLTransactor(db), sessions, nil, permissions)
 	poolSecrets, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32))})
 	require.NoError(t, err)
 	pools := domain.NewPoolService(accounts, poolSecrets, accountKeys, authService)
@@ -105,10 +111,11 @@ func newRPCFixture(t *testing.T) rpcFixture {
 	reviewer := poolapplications.NewReviewer(pools, rpcPoolCapabilities{})
 	configurationService := poolconfigurations.NewService(db, poolconfigurations.NewRepository(poolSecrets), pools, reviewer).
 		WithChecker(poolapplications.NewChecker(db, reviewer, rpcUnavailableMiner{}, poolSecrets, pools))
+	mux.Handle(fleetmanagementv1connect.NewFleetManagementServiceHandler(fleethandler.NewHandler((&fleetmanagement.Service{}).WithWorkerNameReviews(configurationService)), options))
 	mux.Handle(poolconfigurationsv1connect.NewPoolConfigurationServiceHandler(poolhandler.NewHandler(configurationService), options))
 	mux.Handle(maintenancev1connect.NewMaintenanceServiceHandler(maintenancehandler.NewHandler(ticketService), options))
 	invitations := domain.NewInvitationService(accounts, sessions)
-	mux.Handle(hostedv1connect.NewHostedAccountServiceHandler(hostedhandler.NewHandler(accounts, invitations, accountKeys, users, permissions), options, hostedhandler.ReportingRequestReadLimitOption()))
+	mux.Handle(hostedv1connect.NewHostedAccountServiceHandler(hostedhandler.NewHandler(accounts, invitations, accountKeys, users, permissions, minerproxy.NewHandler(db, sessions, users, permissions, poolSecrets, minerproxy.Config{}, nil)), options, hostedhandler.ReportingRequestReadLimitOption()))
 	mux.Handle(invitationv1connect.NewInvitationServiceHandler(invitationhandler.NewHandler(invitations, domain.NewTeamInvitationService(accounts, sessions)), options))
 	mux.Handle(authv1connect.NewAuthServiceHandler(authhandler.NewHandler(authService), options))
 	clientIP, err := middleware.NewClientIPMiddleware("")
@@ -124,7 +131,7 @@ func newRPCFixture(t *testing.T) rpcFixture {
 		wrapped.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	f := rpcFixture{configurationService: configurationService, db: db, accounts: accounts, keys: keys, org: org, peerAddress: peerAddress,
+	f := rpcFixture{fleet: fleetmanagementv1connect.NewFleetManagementServiceClient(server.Client(), server.URL), configurationService: configurationService, db: db, accounts: accounts, keys: keys, org: org, peerAddress: peerAddress,
 		configurations: poolconfigurationsv1connect.NewPoolConfigurationServiceClient(server.Client(), server.URL),
 		maintenance:    maintenancev1connect.NewMaintenanceServiceClient(server.Client(), server.URL),
 		client:         hostedv1connect.NewHostedAccountServiceClient(server.Client(), server.URL),

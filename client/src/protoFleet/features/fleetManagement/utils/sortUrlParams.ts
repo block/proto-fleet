@@ -21,6 +21,7 @@ const URL_PARAMS = {
  */
 const URL_TO_SORT_FIELD: Record<string, SortField> = {
   name: SortField.NAME,
+  "pool-config": SortField.POOL_CONFIGURATION,
   "worker-name": SortField.WORKER_NAME,
   ip: SortField.IP_ADDRESS,
   mac: SortField.MAC_ADDRESS,
@@ -38,6 +39,7 @@ const URL_TO_SORT_FIELD: Record<string, SortField> = {
  */
 const SORT_FIELD_TO_URL: Partial<Record<SortField, string>> = {
   [SortField.NAME]: "name",
+  [SortField.POOL_CONFIGURATION]: "pool-config",
   [SortField.WORKER_NAME]: "worker-name",
   [SortField.IP_ADDRESS]: "ip",
   [SortField.MAC_ADDRESS]: "mac",

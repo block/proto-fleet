@@ -12,9 +12,9 @@ import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import { useInventoryRacks } from "@/protoFleet/api/useInventoryRacks";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import BuildingCard from "@/protoFleet/features/buildings/components/BuildingCard";
-import { tankPath } from "@/protoFleet/features/containers/buildTankOverview";
 import ContainerCard from "@/protoFleet/features/containers/ContainerCard";
 import TankInventoryCard from "@/protoFleet/features/containers/TankInventoryCard";
+import { canOpenTankView, useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { RackCard } from "@/protoFleet/features/fleetManagement/components/RackCard";
 import { minerHealthListPath } from "@/protoFleet/features/fleetManagement/utils/minerStatusLinks";
 import { mapRackToCardProps } from "@/protoFleet/features/fleetManagement/utils/rackCardMapper";
@@ -54,6 +54,7 @@ interface SiteResourcePanelProps {
 const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
   const [tab, setTab] = useState<TabKey>("Buildings");
   const navigate = useNavigate();
+  const { openTank } = useOpenEmbeddedView();
   const temperatureUnit = useTemperatureUnit();
 
   // Buildings — fetched only while the Buildings tab is active.
@@ -228,16 +229,10 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
     return rackEntries.map((entry) => {
       if ("ref" in entry && entry.ref?.kind === EntityKind.TANK) {
         const tankId = entry.ref.id;
-        const { deviceIdentifier } = entry;
         return (
           <div key={`tank:${tankId}`} className="w-[300px] shrink-0">
-            <TankInventoryCard
-              item={entry}
-              onClick={() => {
-                // A tank whose controller identifier is missing has no route.
-                if (deviceIdentifier) navigate(tankPath(deviceIdentifier, tankId.toString()));
-              }}
-            />
+            {/* A tank without an embedded view is disabled. */}
+            <TankInventoryCard item={entry} onClick={canOpenTankView(entry) ? () => openTank(entry) : undefined} />
           </div>
         );
       }

@@ -80,7 +80,7 @@ go mod init github.com/yourorg/my-miner-plugin
 // go.mod
 module github.com/yourorg/my-miner-plugin
 
-go 1.26.11
+go 1.26.12
 
 require (
     github.com/block/proto-fleet/server v0.0.0-latest

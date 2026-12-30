@@ -48,6 +48,9 @@ const (
 	// AuthServiceGetUserAuditInfoProcedure is the fully-qualified name of the AuthService's
 	// GetUserAuditInfo RPC.
 	AuthServiceGetUserAuditInfoProcedure = "/auth.v1.AuthService/GetUserAuditInfo"
+	// AuthServiceGetSessionPermissionsProcedure is the fully-qualified name of the AuthService's
+	// GetSessionPermissions RPC.
+	AuthServiceGetSessionPermissionsProcedure = "/auth.v1.AuthService/GetSessionPermissions"
 	// AuthServiceCreateUserProcedure is the fully-qualified name of the AuthService's CreateUser RPC.
 	AuthServiceCreateUserProcedure = "/auth.v1.AuthService/CreateUser"
 	// AuthServiceListUsersProcedure is the fully-qualified name of the AuthService's ListUsers RPC.
@@ -79,6 +82,9 @@ type AuthServiceClient interface {
 	UpdatePassword(context.Context, *connect.Request[v1.UpdatePasswordRequest]) (*connect.Response[v1.UpdatePasswordResponse], error)
 	UpdateUsername(context.Context, *connect.Request[v1.UpdateUsernameRequest]) (*connect.Response[v1.UpdateUsernameResponse], error)
 	GetUserAuditInfo(context.Context, *connect.Request[v1.GetUserAuditInfoRequest]) (*connect.Response[v1.GetUserAuditInfoResponse], error)
+	// Return current UI permissions for the authenticated browser session.
+	// Does not create or replace the session.
+	GetSessionPermissions(context.Context, *connect.Request[v1.GetSessionPermissionsRequest]) (*connect.Response[v1.GetSessionPermissionsResponse], error)
 	// CreateUser creates a new user account with a system-generated temporary password (Super Admin only)
 	// The temporary password is only returned once and must be shared with the new user
 	CreateUser(context.Context, *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.CreateUserResponse], error)
@@ -136,6 +142,11 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			baseURL+AuthServiceGetUserAuditInfoProcedure,
 			opts...,
 		),
+		getSessionPermissions: connect.NewClient[v1.GetSessionPermissionsRequest, v1.GetSessionPermissionsResponse](
+			httpClient,
+			baseURL+AuthServiceGetSessionPermissionsProcedure,
+			opts...,
+		),
 		createUser: connect.NewClient[v1.CreateUserRequest, v1.CreateUserResponse](
 			httpClient,
 			baseURL+AuthServiceCreateUserProcedure,
@@ -171,17 +182,18 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 
 // authServiceClient implements AuthServiceClient.
 type authServiceClient struct {
-	authenticate      *connect.Client[v1.AuthenticateRequest, v1.AuthenticateResponse]
-	logout            *connect.Client[v1.LogoutRequest, v1.LogoutResponse]
-	updatePassword    *connect.Client[v1.UpdatePasswordRequest, v1.UpdatePasswordResponse]
-	updateUsername    *connect.Client[v1.UpdateUsernameRequest, v1.UpdateUsernameResponse]
-	getUserAuditInfo  *connect.Client[v1.GetUserAuditInfoRequest, v1.GetUserAuditInfoResponse]
-	createUser        *connect.Client[v1.CreateUserRequest, v1.CreateUserResponse]
-	listUsers         *connect.Client[v1.ListUsersRequest, v1.ListUsersResponse]
-	resetUserPassword *connect.Client[v1.ResetUserPasswordRequest, v1.ResetUserPasswordResponse]
-	deactivateUser    *connect.Client[v1.DeactivateUserRequest, v1.DeactivateUserResponse]
-	updateUserRole    *connect.Client[v1.UpdateUserRoleRequest, v1.UpdateUserRoleResponse]
-	verifyCredentials *connect.Client[v1.VerifyCredentialsRequest, v1.VerifyCredentialsResponse]
+	authenticate          *connect.Client[v1.AuthenticateRequest, v1.AuthenticateResponse]
+	logout                *connect.Client[v1.LogoutRequest, v1.LogoutResponse]
+	updatePassword        *connect.Client[v1.UpdatePasswordRequest, v1.UpdatePasswordResponse]
+	updateUsername        *connect.Client[v1.UpdateUsernameRequest, v1.UpdateUsernameResponse]
+	getUserAuditInfo      *connect.Client[v1.GetUserAuditInfoRequest, v1.GetUserAuditInfoResponse]
+	getSessionPermissions *connect.Client[v1.GetSessionPermissionsRequest, v1.GetSessionPermissionsResponse]
+	createUser            *connect.Client[v1.CreateUserRequest, v1.CreateUserResponse]
+	listUsers             *connect.Client[v1.ListUsersRequest, v1.ListUsersResponse]
+	resetUserPassword     *connect.Client[v1.ResetUserPasswordRequest, v1.ResetUserPasswordResponse]
+	deactivateUser        *connect.Client[v1.DeactivateUserRequest, v1.DeactivateUserResponse]
+	updateUserRole        *connect.Client[v1.UpdateUserRoleRequest, v1.UpdateUserRoleResponse]
+	verifyCredentials     *connect.Client[v1.VerifyCredentialsRequest, v1.VerifyCredentialsResponse]
 }
 
 // Authenticate calls auth.v1.AuthService.Authenticate.
@@ -207,6 +219,11 @@ func (c *authServiceClient) UpdateUsername(ctx context.Context, req *connect.Req
 // GetUserAuditInfo calls auth.v1.AuthService.GetUserAuditInfo.
 func (c *authServiceClient) GetUserAuditInfo(ctx context.Context, req *connect.Request[v1.GetUserAuditInfoRequest]) (*connect.Response[v1.GetUserAuditInfoResponse], error) {
 	return c.getUserAuditInfo.CallUnary(ctx, req)
+}
+
+// GetSessionPermissions calls auth.v1.AuthService.GetSessionPermissions.
+func (c *authServiceClient) GetSessionPermissions(ctx context.Context, req *connect.Request[v1.GetSessionPermissionsRequest]) (*connect.Response[v1.GetSessionPermissionsResponse], error) {
+	return c.getSessionPermissions.CallUnary(ctx, req)
 }
 
 // CreateUser calls auth.v1.AuthService.CreateUser.
@@ -252,6 +269,9 @@ type AuthServiceHandler interface {
 	UpdatePassword(context.Context, *connect.Request[v1.UpdatePasswordRequest]) (*connect.Response[v1.UpdatePasswordResponse], error)
 	UpdateUsername(context.Context, *connect.Request[v1.UpdateUsernameRequest]) (*connect.Response[v1.UpdateUsernameResponse], error)
 	GetUserAuditInfo(context.Context, *connect.Request[v1.GetUserAuditInfoRequest]) (*connect.Response[v1.GetUserAuditInfoResponse], error)
+	// Return current UI permissions for the authenticated browser session.
+	// Does not create or replace the session.
+	GetSessionPermissions(context.Context, *connect.Request[v1.GetSessionPermissionsRequest]) (*connect.Response[v1.GetSessionPermissionsResponse], error)
 	// CreateUser creates a new user account with a system-generated temporary password (Super Admin only)
 	// The temporary password is only returned once and must be shared with the new user
 	CreateUser(context.Context, *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.CreateUserResponse], error)
@@ -305,6 +325,11 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		svc.GetUserAuditInfo,
 		opts...,
 	)
+	authServiceGetSessionPermissionsHandler := connect.NewUnaryHandler(
+		AuthServiceGetSessionPermissionsProcedure,
+		svc.GetSessionPermissions,
+		opts...,
+	)
 	authServiceCreateUserHandler := connect.NewUnaryHandler(
 		AuthServiceCreateUserProcedure,
 		svc.CreateUser,
@@ -347,6 +372,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceUpdateUsernameHandler.ServeHTTP(w, r)
 		case AuthServiceGetUserAuditInfoProcedure:
 			authServiceGetUserAuditInfoHandler.ServeHTTP(w, r)
+		case AuthServiceGetSessionPermissionsProcedure:
+			authServiceGetSessionPermissionsHandler.ServeHTTP(w, r)
 		case AuthServiceCreateUserProcedure:
 			authServiceCreateUserHandler.ServeHTTP(w, r)
 		case AuthServiceListUsersProcedure:
@@ -386,6 +413,10 @@ func (UnimplementedAuthServiceHandler) UpdateUsername(context.Context, *connect.
 
 func (UnimplementedAuthServiceHandler) GetUserAuditInfo(context.Context, *connect.Request[v1.GetUserAuditInfoRequest]) (*connect.Response[v1.GetUserAuditInfoResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("auth.v1.AuthService.GetUserAuditInfo is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) GetSessionPermissions(context.Context, *connect.Request[v1.GetSessionPermissionsRequest]) (*connect.Response[v1.GetSessionPermissionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("auth.v1.AuthService.GetSessionPermissions is not implemented"))
 }
 
 func (UnimplementedAuthServiceHandler) CreateUser(context.Context, *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.CreateUserResponse], error) {

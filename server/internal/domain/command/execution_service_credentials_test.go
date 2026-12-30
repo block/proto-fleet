@@ -409,7 +409,7 @@ func setupPasswordCommandDeviceWithStatus(t *testing.T, driverName string, withC
 
 	svc := NewExecutionService(&Config{
 		MaxWorkers: 1,
-	}, conn, nil, encryptSvc, nil, nil, nil, nil, nil)
+	}, conn, nil, encryptSvc, nil, nil, nil, nil)
 	return svc, conn, encryptSvc, dbDeviceID, deviceIdentifier
 }
 

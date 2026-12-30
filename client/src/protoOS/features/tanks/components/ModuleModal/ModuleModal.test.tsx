@@ -98,7 +98,7 @@ test("mounts the module's power feed", () => {
   expect(screen.getByTestId("module-power-feed")).toHaveTextContent(module.id);
 });
 
-test("uses the action bar to select the installed boards and open either pool action", async () => {
+const poolFixture = () => {
   const boardOne = "aa:bb:cc:00:00:01";
   const boardThree = "aa:bb:cc:00:00:03";
   const installed = [boardOne, boardThree];
@@ -137,6 +137,11 @@ test("uses the action bar to select the installed boards and open either pool ac
     capacity: { groupsUsed: 1, maxGroups: 5, maxBoards: 9, maxPools: 3 },
   });
   poolAssignment.inspectWorkerNames.mockResolvedValue([]);
+  return { installed, module, tank, topology };
+};
+
+test("uses the action bar to select the installed boards and open either pool action", async () => {
+  const { installed, module, tank, topology } = poolFixture();
   render(
     <MemoryRouter>
       <ModuleModal module={module} tank={tank} topology={topology} keepHashboardsInModal />
@@ -148,6 +153,18 @@ test("uses the action bar to select the installed boards and open either pool ac
   fireEvent.click(first);
   const bar = within(await screen.findByTestId("action-bar"));
   expect(bar.getByText("1 hashboard selected")).toBeInTheDocument();
+
+  // The module menu always targets the full module, even with one board selected below.
+  fireEvent.click(screen.getByRole("button", { name: "Actions for T1-P1" }));
+  const moduleMenu = within(await screen.findByTestId("module-detail-actions-popover"));
+  fireEvent.click(moduleMenu.getByText("Edit pool configuration"));
+  await waitFor(() =>
+    expect(poolAssignment.inspect).toHaveBeenCalledWith({ macs: installed, modules: [installed] }, expect.anything()),
+  );
+  const modulePicker = await screen.findByRole("dialog", { name: "Edit pool configuration" });
+  fireEvent.click(within(modulePicker).getByRole("button", { name: "Cancel" }));
+  poolAssignment.inspect.mockClear();
+
   const selectAll = bar.getByRole("button", { name: "Select all" });
   fireEvent.click(selectAll);
   expect(selectAll).toBeInTheDocument();
@@ -186,6 +203,40 @@ test("uses the action bar to select the installed boards and open either pool ac
   expect(screen.queryByTestId("action-bar")).not.toBeInTheDocument();
   expect(first).not.toBeChecked();
   expect(third).not.toBeChecked();
+});
+
+test("board pool actions require a complete module map and include the other boards in the check", async () => {
+  const { installed, module, tank, topology } = poolFixture();
+  const view = (incomplete: boolean) => {
+    const current = { ...module, incompleteHashboardMap: incomplete };
+    const modules = new Map(topology.modules).set(module.id, current);
+    return (
+      <MemoryRouter>
+        <ModuleModal module={current} tank={tank} topology={{ ...topology, modules }} />
+      </MemoryRouter>
+    );
+  };
+  poolAssignment.inspect.mockClear();
+  const { rerender } = render(view(false));
+  fireEvent.click(screen.getByRole("button", { name: "Actions for Board 1" }));
+  fireEvent.click(await screen.findByText("Edit pool configuration"));
+  await waitFor(() =>
+    expect(poolAssignment.inspect).toHaveBeenCalledWith(
+      { macs: [installed[0]], modules: [installed] },
+      expect.anything(),
+    ),
+  );
+  const picker = await screen.findByRole("dialog", { name: "Edit pool configuration" });
+  fireEvent.click(within(picker).getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Board 1" }));
+  expect(await screen.findByTestId("action-bar")).toBeVisible();
+  rerender(view(true));
+  expect(screen.queryByTestId("action-bar")).not.toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Select Board 1" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Actions for Board 1" }));
+  expect((await screen.findByText("Edit pool configuration")).closest("button")).toBeDisabled();
+  expect(screen.getByText("Update worker name").closest("button")).toBeDisabled();
+  expect(screen.getAllByText(/every hashboard in the module/)).toHaveLength(2);
 });
 
 test("preserves the voltage outcome while a board dialog covers the module", () => {

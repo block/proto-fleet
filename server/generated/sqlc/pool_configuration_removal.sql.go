@@ -41,7 +41,7 @@ WITH operation AS (
  CASE WHEN $1::boolean THEN 'unassign' ELSE 'clear' END
  FROM pool_configuration_review r WHERE r.review_id=$2 AND r.kind='remove'
   AND r.saved_version IS NULL AND r.expires_at>clock_timestamp()
- RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id
+ RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id, api_key_id
 ), target AS (
  INSERT INTO pool_configuration_operation_target(organization_id,operation_id,target_kind,target_id,assignment_version,reviewed_binding)
  SELECT o.organization_id,o.operation_id,r.targets->0->'Change'->'Target'->>'Kind',

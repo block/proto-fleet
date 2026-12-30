@@ -231,8 +231,16 @@ its end and moves its start. Errors are aggregated per cause within the window,
 episode captured recovery evidence. Snapshots are kept for 30 days and at most
 ten per board, newest first. A JSON payload carries `sources`, `omitted` and
 stack dropout `cleared_at` times. Every seventh episode's snapshot is truncated.
+Like the controller software, the simulator keeps snapshots by MAC address. A
+board that a [reconciliation scenario](#hashboard-reconciliation-scenarios)
+removes or moves keeps its snapshots, and a new board starts with none. A MAC
+address without snapshots gives an empty list. A serial number that is not in
+the container gives NotFound.
+Board history includes recovery events from retained snapshots and firmware
+update results from the board's simulated jobs.
 Set `CT1_BOARD_HISTORY_SCENARIO=events-unavailable` or `evidence-unavailable`
-to make those reads fail with Unavailable.
+to make the corresponding reads fail with Unavailable. With `evidence-unavailable`,
+board history still returns other events and reports incomplete recovery data.
 
 Share-history range validation follows Frigate's
 [`validateIndefiniteHistoryRange`](https://github.com/btc-mining/frigate/blob/5225b5fa64f8d81d95329dcd5bbd6b9c70005198/pkg/api/telemetry_service.go):
@@ -797,3 +805,15 @@ The simulator requires `restore_all_on=true`, standalone operation, and legacy m
 The simulator does not model switch-port wiring verification, mapping failures,
 soft mapping, or physical electrical behavior. These remain controller tests.
 Restart the simulator to restore its configured unlocated inventory.
+
+### Hashboard performance tests
+
+The simulator runs one test at a time in request order across all hashboards.
+It completes one power and temperature point every two seconds. When you cancel
+a running test, the simulator takes one second to finish cancellation. It keeps
+completed points and test history until it restarts.
+
+The compressed SQLite fixtures in `testdata/performance` contain synthetic
+measurements. Power targets below 1,100 W return 980 W and 40 TH/s. Targets at
+or above 1,100 W return 1,190 W and 46 TH/s. The simulator uses these samples
+at all temperature targets and keeps plant controls steady during a test.

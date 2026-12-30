@@ -27,8 +27,10 @@ type grpcFixture struct {
 	mdk.UnimplementedMiningServiceServer
 	mdk.UnimplementedTelemetryServiceServer
 	mdk.UnimplementedPowerServiceServer
-	tankFixtures bool
-	handler      http.Handler
+	mdk.UnimplementedMiningGroupServiceServer
+	groupCapability func() (*mdk.GetMiningGroupCapabilityResponse, error)
+	tankFixtures    bool
+	handler         http.Handler
 	// asicHealth serves StreamASICHealth when set.
 	asicHealth func(*mdk.StreamASICHealthRequest, mdk.TelemetryService_StreamASICHealthServer) error
 	server     *grpc.Server
@@ -51,6 +53,7 @@ func newConfiguredGRPCFixture(t *testing.T, handler http.Handler, tankFixtures b
 	mdk.RegisterMiningServiceServer(f.server, f)
 	mdk.RegisterTelemetryServiceServer(f.server, f)
 	mdk.RegisterPowerServiceServer(f.server, f)
+	mdk.RegisterMiningGroupServiceServer(f.server, f)
 	go func() { _ = f.server.Serve(listener) }()
 	t.Cleanup(f.Close)
 	return f
@@ -187,4 +190,11 @@ func (f *grpcFixture) SetIdentifyLED(ctx context.Context, in *mdk.SetIdentifyLED
 	out := new(mdk.SetIdentifyLEDResponse)
 	err = f.call(ctx, "POST", "/api/v2/hashboards/identify-led", string(body), out)
 	return out, err
+}
+
+func (f *grpcFixture) GetMiningGroupCapability(context.Context, *mdk.GetMiningGroupCapabilityRequest) (*mdk.GetMiningGroupCapabilityResponse, error) {
+	if f.groupCapability != nil {
+		return f.groupCapability()
+	}
+	return nil, status.Error(codes.Unimplemented, "fixture has no mining groups") //nolint:wrapcheck // server must return a gRPC status
 }

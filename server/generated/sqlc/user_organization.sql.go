@@ -27,19 +27,13 @@ func (q *Queries) CreateUserOrganization(ctx context.Context, arg CreateUserOrga
 }
 
 const getActiveUserRoleNameForUpdate = `-- name: GetActiveUserRoleNameForUpdate :one
-WITH organization_lock AS MATERIALIZED (
-    SELECT org.id FROM organization org
-    WHERE org.id = $2 AND org.deleted_at IS NULL
-    FOR NO KEY UPDATE OF org
-)
 SELECT r.name
-FROM organization_lock o
-JOIN user_organization uo ON uo.organization_id = o.id
-JOIN "user" u ON u.id = uo.user_id AND u.deleted_at IS NULL
+FROM user_organization uo
 JOIN role r ON r.id = uo.role_id AND r.organization_id = uo.organization_id
            AND r.deleted_at IS NULL AND r.name <> ''
-WHERE uo.user_id = $1 AND uo.deleted_at IS NULL
-FOR NO KEY UPDATE OF uo, r
+WHERE uo.user_id = $1 AND uo.organization_id = $2
+  AND uo.deleted_at IS NULL
+FOR NO KEY UPDATE OF r
 `
 
 type GetActiveUserRoleNameForUpdateParams struct {
@@ -47,9 +41,8 @@ type GetActiveUserRoleNameForUpdateParams struct {
 	OrganizationID int64
 }
 
-// Organization user management must not target customer-only affiliations.
-// Lock organization first to serialize account/role mutations, but allow the
-// key-share locks needed by concurrent affiliation/session foreign keys.
+// The caller holds locks on the active organization, user, and affiliation.
+// Lock the role to confirm the affiliation is eligible for user management.
 func (q *Queries) GetActiveUserRoleNameForUpdate(ctx context.Context, arg GetActiveUserRoleNameForUpdateParams) (string, error) {
 	row := q.queryRow(ctx, q.getActiveUserRoleNameForUpdateStmt, getActiveUserRoleNameForUpdate, arg.UserID, arg.OrganizationID)
 	var name string

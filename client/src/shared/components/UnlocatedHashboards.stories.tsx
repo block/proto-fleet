@@ -7,8 +7,8 @@ const meta = {
   args: {
     boards: Array.from({ length: 28 }, (_, index) => ({
       id: String(index),
-      identity: `aa:bb:cc:dd:ee:${String(index).padStart(2, "0")}`,
-      serial: `CT1-${index}`,
+      mac: `aa:bb:cc:dd:ee:${String(index).padStart(2, "0")}`,
+      serial: `CT1HB${String(index + 1).padStart(11, "0")}`,
       firmware: "v1.2.0",
       status: index === 0 ? "Needs attention" : "Hashing",
       hashrate: index === 0 ? "—" : "2.5 TH/s",

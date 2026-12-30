@@ -19,6 +19,10 @@
   text-align: center;
 }
 
+.asic-board-lower-serial {
+  display: none;
+}
+
 .asic-board-canvas-enlarged {
   --asic-row-height: var(--asic-enlarged-size);
   --asic-cell-min-width: var(--asic-enlarged-size);
@@ -90,6 +94,15 @@
   .asic-board-metrics {
     margin-block: 2px;
     padding-inline: 0.5rem;
+  }
+
+  /* A second line above the grid would push the last chip row out of view. */
+  .asic-board-upper-serial {
+    display: none;
+  }
+
+  .asic-board-lower-serial {
+    display: block;
   }
 
   .asic-board-rail-chip {

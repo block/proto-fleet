@@ -76,7 +76,7 @@ describe("accepted pool operation progress in miner rows", () => {
     ["pending", "Updating…", true],
     ["applying", "Updating…", true],
     ["verified", "Production", false],
-    ["failed", "Update failed", false],
+    ["failed", "Not verified", false],
     ["unavailable", "Unavailable", false],
   ] as const)("shows accepted operation state %s as %s", async (state, label, spinning) => {
     await act(async () => {

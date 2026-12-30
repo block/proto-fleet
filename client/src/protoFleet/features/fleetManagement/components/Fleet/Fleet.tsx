@@ -35,14 +35,17 @@ import {
 } from "@/protoFleet/features/fleetManagement/components/MinerList/sortConfig";
 import { useBatchOperations } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
 import { hasReachedExpectedStatus } from "@/protoFleet/features/fleetManagement/utils/batchStatusCheck";
-import { parseFilterFromURL } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
+import { parseFilterFromURL, URL_PARAMS } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
 import { inventoryAncestorsFromURL } from "@/protoFleet/features/fleetManagement/utils/inventoryFilterUrl";
 import { encodeSortToURL, parseSortFromURL } from "@/protoFleet/features/fleetManagement/utils/sortUrlParams";
 import Miners from "@/protoFleet/features/onboarding/components/Miners";
+import { usePoolConfigurationFilterOptions } from "@/protoFleet/features/poolConfigurations/usePoolConfigurationFilterOptions";
+import { useInventoryPermissions } from "@/protoFleet/hooks/useInventoryPermissions";
 import { intersectSiteFilters, isMatchNoneSiteFilter, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { isPathScopable } from "@/protoFleet/routing/siteScope";
 import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
+import Button, { variants } from "@/shared/components/Button";
 import ErrorBoundary from "@/shared/components/ErrorBoundary";
 import { SORT_ASC, SORT_DESC } from "@/shared/components/List/types";
 import { useMountedCallback } from "@/shared/hooks/useMountedCallback";
@@ -84,14 +87,17 @@ const applySiteScopeToMinerFilter = (
   };
 };
 
+const NO_DEVICE_IDS: string[] = [];
+
 const Fleet = () => {
   const navigate = useNavigate();
   // ListDeviceSets (racks + groups) is rack:read-gated; skip those fetches
   // without it so the miner list opens cleanly (filters just degrade to empty).
-  const canReadInventorySites = useHasPermission("site:read");
-  const canReadInventoryFleet = useHasPermission("fleet:read");
-  const useInventory = canReadInventorySites && canReadInventoryFleet;
   const canReadRacks = useHasPermission("rack:read");
+  const canReadMinerSnapshots = useHasPermission("miner:read");
+  const canReadDeviceErrors = useHasPermission("fleet:read");
+  const canExportMiners = useHasPermission("miner:export_csv");
+  const canPairMiners = useHasPermission("miner:pair");
   const { listGroups, listRacks } = useDeviceSets();
   const { listAllBuildings } = useBuildings();
   const [availableGroups, setAvailableGroups] = useState<DeviceSet[]>([]);
@@ -114,6 +120,9 @@ const Fleet = () => {
     [siteCatalogAccessGranted, sites],
   );
   const { activeSite } = useActiveSite({ knownSiteIds });
+  const { canReadHere, siteDenied } = useInventoryPermissions(activeSite);
+  const useInventory = canReadHere || siteDenied;
+  const availablePoolConfigurations = usePoolConfigurationFilterOptions(useInventory);
   const { siteIds: activeSiteIds, includeUnassigned: activeIncludeUnassigned } = useMemo(
     () => siteFilterFromActive(activeSite),
     [activeSite],
@@ -168,8 +177,20 @@ const Fleet = () => {
     [urlFilter, activeSiteIds, activeIncludeUnassigned],
   );
   const currentFilter = currentScopedFilter.filter;
-  const siteScopeMatchesNoRows = currentScopedFilter.matchNone || (!useInventory && inventoryAncestors.length > 0);
-  const currentSortConfig = useMemo(() => parseSortFromURL(searchParams) ?? DEFAULT_SORT_CONFIG, [searchParams]);
+  const canUsePoolConfigurations = availablePoolConfigurations !== undefined;
+  const unavailablePoolFilter = !canUsePoolConfigurations && searchParams.has(URL_PARAMS.POOL_CONFIGURATION);
+  const siteScopeMatchesNoRows =
+    siteDenied ||
+    currentScopedFilter.matchNone ||
+    (!useInventory && inventoryAncestors.length > 0) ||
+    unavailablePoolFilter;
+  const currentSortConfig = useMemo(() => {
+    const sort = parseSortFromURL(searchParams) ?? DEFAULT_SORT_CONFIG;
+    return !canUsePoolConfigurations && sort.field === SortField.POOL_CONFIGURATION ? DEFAULT_SORT_CONFIG : sort;
+  }, [searchParams, canUsePoolConfigurations]);
+  const hasPoolConfigurationQuery =
+    canUsePoolConfigurations &&
+    (searchParams.has(URL_PARAMS.POOL_CONFIGURATION) || currentSortConfig.field === SortField.POOL_CONFIGURATION);
 
   // Convert proto SortField to MinerColumn for UI component
   const currentSort = useMemo(() => {
@@ -196,12 +217,13 @@ const Fleet = () => {
   } = useAuthNeededMiners({
     pageSize: 1,
     filter: currentFilter,
-    enabled: !siteScopeMatchesNoRows && inventoryAncestors.length === 0,
+    // ListMinerStateSnapshots requires the organization grant even for a site filter.
+    enabled: canReadMinerSnapshots && !siteScopeMatchesNoRows && inventoryAncestors.length === 0,
   });
   const totalAuthNeededMinersFresh = totalAuthNeededMinersInitialLoadCompleted && !totalAuthNeededMinersLoading;
   const { exportCsv, isExportingCsv } = useExportMinerListCsv({
     filter: currentFilter,
-    enabled: !siteScopeMatchesNoRows && inventoryAncestors.length === 0,
+    enabled: canExportMiners && !siteScopeMatchesNoRows && inventoryAncestors.length === 0,
   });
 
   // Fetch unfiltered total count for the "X of Y miners" header display.
@@ -249,6 +271,7 @@ const Fleet = () => {
   } = useFleet({
     inventory: useInventory,
     ancestors: inventoryAncestors,
+    poolConfigurationIds: canUsePoolConfigurations ? searchParams.getAll(URL_PARAMS.POOL_CONFIGURATION) : [],
     pageSize: MINERS_PAGE_SIZE,
     filter: currentFilter,
     sort: currentSortConfig,
@@ -257,7 +280,11 @@ const Fleet = () => {
   });
 
   // Fetch errors for all loaded miners
-  const { errorsByDevice, hasLoaded: errorsLoaded, refetch: refetchErrors } = useDeviceErrors(minerIds);
+  const {
+    errorsByDevice,
+    hasLoaded: errorsLoaded,
+    refetch: refetchErrors,
+  } = useDeviceErrors(canReadDeviceErrors ? minerIds : NO_DEVICE_IDS);
 
   // Batch operations (ephemeral UI state)
   const {
@@ -333,9 +360,11 @@ const Fleet = () => {
       availableSites,
       availableContainers,
       availableTanks,
+      availablePoolConfigurations,
     });
   }, [
     publishViewFilterContext,
+    availablePoolConfigurations,
     availableGroups,
     availableRacks,
     readableAvailableBuildings,
@@ -397,58 +426,82 @@ const Fleet = () => {
           These filters apply to miners. Clear them to include modules.
         </p>
       ) : null}
-      <ErrorBoundary>
-        <MinerList
-          inventoryItems={siteScopeMatchesNoRows ? [] : inventoryItems}
-          inventoryMinerCount={siteScopeMatchesNoRows ? 0 : inventoryMinerCount}
-          title={insideFleetShell ? undefined : "Miners"}
-          minerIds={siteScopeMatchesNoRows ? [] : minerIds}
-          miners={siteScopeMatchesNoRows ? {} : miners}
-          errorsByDevice={siteScopeMatchesNoRows ? {} : errorsByDevice}
-          errorsLoaded={siteScopeMatchesNoRows ? true : errorsLoaded}
-          getActiveBatches={getActiveBatches}
-          batchStateVersion={batchStateVersion}
-          totalMiners={siteScopeMatchesNoRows ? 0 : totalMiners}
-          totalUnfilteredMiners={siteScopeMatchesNoRows ? 0 : totalUnfilteredMiners}
-          totalDisabledMiners={siteScopeMatchesNoRows ? 0 : totalAuthNeededMiners}
-          totalDisabledMinersFresh={siteScopeMatchesNoRows ? true : totalAuthNeededMinersFresh}
-          paddingLeft={{
-            phone: "24px",
-            tablet: "24px",
-            laptop: "40px",
-            desktop: "40px",
-          }}
-          // Fleet shell owns the scroll: page scrolls, sticky header pins to it.
-          overflowContainer={false}
-          onAddMiners={() => setShowAddMinersModal(true)}
-          loading={siteScopeMatchesNoRows ? false : !hasInitialLoadCompleted}
-          pageSize={MINERS_PAGE_SIZE}
-          currentPage={currentPage}
-          hasPreviousPage={hasPreviousPage}
-          hasNextPage={siteScopeMatchesNoRows ? false : hasMore}
-          onNextPage={goToNextPage}
-          onPrevPage={goToPrevPage}
-          currentSort={currentSort}
-          onSort={handleSort}
-          availableModels={availableModels}
-          availableFirmwareVersions={availableFirmwareVersions}
-          availableGroups={availableGroups}
-          availableRacks={availableRacks}
-          availableSites={availableSites}
-          availableBuildings={readableAvailableBuildings}
-          availableContainers={useInventory ? availableContainers : undefined}
-          availableTanks={useInventory ? availableTanks : undefined}
-          currentFilter={currentFilter}
-          currentSortConfig={currentSortConfig}
-          onExportCsv={inventoryAncestors.length > 0 ? undefined : siteScopeMatchesNoRows ? () => undefined : exportCsv}
-          exportCsvLoading={siteScopeMatchesNoRows ? false : isExportingCsv}
-          onRefetchMiners={refreshAfterAction}
-          onRefreshMinersComplete={refreshVisibleRows}
-          onWorkerNameUpdated={updateMinerWorkerName}
-          onMergeMiners={mergeMiners}
-          onPairingCompleted={notifyPairingCompleted}
-        />
-      </ErrorBoundary>
+      {unavailablePoolFilter ? (
+        <div className="flex flex-col items-start gap-3 px-6 pt-4 laptop:px-10">
+          <p role="alert" className="text-300 text-text-primary-70">
+            You do not have access to the Pool Config filter in this view. Clear it to show results from other pools.
+          </p>
+          <Button
+            text="Clear Pool Config filter and show results"
+            variant={variants.secondary}
+            onClick={() => {
+              const params = new URLSearchParams(searchParams);
+              params.delete(URL_PARAMS.POOL_CONFIGURATION);
+              navigate(`?${params.toString()}`, { replace: true });
+            }}
+          />
+        </div>
+      ) : (
+        <ErrorBoundary>
+          <MinerList
+            inventoryItems={siteScopeMatchesNoRows ? [] : inventoryItems}
+            inventoryMinerCount={siteScopeMatchesNoRows ? 0 : inventoryMinerCount}
+            title={insideFleetShell ? undefined : "Miners"}
+            minerIds={siteScopeMatchesNoRows ? [] : minerIds}
+            miners={siteScopeMatchesNoRows ? {} : miners}
+            errorsByDevice={siteScopeMatchesNoRows || !canReadDeviceErrors ? {} : errorsByDevice}
+            errorsLoaded={canReadDeviceErrors ? siteScopeMatchesNoRows || errorsLoaded : "unavailable"}
+            getActiveBatches={getActiveBatches}
+            batchStateVersion={batchStateVersion}
+            totalMiners={siteScopeMatchesNoRows ? 0 : totalMiners}
+            totalUnfilteredMiners={siteScopeMatchesNoRows ? 0 : totalUnfilteredMiners}
+            totalDisabledMiners={siteScopeMatchesNoRows ? 0 : totalAuthNeededMiners}
+            totalDisabledMinersFresh={siteScopeMatchesNoRows ? true : totalAuthNeededMinersFresh}
+            paddingLeft={{
+              phone: "24px",
+              tablet: "24px",
+              laptop: "40px",
+              desktop: "40px",
+            }}
+            // Fleet shell owns the scroll: page scrolls, sticky header pins to it.
+            overflowContainer={false}
+            onAddMiners={canPairMiners ? () => setShowAddMinersModal(true) : undefined}
+            loading={siteScopeMatchesNoRows ? false : !hasInitialLoadCompleted}
+            pageSize={MINERS_PAGE_SIZE}
+            currentPage={currentPage}
+            hasPreviousPage={hasPreviousPage}
+            hasNextPage={siteScopeMatchesNoRows ? false : hasMore}
+            onNextPage={goToNextPage}
+            onPrevPage={goToPrevPage}
+            currentSort={currentSort}
+            onSort={handleSort}
+            availablePoolConfigurations={availablePoolConfigurations}
+            availableModels={availableModels}
+            availableFirmwareVersions={availableFirmwareVersions}
+            availableGroups={availableGroups}
+            availableRacks={availableRacks}
+            availableSites={availableSites}
+            availableBuildings={readableAvailableBuildings}
+            availableContainers={useInventory ? availableContainers : undefined}
+            availableTanks={useInventory ? availableTanks : undefined}
+            currentFilter={currentFilter}
+            currentSortConfig={currentSortConfig}
+            onExportCsv={
+              !canExportMiners || inventoryAncestors.length > 0 || hasPoolConfigurationQuery
+                ? undefined
+                : siteScopeMatchesNoRows
+                  ? () => undefined
+                  : exportCsv
+            }
+            exportCsvLoading={siteScopeMatchesNoRows ? false : isExportingCsv}
+            onRefetchMiners={refreshAfterAction}
+            onRefreshMinersComplete={refreshVisibleRows}
+            onWorkerNameUpdated={updateMinerWorkerName}
+            onMergeMiners={mergeMiners}
+            onPairingCompleted={notifyPairingCompleted}
+          />
+        </ErrorBoundary>
+      )}
 
       {showAddMinersModal ? (
         <Miners

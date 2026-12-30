@@ -66,7 +66,7 @@ func setupPowerFeedTest(t *testing.T, confirmed bool) (*containerMiningSiteTest,
 
 // routeThroughFleetNode places the container behind a connected Fleet Node
 // that speaks version.
-func routeThroughFleetNode(t *testing.T, f *containerMiningSiteTest, version gatewaypb.CommandProtocolVersion) {
+func routeThroughFleetNode(t *testing.T, f *containerMiningSiteTest, version gatewaypb.CommandProtocolVersion) (int64, *control.Registry) {
 	t.Helper()
 	var node int64
 	require.NoError(t, f.conn.QueryRowContext(t.Context(), `INSERT INTO fleet_node(org_id,name,identity_pubkey,encryption_pubkey,enrollment_status) VALUES($1,'feed-node',$2,$3,'CONFIRMED') RETURNING id`, f.orgID, []byte("feed-identity"), []byte("01234567890123456789012345678901")).Scan(&node))
@@ -77,6 +77,7 @@ func routeThroughFleetNode(t *testing.T, f *containerMiningSiteTest, version gat
 	require.NoError(t, err)
 	t.Cleanup(stream.Unregister)
 	f.svc.SetCommandProtocolChecker(registry)
+	return node, registry
 }
 
 func TestReadModulePowerFeedAuthorizesAtSiteAndSendsConfirmedPlacement(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 const (
 	WriteNotDispatched = "DEVICE_WRITE_NOT_DISPATCHED"
 	WriteCompleted     = "DEVICE_WRITE_COMPLETED"
+	WriteRejected      = "DEVICE_WRITE_REJECTED"
 	WriteUnknown       = "DEVICE_WRITE_UNKNOWN"
 	writeOutcomeDomain = "protofleet.sdk.write"
 )
@@ -44,9 +45,12 @@ const (
 	WriteReasonUnknown              WriteReason = "unknown"
 )
 
-// WithWriteOutcome carries authoritative execution evidence, independent of the
-// error code. NOT_DISPATCHED means no mutation began and none can begin later.
+// WithWriteOutcome carries driver execution or rejection evidence, independent
+// of the error code. NOT_DISPATCHED means no mutation began and none can begin later.
 // COMPLETED means all work ended, including asynchronous downstream work.
+// REJECTED means a complete, validated response reports failure for every target.
+// Admission policy retires this invocation without proving downstream completion.
+// It must not describe partial, missing, duplicate, or unexpected target results.
 // UNKNOWN includes accepted background work and writes with lost responses.
 // Never classify a timeout or an arbitrary firmware error code as completion.
 // Stage and reason are fixed diagnostic identifiers, never device payloads.
@@ -220,7 +224,7 @@ func validWriteEvidence(info *errdetails.ErrorInfo) bool {
 		return false
 	}
 	switch info.Reason {
-	case WriteNotDispatched, WriteCompleted, WriteUnknown:
+	case WriteNotDispatched, WriteCompleted, WriteRejected, WriteUnknown:
 	default:
 		return false
 	}

@@ -149,6 +149,11 @@ export default defineConfig(({ mode, command }) => {
       secure: false,
     };
     proxies = {
+      "/api-proxy/containers.v1.ContainerService/RunDryCoolerFanReversal": {
+        ...apiProxyConfig,
+        timeout: 15 * 60_000,
+        proxyTimeout: 15 * 60_000,
+      },
       "/api-proxy/pairing.v1.PairingService/Pair": {
         ...apiProxyConfig,
         timeout: 4_500_000,

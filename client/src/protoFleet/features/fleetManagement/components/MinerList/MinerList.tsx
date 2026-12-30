@@ -26,6 +26,7 @@ import { ComponentType } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import type { ErrorMessage } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import {
   EntityKind,
+  type HashboardReading,
   HashboardSlotSchema,
   type InventoryItem,
 } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
@@ -40,17 +41,17 @@ import {
 import { MiningAssetKind } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useModuleHashboards } from "@/protoFleet/api/useModuleHashboards";
+import { useOpenMinerView } from "@/protoFleet/components/EmbeddedDeviceWrapper/useOpenMinerView";
 import ListPagination from "@/protoFleet/components/ListPagination";
 import MinerSearchInput from "@/protoFleet/components/MinerSearchInput";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
-import { useOpenMinerView } from "@/protoFleet/components/SingleMinerWrapper/useOpenMinerView";
 import { ProtoFleetStatusModal } from "@/protoFleet/components/StatusModal";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { AuthenticateMiners } from "@/protoFleet/features/auth/components/AuthenticateMiners";
 import { HashboardCell } from "@/protoFleet/features/containers/HashboardCell";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
 import MiningActionsMenu from "@/protoFleet/features/containers/MiningActionsMenu";
-import { modulePath } from "@/protoFleet/features/containers/moduleDetail";
+import { canOpenModuleView, useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import PoolSelectionPageWrapper from "@/protoFleet/features/fleetManagement/components/ActionBar/SettingsWidget/PoolSelectionPage";
 import MinerListActionBar from "@/protoFleet/features/fleetManagement/components/MinerList/MinerListActionBar";
 import type { BatchOperation } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
@@ -69,6 +70,7 @@ import {
   parseUrlToActiveFilters,
   UNASSIGNED_FILTER_OPTION,
   UNASSIGNED_URL_VALUE,
+  URL_PARAMS,
 } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
 import { encodeSortToURL, parseSortFromURL } from "@/protoFleet/features/fleetManagement/utils/sortUrlParams";
 import {
@@ -111,6 +113,17 @@ type MiningListItem = { selectionKey: MiningSelectionKey } & (
   { kind: "miner"; row: DeviceListItem } | { kind: "module"; row: InventoryItem }
 );
 
+function matchesHashboardSearch(board: HashboardReading, query: string): boolean {
+  const mac = board.macAddress.toLowerCase();
+  const compactQuery = query.replace(/[:.-]/g, "");
+  // Use the literal substring and full MAC rules in fleet_mining_assets.sql.
+  return (
+    board.serial.toLowerCase().includes(query) ||
+    mac.includes(query) ||
+    (/^[0-9a-f]{12}$/.test(compactQuery) && mac.replace(/[:.-]/g, "") === compactQuery)
+  );
+}
+
 type MinerModalFlow =
   | { kind: "closed" }
   | { kind: "authenticate-miners"; deviceIdentifier: string }
@@ -131,7 +144,7 @@ type MinerListProps = {
   minerIds: string[];
   miners: Record<string, MinerStateSnapshot>;
   errorsByDevice: Record<string, ErrorMessage[]>;
-  errorsLoaded: boolean;
+  errorsLoaded: boolean | "unavailable";
   getActiveBatches: (deviceId: string) => BatchOperation[];
   /** Monotonic counter — changes when batch state mutates, used to invalidate deviceItems memo. */
   batchStateVersion?: number;
@@ -144,7 +157,7 @@ type MinerListProps = {
    * scroll. See List's `overflowContainer`.
    */
   overflowContainer?: boolean;
-  onAddMiners: () => void;
+  onAddMiners?: () => void;
   totalMiners?: number;
   /**
    * Total unfiltered miner count for the "X of Y miners" subtitle display.
@@ -237,6 +250,7 @@ type MinerListProps = {
   availableBuildings?: FilterLabelSource[];
   availableContainers?: FilterLabelSource[];
   availableTanks?: FilterLabelSource[];
+  availablePoolConfigurations?: FilterLabelSource[];
   /**
    * Exports the full paired miner list as CSV.
    */
@@ -272,6 +286,7 @@ type ScopedMinerListBodyProps = {
    * popover) keep their state across filter/page changes.
    */
   selectionScopeKey: string;
+  expansionScope: string;
   activeCols: MinerColumn[];
   deviceItems: DeviceListItem[];
   minerColConfig: ReturnType<typeof createMinerColConfig>;
@@ -296,7 +311,7 @@ type ScopedMinerListBodyProps = {
   totalDisabledMinersFresh: boolean;
   itemRef?: (itemKey: string, element: HTMLTableRowElement | null) => void;
   hasActiveFilters: boolean;
-  onAddMiners: () => void;
+  onAddMiners?: () => void;
   onExportCsv?: () => void | Promise<void>;
   exportCsvLoading?: boolean;
   onOpenManageColumns: () => void;
@@ -324,6 +339,7 @@ const ScopedMinerListBody = ({
   inventoryItems,
   inventoryMinerCount,
   selectionScopeKey,
+  expansionScope,
   activeCols,
   deviceItems,
   minerColConfig,
@@ -367,7 +383,8 @@ const ScopedMinerListBody = ({
 }: ScopedMinerListBodyProps) => {
   const [selectedKeys, setSelectedKeys] = useState<MiningSelectionKey[]>([]);
   const [selectionMode, setSelectionMode] = useState<SelectionMode>("none");
-  const hasCT1PlacementFilter =
+  const hasInventoryOnlyFilter =
+    (initialActiveFilters.dropdownFilters[URL_PARAMS.POOL_CONFIGURATION]?.length ?? 0) > 0 ||
     splitInventoryValues(initialActiveFilters.dropdownFilters.building ?? [], "container").ct1.length > 0 ||
     splitInventoryValues(initialActiveFilters.dropdownFilters.rack ?? [], "tank").ct1.length > 0;
   const [searchExpanded, setSearchExpanded] = useState(Boolean(searchQuery));
@@ -379,38 +396,45 @@ const ScopedMinerListBody = ({
     setSelectedKeys([]);
     setSelectionMode("none");
   }
-  const sortableColumnsSet = useMemo(() => new Set(SORTABLE_COLUMNS), []);
-
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [expansion, setExpansion] = useState<{ scope: string; ids: Set<string> }>({
-    scope: location.key,
-    ids: new Set(),
-  });
-  if (expansion.scope !== location.key) {
-    setExpansion({ scope: location.key, ids: new Set() });
-  }
-  const expanded = useMemo(
-    () => (expansion.scope === location.key ? expansion.ids : new Set<string>()),
-    [expansion, location.key],
+  const { read: canReadPoolConfigurations } = usePoolConfigurationPermissions();
+  const hasInventory = inventoryItems !== undefined;
+  const sortableColumnsSet = useMemo(
+    () =>
+      new Set(
+        SORTABLE_COLUMNS.filter(
+          (column) => column !== minerCols.poolConfiguration || (hasInventory && canReadPoolConfigurations),
+        ),
+      ),
+    [hasInventory, canReadPoolConfigurations],
   );
+
+  const { openModule } = useOpenEmbeddedView();
+  // Polls can add or remove matches. An explicit toggle persists within the scope.
+  const [expansion, setExpansion] = useState({
+    scope: expansionScope,
+    overrides: new Map<string, boolean>(),
+  });
+  if (expansion.scope !== expansionScope) {
+    setExpansion({ scope: expansionScope, overrides: new Map() });
+  }
+  const boardSearchQuery = searchQuery.trim().toLowerCase();
+  const expanded = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of inventoryItems ?? []) {
+      if (item.ref?.kind !== EntityKind.MODULE) continue;
+      const id = String(item.ref.id);
+      const matches = Boolean(boardSearchQuery) && item.matchingHashboardInstallationIds.length > 0;
+      if (expansion.overrides.get(id) ?? matches) ids.add(id);
+    }
+    return ids;
+  }, [expansion, inventoryItems, boardSearchQuery]);
   const toggleModule = useCallback(
     (id: string) => {
-      setExpansion((previous) => {
-        const ids = new Set(previous.scope === location.key ? previous.ids : []);
-        if (ids.has(id)) ids.delete(id);
-        else ids.add(id);
-        return { scope: location.key, ids };
-      });
+      setExpansion({ scope: expansionScope, overrides: new Map(expansion.overrides).set(id, !expanded.has(id)) });
     },
-    [location.key],
+    [expansionScope, expansion, expanded],
   );
-  const hashboards = useModuleHashboards(
-    (inventoryItems ?? []).flatMap((item) =>
-      item.ref?.kind === EntityKind.MODULE && expanded.has(String(item.ref.id)) ? [item.ref.id] : [],
-    ),
-    location.key,
-  );
+  const hashboards = useModuleHashboards([...expanded].map(BigInt), expansionScope);
   const listItems = useMemo<MiningListItem[]>(() => {
     const minersById = new Map(deviceItems.map((row) => [row.deviceIdentifier, row]));
     if (!inventoryItems)
@@ -528,32 +552,40 @@ const ScopedMinerListBody = ({
         testId: "manage-columns-button",
         variant: variants.secondary,
       },
-      {
-        disabled: (inventoryMinerCount ?? totalMiners) === 0,
-        loading: exportCsvLoading,
-        onClick: onExportCsv,
-        text: inventoryItems ? "Export miners CSV" : "Export CSV",
-        variant: variants.secondary,
-      },
-      {
-        onClick: onAddMiners,
-        text: "Add miners",
-        variant: variants.secondary,
-      },
+      ...(onExportCsv
+        ? [
+            {
+              disabled: (inventoryMinerCount ?? totalMiners) === 0,
+              loading: exportCsvLoading,
+              onClick: onExportCsv,
+              text: inventoryItems ? "Export miners CSV" : "Export CSV",
+              variant: variants.secondary,
+            },
+          ]
+        : []),
+      ...(onAddMiners
+        ? [
+            {
+              onClick: onAddMiners,
+              text: "Add miners",
+              variant: variants.secondary,
+            },
+          ]
+        : []),
     ],
     [exportCsvLoading, inventoryItems, inventoryMinerCount, onAddMiners, onExportCsv, onOpenManageColumns, totalMiners],
   );
 
   const handleSelectAllMiners = useCallback(() => {
     // Filter-based commands cannot express typed CT1 placement scopes.
-    if (hasCT1PlacementFilter) return;
+    if (hasInventoryOnlyFilter) return;
     setSelectedKeys(
       selectAllOnPage
         ? currentPageSelectionKeys
         : listItems.filter((item) => item.kind === "miner").map((item) => item.selectionKey),
     );
     setSelectionMode(selectAllOnPage ? "subset" : "all");
-  }, [currentPageSelectionKeys, hasCT1PlacementFilter, listItems, selectAllOnPage]);
+  }, [currentPageSelectionKeys, hasInventoryOnlyFilter, listItems, selectAllOnPage]);
 
   const handleSelectNoneMiners = useCallback(() => {
     setSelectedKeys([]);
@@ -597,7 +629,7 @@ const ScopedMinerListBody = ({
     <PoolAssignments
       deviceIdentifiers={deviceItems.map((item) => item.deviceIdentifier)}
       moduleIds={listItems.flatMap((item) => (item.kind === "module" && item.row.ref ? [item.row.ref.id] : []))}
-      enabled={activeCols.includes("poolConfiguration")}
+      enabled={activeCols.includes("poolConfiguration") || activeCols.includes("status")}
     >
       <List<MiningListItem, MiningSelectionKey, MinerColumn>
         getChildRows={(item) => {
@@ -629,9 +661,17 @@ const ScopedMinerListBody = ({
                   </button>
                 </div>
               );
+            // The slot can get a replacement or an identifier update between requests.
+            const highlighted =
+              Boolean(boardSearchQuery) &&
+              slot.occupancy === "occupied" &&
+              slot.board !== undefined &&
+              item.row.matchingHashboardInstallationIds.includes(slot.board.installationId) &&
+              matchesHashboardSearch(slot.board, boardSearchQuery);
             return {
               key: `module-${item.row.ref?.id}-hashboard-${position}`,
-              label: `Hashboard ${position} in ${item.row.name}`,
+              label: `Hashboard ${position} in ${item.row.name}${highlighted ? ", search match" : ""}`,
+              highlighted,
               cells,
             };
           });
@@ -685,15 +725,19 @@ const ScopedMinerListBody = ({
                 onClick={onOpenManageColumns}
                 testId="manage-columns-button"
               />
-              <Button
-                text={inventoryItems ? "Export miners CSV" : "Export CSV"}
-                variant={variants.secondary}
-                size={sizes.compact}
-                onClick={onExportCsv}
-                loading={exportCsvLoading}
-                disabled={(inventoryMinerCount ?? totalMiners) === 0}
-              />
-              <Button text="Add miners" variant={variants.secondary} size={sizes.compact} onClick={onAddMiners} />
+              {onExportCsv ? (
+                <Button
+                  text={inventoryItems ? "Export miners CSV" : "Export CSV"}
+                  variant={variants.secondary}
+                  size={sizes.compact}
+                  onClick={onExportCsv}
+                  loading={exportCsvLoading}
+                  disabled={(inventoryMinerCount ?? totalMiners) === 0}
+                />
+              ) : null}
+              {onAddMiners ? (
+                <Button text="Add miners" variant={variants.secondary} size={sizes.compact} onClick={onAddMiners} />
+              ) : null}
             </div>
             <ResponsiveActionGroup
               buttons={headerActionButtons}
@@ -725,7 +769,7 @@ const ScopedMinerListBody = ({
                   item.kind === "module" && selectedItemKeys.has(item.selectionKey) ? [item.row] : [],
                 )}
                 onClearSelection={clearSelection}
-                onSelectAll={hasCT1PlacementFilter ? undefined : handleSelectAllMiners}
+                onSelectAll={hasInventoryOnlyFilter ? undefined : handleSelectAllMiners}
                 selectAllOnPage={selectAllOnPage}
                 onSelectNone={handleSelectNoneMiners}
                 filtersActive={hasActiveFilters}
@@ -764,7 +808,7 @@ const ScopedMinerListBody = ({
         itemRef={handleItemRef}
         initialActiveFilters={initialActiveFilters}
         onSelectionModeChange={setSelectionMode}
-        isRowDisabled={(item) => item.kind === "miner" && isRowDisabled(item.row)}
+        isRowDisabled={(item) => (item.kind === "miner" ? isRowDisabled(item.row) : !canOpenModuleView(item.row))}
         isRowSelectable={(item) => selectionMode !== "all" || item.kind === "miner"}
         columnsExemptFromDisabledStyling={
           new Set([minerCols.name, minerCols.status, minerCols.issues, minerCols.firmware])
@@ -775,10 +819,7 @@ const ScopedMinerListBody = ({
         getDefaultSortDirection={getDefaultSortDirection}
         onRowClick={(item, index) => {
           if (item.kind === "miner") onRowClick(item.row, index);
-          else {
-            const destination = modulePath(item.row);
-            if (destination) navigate(destination);
-          }
+          else openModule(item.row);
         }}
         emptyStateRow={
           totalMiners === 0 || listItems.length === 0 ? (
@@ -853,6 +894,7 @@ const MinerList = ({
   availableBuildings = [],
   availableContainers,
   availableTanks,
+  availablePoolConfigurations,
   onExportCsv,
   exportCsvLoading = false,
   currentFilter,
@@ -864,6 +906,7 @@ const MinerList = ({
   onPairingCompleted,
 }: MinerListProps) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const username = useUsername();
   const directory = useHostedAccounts();
@@ -1043,12 +1086,12 @@ const MinerList = ({
     [navigate, searchParams],
   );
 
+  const searchQuery = searchParams.get(MINER_SEARCH_URL_PARAM) ?? currentFilter?.searchQuery ?? "";
   const selectionFilterKey = useMemo(() => {
     const encodedFilters = encodeActiveFiltersToURL(separateInventoryFilters(initialActiveFilters));
-    const searchQuery = searchParams.get(MINER_SEARCH_URL_PARAM)?.trim();
-    if (searchQuery) encodedFilters.set(MINER_SEARCH_URL_PARAM, searchQuery);
+    if (searchQuery.trim()) encodedFilters.set(MINER_SEARCH_URL_PARAM, searchQuery.trim());
     return encodedFilters.toString();
-  }, [initialActiveFilters, searchParams]);
+  }, [initialActiveFilters, searchQuery]);
   // The SitePicker scope lives in the store, not the URL, so it isn't in
   // selectionFilterKey. Fold the effective filter's site scope in too, so
   // switching the active site resets the selection — otherwise the bulk
@@ -1058,11 +1101,9 @@ const MinerList = ({
     () => `${(currentFilter?.siteIds ?? []).map(String).join(",")}|${currentFilter?.includeUnassigned ?? false}`,
     [currentFilter],
   );
-  const ancestorScopeKey = JSON.stringify([searchParams.getAll("container"), searchParams.getAll("tank")]);
-  const selectionScopeKey = useMemo(
-    () => `${selectionFilterKey}:${currentPage}:${siteScopeKey}:${ancestorScopeKey}`,
-    [currentPage, selectionFilterKey, siteScopeKey, ancestorScopeKey],
-  );
+  const filterScope = [selectionFilterKey, siteScopeKey, searchParams.getAll("container"), searchParams.getAll("tank")];
+  const selectionScopeKey = JSON.stringify([...filterScope, currentPage]);
+  const expansionScope = JSON.stringify([...filterScope, location.key]);
 
   const handleClearFilters = useCallback(() => {
     const nextSearchParams = new URLSearchParams(searchParams);
@@ -1188,6 +1229,18 @@ const MinerList = ({
     [availableRacks, availableTanks],
   );
 
+  const poolConfigurationFilter: DropdownFilterItem = useMemo(
+    () => ({
+      type: "dropdown",
+      title: "Pool Config",
+      pluralTitle: "pool configurations",
+      value: URL_PARAMS.POOL_CONFIGURATION,
+      options: availablePoolConfigurations ?? [],
+      defaultOptionIds: [],
+    }),
+    [availablePoolConfigurations],
+  );
+
   const firmwareFilter: DropdownFilterItem = useMemo(
     () => ({
       type: "dropdown",
@@ -1253,6 +1306,7 @@ const MinerList = ({
           statusFilter,
           { ...issuesFilter, showGroupDivider: true },
           modelFilter,
+          ...(availablePoolConfigurations ? [poolConfigurationFilter] : []),
           { ...firmwareFilter, showGroupDivider: true },
           sitesFilter,
           buildingsFilter,
@@ -1276,6 +1330,8 @@ const MinerList = ({
       buildingsFilter,
       racksFilter,
       firmwareFilter,
+      availablePoolConfigurations,
+      poolConfigurationFilter,
       zonesFilter,
       hashrateFilter,
       efficiencyFilter,
@@ -1429,7 +1485,7 @@ const MinerList = ({
       // Start fresh with filter params, then preserve existing sort + active
       // view so dirtying a view doesn't lose its identity.
       const params = encodeFilterToURL(minerFilter);
-      for (const key of ["tank", "container"]) {
+      for (const key of ["tank", "container", URL_PARAMS.POOL_CONFIGURATION]) {
         (filters.dropdownFilters[key] ?? []).forEach((id) => params.append(key, id));
       }
       const searchQuery = searchParams.get(MINER_SEARCH_URL_PARAM)?.trim();
@@ -1475,7 +1531,7 @@ const MinerList = ({
   const referenceMinerCount = totalUnfilteredMiners ?? totalMiners;
   const showNullState = !loading && referenceMinerCount === 0 && !hasActiveFilters;
 
-  if (showNullState) {
+  if (showNullState && onAddMiners) {
     return (
       <div className="h-full bg-surface-base">
         <div className="h-full p-6 tablet:p-10">
@@ -1536,13 +1592,14 @@ const MinerList = ({
           inventoryItems={inventoryItems}
           inventoryMinerCount={inventoryMinerCount}
           selectionScopeKey={selectionScopeKey}
+          expansionScope={expansionScope}
           activeCols={activeCols}
           deviceItems={deviceItems}
           minerColConfig={minerColConfig}
           filters={filters}
           handleServerFilter={handleServerFilter}
           initialActiveFilters={initialActiveFilters}
-          searchQuery={searchParams.get(MINER_SEARCH_URL_PARAM) ?? currentFilter?.searchQuery ?? ""}
+          searchQuery={searchQuery}
           onSearchQueryChange={handleSearchQueryChange}
           searchScopeKey={searchParams.get(VIEW_URL_PARAM) ?? ""}
           listClassName={listClassName}

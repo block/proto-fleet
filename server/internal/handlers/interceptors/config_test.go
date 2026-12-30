@@ -117,6 +117,31 @@ func TestControllerRecordBodiesNeverReachDebugLogs(t *testing.T) {
 	require.NotContains(t, logged, "ct1-private")
 }
 
+func TestRecoveryEvidenceBodiesNeverReachDebugLogs(t *testing.T) {
+	out := captureSlogWarn(t)
+	procedure := containersv1connect.ContainerServiceGetBoardRecoveryEvidenceProcedure
+	require.True(t, SensitiveBodyProcedures[containersv1connect.ContainerServiceListBoardRecoveryEvidenceProcedure])
+	const document = `{"logs":["login by operator@10.20.0.4"]}`
+	logging := NewRequestLoggingInterceptor(slog.LevelDebug, RedactedRequestProcedures, RedactedResponseProcedures)
+	handler := connect.NewUnaryHandler(procedure,
+		func(context.Context, *connect.Request[containerspb.GetBoardRecoveryEvidenceRequest]) (*connect.Response[containerspb.GetBoardRecoveryEvidenceResponse], error) {
+			return connect.NewResponse(&containerspb.GetBoardRecoveryEvidenceResponse{EvidenceJson: document}), nil
+		}, connect.WithInterceptors(logging))
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	client := connect.NewClient[containerspb.GetBoardRecoveryEvidenceRequest, containerspb.GetBoardRecoveryEvidenceResponse](server.Client(), server.URL+procedure)
+
+	response, err := client.CallUnary(t.Context(), connect.NewRequest(&containerspb.GetBoardRecoveryEvidenceRequest{DeviceIdentifier: "ct1-private", EvidenceId: "snapshot-private"}))
+
+	require.NoError(t, err)
+	require.Equal(t, document, response.Msg.EvidenceJson)
+	logged := out.String()
+	require.Contains(t, logged, procedure)
+	for _, private := range []string{"operator@10.20.0.4", "ct1-private", "snapshot-private"} {
+		require.NotContains(t, logged, private)
+	}
+}
+
 func TestSiteMapCsvProceduresAreSensitiveBody(t *testing.T) {
 	t.Parallel()
 
@@ -394,6 +419,17 @@ func TestAuthInterceptor_UpdateUserRoleRejectsApiKeyAuth(t *testing.T) {
 		header,
 	)
 
+	require.Error(t, err)
+	var fleetErr fleeterror.FleetError
+	require.ErrorAs(t, err, &fleetErr)
+	assert.Equal(t, connect.CodePermissionDenied, fleetErr.GRPCCode)
+}
+
+func TestAuthInterceptor_GetSessionPermissionsRejectsAPIKey(t *testing.T) {
+	interceptor := NewAuthInterceptor(nil, nil, nil, nil, nil, nil, nil, SessionOnlyProcedures, FleetNodeAuthenticatedProcedures)
+	header := http.Header{}
+	header.Set("Authorization", "Bearer fleet_test_some_key")
+	_, err := interceptor.authenticate(context.Background(), authv1connect.AuthServiceGetSessionPermissionsProcedure, header)
 	require.Error(t, err)
 	var fleetErr fleeterror.FleetError
 	require.ErrorAs(t, err, &fleetErr)

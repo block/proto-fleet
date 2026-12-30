@@ -726,6 +726,13 @@ func TestMinerAcquireGateUsesSharedAdmissionPolicy(t *testing.T) {
 			wantGeneral: 1,
 		},
 		{
+			name: "fan reversal leaves the reserved command slots free",
+			command: &gatewaypb.MinerCommand{Action: &gatewaypb.MinerCommand_RunDryCoolerFanReversal{
+				RunDryCoolerFanReversal: &gatewaypb.RunDryCoolerFanReversalAction{DurationMinutes: 3},
+			}},
+			wantDeferrable: 1,
+		},
+		{
 			name: "cooling mode read uses deferrable gate",
 			command: &gatewaypb.MinerCommand{Action: &gatewaypb.MinerCommand_GetCoolingMode{
 				GetCoolingMode: &gatewaypb.GetCoolingModeAction{},

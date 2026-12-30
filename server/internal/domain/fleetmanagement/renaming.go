@@ -135,7 +135,7 @@ func (s *Service) ReviewWorkerNames(ctx context.Context, req *pb.ReviewWorkerNam
 		options.Custom = req.WorkerName.GetName()
 	}
 	if len(req.ModuleIds)+len(req.HashboardIds) > 0 {
-		reviews, count, err := s.workerNamePoolService.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{ModuleIDs: req.ModuleIds, HashboardIDs: req.HashboardIds}, options)
+		reviews, count, err := s.workerNamePoolService.ReviewBoardWorkerNames(ctx, req.AccountId, poolconfigurations.BoardSelection{ModuleIDs: req.ModuleIds, HashboardIDs: req.HashboardIds}, options)
 		if err != nil {
 			return nil, err
 		}

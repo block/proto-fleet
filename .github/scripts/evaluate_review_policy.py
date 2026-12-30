@@ -1435,12 +1435,9 @@ def main() -> int:
             token=token,
         )
         write_preflight(preflight, args.preflight_json)
+        # Keep API-derived details in the runner's JSON file, out of the job log.
         status = "eligible" if preflight["eligible"] else "ineligible"
         print(f"review-policy preflight: {status}")
-        for reason in preflight["reasons"]:
-            print(f"- {reason}")
-        for blocker in preflight["blockers"]:
-            print(f"- {blocker}")
         return 0
 
     enforced = effective_enforcement(

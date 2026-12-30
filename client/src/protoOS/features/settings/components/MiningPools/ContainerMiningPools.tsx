@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CONTAINER_MINING_PAUSED } from "./constants";
 import MiningGroupConfiguration from "./MiningGroupConfiguration";
 import MiningGroupOperations from "./MiningGroupOperations";
 import PoolConfigurationLibrary from "./PoolConfigurationLibrary";
@@ -7,6 +8,7 @@ import { isAuthenticationError } from "@/protoOS/api/adapters/errors";
 import { type ContainerPoolConfiguration, hasPendingPoolOperations } from "@/protoOS/api/adapters/poolConfiguration";
 import { validateContainerPoolURL } from "@/protoOS/api/adapters/poolURL";
 import type { MinerAdapter, SavedPoolSettings } from "@/protoOS/api/adapters/types";
+import { poolPriorityDescription } from "@/protoOS/components/MiningPools/messages";
 import Pools from "@/protoOS/components/MiningPools/Pools";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { usePoolAssignmentActions } from "@/protoOS/features/poolAssignment/usePoolAssignmentActions";
@@ -54,11 +56,22 @@ const ContainerMiningPools = () => {
     !hasPendingPoolOperations(configuration.pendingOperations);
   const controlsDisabled = busy || unavailable || refreshing;
   let subtitle = "Read the controller's pool configuration.";
+  let readOnlyNotice: { title: string; subtitle: string } | undefined;
   if (configuration?.mode === "groups") {
     subtitle = "Pools are managed by mining groups.";
   } else if (configuration?.mode === "container") {
-    subtitle =
-      "Add up to 3 pools in order of priority. If a pool fails or is removed, the container switches to the next available pool automatically.";
+    subtitle = poolPriorityDescription("the container");
+    if (!canEditContainerPools) {
+      readOnlyNotice = {
+        title: configuration.suspended ? CONTAINER_MINING_PAUSED : "A mining-group change is pending.",
+        subtitle: "Container-wide pool editing is unavailable. Reload pools to check again.",
+      };
+    }
+  } else if (configuration?.mode === "unsupported") {
+    readOnlyNotice = {
+      title: "Pool editing is unavailable on this controller.",
+      subtitle: "Mining-group support could not be confirmed. You can still view saved pools.",
+    };
   }
 
   const refresh = useCallback(async () => {
@@ -208,28 +221,10 @@ const ContainerMiningPools = () => {
       {configuration?.mode === "container" ? (
         <MiningGroupOperations operations={configuration.pendingOperations} />
       ) : null}
-      {configuration?.mode === "unsupported" ? (
+      {readOnlyNotice ? (
         <>
           <div className="mb-6" role="status">
-            <Callout
-              intent={intents.warning}
-              prefixIcon={<Alert />}
-              title="Pool editing is unavailable on this controller."
-              subtitle="Mining-group support could not be confirmed. You can still view saved pools."
-            />
-          </div>
-          <ReadOnlyMiningPools pools={pools ?? []} showHeader={false} />
-        </>
-      ) : null}
-      {configuration?.mode === "container" && !canEditContainerPools ? (
-        <>
-          <div className="mb-6" role="status">
-            <Callout
-              intent={intents.warning}
-              prefixIcon={<Alert />}
-              title={configuration.suspended ? "Container mining is paused." : "A mining-group change is pending."}
-              subtitle="Container-wide pool editing is unavailable. Reload pools to check again."
-            />
+            <Callout intent={intents.warning} prefixIcon={<Alert />} {...readOnlyNotice} />
           </div>
           <ReadOnlyMiningPools pools={pools ?? []} showHeader={false} />
         </>

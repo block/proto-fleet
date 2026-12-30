@@ -15,6 +15,7 @@ import { findActiveView, type FleetTabId } from "@/protoFleet/features/fleetMana
 import useFleetViews from "@/protoFleet/features/fleetManagement/views/useFleetViews";
 import { type FilterSummaryContext } from "@/protoFleet/features/fleetManagement/views/viewSummary";
 import CompleteSetup from "@/protoFleet/features/onboarding/components/CompleteSetup/CompleteSetup";
+import { useInventoryPermissions } from "@/protoFleet/hooks/useInventoryPermissions";
 import { activeSiteFromScopablePath, scopedPath, unscopedScopablePath } from "@/protoFleet/routing/siteScope";
 import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission, useUsername } from "@/protoFleet/store";
@@ -130,10 +131,10 @@ const FleetLayout = () => {
 
   const sitesAccessBlocked = !canReadSites || sitesPermissionDenied;
   const canReadRacksTab = canReadRacks;
-  // Miner list needs miner:read (ListMinerStateSnapshots) + fleet:read (status/
-  // model filter RPCs). NOT rack:read — the rack/group filters degrade to empty
-  // (Fleet.tsx guards those calls) rather than gating the tab.
-  const canReadMinersTab = canReadMiners && canReadFleet;
+  // The legacy miner list uses organization reads. ListInventory can also
+  // serve a user with all three inventory reads at the same site.
+  const { canReadHere, siteDenied } = useInventoryPermissions(activeSite);
+  const canReadMinersTab = canReadHere || (!siteDenied && canReadMiners && canReadFleet);
   const canReadInfrastructureTab = !sitesAccessBlocked;
 
   // Permission source of truth for Fleet tabs.
@@ -223,6 +224,7 @@ const FleetLayout = () => {
     availableBuildings: [],
     availableContainers: [],
     availableTanks: [],
+    availablePoolConfigurations: [],
     availableSites: [],
   });
   // Partial publish: a child tab only overwrites the keys it knows about,
@@ -235,6 +237,7 @@ const FleetLayout = () => {
         availableBuildings: ctx.availableBuildings ?? prev.availableBuildings,
         availableContainers: ctx.availableContainers ?? prev.availableContainers,
         availableTanks: ctx.availableTanks ?? prev.availableTanks,
+        availablePoolConfigurations: ctx.availablePoolConfigurations ?? prev.availablePoolConfigurations,
         availableSites: ctx.availableSites ?? prev.availableSites,
       };
       const unchanged =
@@ -243,6 +246,7 @@ const FleetLayout = () => {
         next.availableBuildings === prev.availableBuildings &&
         next.availableContainers === prev.availableContainers &&
         next.availableTanks === prev.availableTanks &&
+        next.availablePoolConfigurations === prev.availablePoolConfigurations &&
         next.availableSites === prev.availableSites;
       return unchanged ? prev : next;
     });
@@ -380,7 +384,7 @@ const FleetLayout = () => {
             </div>
           </div>
         </div>
-        {canReadMiners ? (
+        {canReadMiners && !siteDenied ? (
           <CompleteSetup
             lastPairingCompletedAt={lastPairingCompletedAt}
             minersChangedAt={minersChangedAt}

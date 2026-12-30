@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/stretchr/testify/require"
 )
@@ -101,10 +102,10 @@ func TestMinerWebRequiresCompleteResponseAndCurrentStream(t *testing.T) {
 
 func TestMinerWebCapabilityAndPreDispatchRefusal(t *testing.T) {
 	r := NewRegistry()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	legacy := r.Register(7)
 	defer legacy.Unregister()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	response, err := r.SendMinerWeb(t.Context(), 7, webCommand(t, "web", time.Second))
 	if response != nil {
 		require.NoError(t, response.Body.Close())
@@ -118,9 +119,49 @@ func TestMinerWebCapabilityAndPreDispatchRefusal(t *testing.T) {
 	}
 	current, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8)
 	require.NoError(t, err)
-	require.True(t, r.SupportsMinerWeb(7))
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	current.Unregister()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
+}
+
+func TestContainerWebNeedsTheContainerRelayProtocol(t *testing.T) {
+	r := NewRegistry()
+	rigOnly, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20)
+	require.NoError(t, err)
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER), "a node before V21 does not know the container routes")
+	require.False(t, r.SupportsWebViewForDispatch(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+	rigOnly.Unregister()
+	current, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21)
+	require.NoError(t, err)
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+	require.True(t, r.SupportsWebViewForDispatch(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+	current.Unregister()
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+}
+
+func TestContainerWebDispatchSelectsOnlyAContainerRelayConnection(t *testing.T) {
+	r := NewRegistry()
+	// A V20 connection replaced the V21 connection after the preliminary check.
+	rigOnly, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20)
+	require.NoError(t, err)
+	defer rigOnly.Unregister()
+	payload, err := proto.Marshal(&pb.AgentCommand{Command: &pb.AgentCommand_MinerWeb{MinerWeb: &pb.MinerWebRequest{
+		Target:  &pb.MinerConnectionDescriptor{DeviceClass: commonpb.DeviceClass_DEVICE_CLASS_CONTAINER},
+		Timeout: durationpb.New(time.Second),
+	}}})
+	require.NoError(t, err)
+	response, err := r.SendMinerWeb(t.Context(), 7, &pb.ControlCommand{CommandId: "container", Payload: payload})
+	if response != nil {
+		require.NoError(t, response.Body.Close())
+	}
+	require.Error(t, err)
+	require.True(t, IsCommandNotEnqueued(err))
+	select {
+	case <-rigOnly.Outgoing:
+		t.Fatal("sent a container request to a node that does not relay containers")
+	default:
+	}
 }
 
 func TestMinerWebStaleAckCannotCompleteCurrentResponse(t *testing.T) {
@@ -420,4 +461,62 @@ func TestMinerWebReconnectRetainsAdmissionUntilServerDeadline(t *testing.T) {
 		require.Eventually(t, func() bool { return len(r.minerWebSlots) == 0 }, runtimepolicy.MinerWebResponseTimeout+time.Second, time.Millisecond)
 
 	})
+}
+
+func TestMinerWebIdentityRefusalDoesNotExposeNodeDetails(t *testing.T) {
+	r := NewRegistry()
+	s, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21)
+	require.NoError(t, err)
+	defer s.Unregister()
+	go func() {
+		cmd := <-s.Outgoing
+		s.PublishAck(&pb.ControlAck{CommandId: cmd.CommandId, Code: pb.AckCode_ACK_CODE_FAILED_PRECONDITION, ErrorMessage: "sensitive node detail"})
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	response, err := r.SendMinerWeb(ctx, 7, webCommand(t, "identity", time.Second))
+	if response != nil {
+		require.NoError(t, response.Body.Close())
+	}
+	require.Nil(t, response)
+	require.True(t, IsCommandRejectedBeforeDispatch(err))
+	require.ErrorContains(t, err, "identity verification failed")
+	require.NotContains(t, err.Error(), "sensitive node detail")
+}
+
+func TestMinerWebPreflightUnsentEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		outcome    *pb.DeviceWriteOutcome
+		head       bool
+		wantUnsent bool
+	}{
+		{name: "unsent", outcome: &pb.DeviceWriteOutcome{Outcome: "DEVICE_WRITE_NOT_DISPATCHED", Stage: "validation", Reason: "read_failed"}, wantUnsent: true},
+		{name: "unknown", outcome: &pb.DeviceWriteOutcome{Outcome: "DEVICE_WRITE_UNKNOWN", Stage: "dispatch", Reason: "unknown"}},
+		{name: "invalid", outcome: &pb.DeviceWriteOutcome{Outcome: "DEVICE_WRITE_NOT_DISPATCHED", Stage: "invalid", Reason: "read_failed"}},
+		{name: "after response", outcome: &pb.DeviceWriteOutcome{Outcome: "DEVICE_WRITE_NOT_DISPATCHED", Stage: "validation", Reason: "read_failed"}, head: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewRegistry()
+			s, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21)
+			require.NoError(t, err)
+			defer s.Unregister()
+			go func() {
+				cmd := <-s.Outgoing
+				if tc.head {
+					s.PublishMinerWebResponse(&pb.MinerWebResponseChunk{CommandId: cmd.CommandId, Part: &pb.MinerWebResponseChunk_Head{Head: &pb.MinerWebResponseHead{StatusCode: 200}}})
+				}
+				s.PublishAck(&pb.ControlAck{CommandId: cmd.CommandId, Code: pb.AckCode_ACK_CODE_INTERNAL, WriteOutcome: tc.outcome})
+			}()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			response, err := r.SendMinerWeb(ctx, 7, webCommand(t, "preflight", time.Second))
+			if response != nil {
+				require.NoError(t, response.Body.Close())
+			}
+			require.Error(t, err)
+			require.Equal(t, tc.wantUnsent, IsCommandRejectedBeforeDispatch(err))
+			require.NotErrorIs(t, err, ErrMinerWebIdentityRefused)
+		})
+	}
 }

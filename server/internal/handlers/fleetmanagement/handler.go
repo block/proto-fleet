@@ -168,8 +168,10 @@ func (h *Handler) RenameMiners(ctx context.Context, r *connect.Request[pb.Rename
 }
 
 func (h *Handler) ReviewWorkerNames(ctx context.Context, r *connect.Request[pb.ReviewWorkerNamesRequest]) (*connect.Response[pb.ReviewWorkerNamesResponse], error) {
-	if _, err := middleware.RequirePermission(ctx, authz.PermMinerUpdateWorkerName, authz.ResourceContext{}); err != nil {
-		return nil, err
+	if r.Msg.AccountId == "" {
+		if _, err := middleware.RequirePermission(ctx, authz.PermMinerUpdateWorkerName, authz.ResourceContext{}); err != nil {
+			return nil, err
+		}
 	}
 	result, err := h.fleetMgmtSvc.ReviewWorkerNames(ctx, r.Msg)
 	if err != nil {

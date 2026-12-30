@@ -13,6 +13,8 @@ import (
 	"math"
 	"time"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
+
 	"github.com/block/proto-fleet/server/internal/domain/containerreadings"
 	"github.com/block/proto-fleet/server/internal/domain/containers"
 
@@ -64,6 +66,8 @@ type Service struct {
 	store     Store
 	buildings interfaces.BuildingStore
 	miners    MinerReader
+	// containerWebRelay reports whether a Fleet Node relays the container web view.
+	containerWebRelay func(fleetNodeID int64) bool
 }
 
 func NewService(store Store) *Service { return &Service{store: store} }
@@ -75,9 +79,22 @@ func (s *Service) WithBuildings(buildings interfaces.BuildingStore) *Service {
 
 func (s *Service) WithMiners(miners MinerReader) *Service { s.miners = miners; return s }
 
+// WithContainerWebRelay enables embedded views of containers behind a Fleet
+// Node whose live connection relays them.
+func (s *Service) WithContainerWebRelay(provider interface {
+	SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool
+}) *Service {
+	s.containerWebRelay = func(fleetNodeID int64) bool {
+		return provider.SupportsWebView(fleetNodeID, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER)
+	}
+	return s
+}
+
 // Scope represents one required permission. Telemetry-only scopes restrict
 // building telemetry without restricting its independently readable metadata.
 type Scope struct {
+	// ModuleOnly restricts modules independently of conventional miners.
+	ModuleOnly bool `json:"module_only,omitempty"`
 	// RackOnly applies the extra equipment-group permission to rack rows, not tanks.
 	RackOnly bool `json:"rack_only,omitempty"`
 	// TelemetryOnly preserves building metadata access independently of telemetry.
@@ -131,6 +148,8 @@ func encodeCursor(c pageCursor) (string, error) {
 }
 
 type listRow struct {
+	MatchingHashboardInstallationIDs []int64 `json:"matching_hashboard_installation_ids"`
+
 	MiningGroups              json.RawMessage            `json:"mining_groups"`
 	WorkerNameSummary         string                     `json:"worker_name_summary"`
 	Coverage                  *sdk.ContainerRollup       `json:"coverage"`
@@ -160,6 +179,7 @@ type listRow struct {
 	Name                   string     `json:"name"`
 	DeviceIdentifier       string     `json:"device_identifier"`
 	Position               int32      `json:"position"`
+	TankPosition           int32      `json:"tank_position"`
 	ReportedID             string     `json:"reported_id"`
 	FacilityKind           int32      `json:"facility_kind"`
 	FacilityID             *int64     `json:"facility_id"`
@@ -183,7 +203,7 @@ type listRow struct {
 
 func (r listRow) item() *pb.InventoryItem {
 	item := &pb.InventoryItem{Coverage: containerreadings.Coverage(r.Coverage), Ref: &pb.EntityRef{Kind: pb.EntityKind(r.Kind), Id: r.ID}, Name: r.Name, SiteId: r.SiteID,
-		DeviceIdentifier: r.DeviceIdentifier, Position: r.Position, ReportedId: r.ReportedID, State: r.State,
+		DeviceIdentifier: r.DeviceIdentifier, Position: r.Position, TankPosition: r.TankPosition, ReportedId: r.ReportedID, State: r.State,
 		AssetCount: r.AssetCount, HashrateReportingCount: r.HashrateReportingCount, PowerReportingCount: r.PowerReportingCount,
 		HashrateThs: r.HashrateTHS, PowerKw: r.PowerKW, EfficiencyJth: r.EfficiencyJTH,
 		MinTemperatureC: r.MinTemperatureC, MaxTemperatureC: r.MaxTemperatureC,
@@ -198,6 +218,7 @@ func (r listRow) item() *pb.InventoryItem {
 		item.ObservedAt = timestamppb.New(*r.ObservedAt)
 	}
 	item.WorkerNameSummary = r.WorkerNameSummary
+	item.MatchingHashboardInstallationIds = r.MatchingHashboardInstallationIDs
 	item.MiningGroups = containers.ProjectMiningGroupObservation(r.MiningGroups)
 	item.ModuleIssues = projectModuleIssues(r.ModuleIssues, r.ModuleIssuesLastSeenAt, time.Now())
 	return item

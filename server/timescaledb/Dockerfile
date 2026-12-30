@@ -25,14 +25,14 @@
 ############################
 # Build timescaledb-tune from source
 ############################
-FROM golang:1.26.11-alpine AS tools
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS tools
 
 RUN CGO_ENABLED=0 go install github.com/timescale/timescaledb-tune/cmd/timescaledb-tune@v0.18.1
 
 ############################
 # Main image
 ############################
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -44,7 +44,7 @@ ARG PG_MAJOR=18
 # PostgreSQL 18.7 makes TimescaleDB background jobs record a failure. Hold
 # 18.6 until a TimescaleDB release supports 18.7.
 ARG PG_VERSION=18.6-1.pgdg24.04+2
-# The last pgvector build for PostgreSQL 18.6.
+# The last pgvector build for PostgreSQL 18.6. Only the PGDG archive has it.
 ARG PGVECTOR_VERSION=0.8.7-1.pgdg24.04+1
 # The extension and its loader use this version. "-1806" is the 18.6 build.
 ARG TIMESCALEDB_VERSION=2.32.1~ubuntu24.04-1806
@@ -77,6 +77,15 @@ RUN set -eux; \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/postgresql.gpg] \
         https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list; \
+    # PGDG removes a build from the repository above when it publishes a newer
+    # one. The archive keeps every build, so a pinned version stays available.
+    # With the low priority, apt selects an archive-only version only when a
+    # pin names it.
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/postgresql.gpg] \
+        https://apt-archive.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg-archive main" \
+        > /etc/apt/sources.list.d/pgdg-archive.list; \
+    printf 'Package: *\nPin: origin apt-archive.postgresql.org\nPin-Priority: 100\n' \
+        > /etc/apt/preferences.d/pgdg-archive; \
     \
     # --- Timescale packagecloud repository ---
     curl -fsSL https://packagecloud.io/timescale/timescaledb/gpgkey \

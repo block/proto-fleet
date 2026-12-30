@@ -23,9 +23,11 @@ import (
 	"connectrpc.com/authn"
 	"golang.org/x/sync/semaphore"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/deviceendpoints"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
@@ -39,6 +41,7 @@ import (
 
 const (
 	minerLoginPath        = "/api/v1/auth/login"
+	systemInfoPath        = "/api/v2/system/info"
 	proxyClientTimeout    = runtimepolicy.MinerWebRequestTimeout
 	maxProxyBodyBytes     = 64 << 20
 	maxLoginResponseBytes = 64 << 10
@@ -136,7 +139,7 @@ func NewHandler(
 	encryptService *encrypt.Service,
 	config Config,
 	nodeSender MinerWebSender,
-) http.Handler {
+) *Handler {
 	return &Handler{
 		nodeSender:         nodeSender,
 		conn:               conn,
@@ -233,6 +236,9 @@ func (h *Handler) responseTimeout(target proxyTarget) time.Duration {
 // browser request's own cancellation still interrupts delivery immediately.
 func writeProxyError(w http.ResponseWriter, r *http.Request, err error, timeout time.Duration) {
 	slog.Warn("miner proxy request failed", "error", err)
+	if IsIdentityRefused(err) {
+		w.Header().Set("X-Fleet-Proxy-Error", "identity-refused")
+	}
 	finish, boundErr := boundProxyResponse(r.Context(), w, timeout)
 	if boundErr == nil {
 		defer finish()
@@ -298,6 +304,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target, err := h.resolveTarget(ctx, deviceIdentifier, info.OrganizationID)
 	if err != nil {
 		slog.Warn("miner proxy request rejected", "error", err)
+		var pairing *pairingRequiredError
+		if errors.As(err, &pairing) {
+			w.Header().Set("X-Fleet-Proxy-Error", "pairing-required")
+		}
 		writeError(w, httpStatusForError(err), clientMessageForError(err))
 		return
 	}
@@ -474,29 +484,11 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 		return proxyTarget{}, fleeterror.NewInternalErrorf("failed to resolve miner proxy target: %v", err)
 	}
 
-	scheme := strings.ToLower(row.UrlScheme)
-	if scheme == "" {
-		scheme = defaultProtoURLScheme
-	}
-	if scheme != "http" && scheme != "https" {
-		return proxyTarget{}, fleeterror.NewFailedPreconditionErrorf("miner URL scheme %q cannot be proxied", row.UrlScheme)
-	}
-
-	// The proxy dials this address and POSTs decrypted miner credentials to it,
-	// so the discovery-sourced address must be a routable miner IP — never a
-	// loopback/link-local/metadata/multicast target that would turn fleet-api
-	// into an SSRF primitive or leak credentials to an unexpected host.
-	addr, err := parseRoutableMinerAddr(row.IpAddress)
+	base, err := proxyBaseURL(row)
 	if err != nil {
 		return proxyTarget{}, err
 	}
 
-	host, err := minerHost(addr, row.Port)
-	if err != nil {
-		return proxyTarget{}, err
-	}
-
-	base := url.URL{Scheme: scheme, Host: host}
 	var siteID *int64
 	if row.SiteID.Valid {
 		site := row.SiteID.Int64
@@ -513,10 +505,64 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 			return h.writeService.WithBindingObservation(ctx, row.ID, validate, call)
 		},
 		deviceIdentifier: row.DeviceIdentifier,
-		baseURL:          base.String(),
+		baseURL:          base,
 		siteID:           siteID,
 		passwordEnc:      row.PasswordEnc,
 	}, nil
+}
+
+// pairingRequiredError identifies a saved record that a connection retry cannot repair.
+type pairingRequiredError struct{ error }
+
+func (e *pairingRequiredError) Unwrap() error { return e.error }
+
+// proxyBaseURL keeps the selected address and paired controller identity together.
+func proxyBaseURL(row sqlc.GetProtoMinerProxyTargetRow) (string, error) {
+	address, port, urlScheme := row.IpAddress, row.Port, row.UrlScheme
+	if commonpb.DeviceClass(row.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		endpoints, err := deviceendpoints.Decode([]byte(row.Endpoints))
+		if err != nil {
+			return "", fleeterror.NewFailedPreconditionError("saved controller endpoints are invalid; discover and pair the container again")
+		}
+		if len(endpoints) > 0 {
+			var matched bool
+			for _, endpoint := range endpoints {
+				if endpoint.GetId() == strings.TrimSpace(row.SerialNumber.String) {
+					address, port, urlScheme = endpoint.GetHost(), strconv.Itoa(int(endpoint.GetPort())), endpoint.GetUrlScheme()
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return "", &pairingRequiredError{fleeterror.NewFailedPreconditionError("paired controller has no saved endpoint; discover and pair the container again")}
+			}
+		}
+	}
+
+	scheme := strings.ToLower(urlScheme)
+	if scheme == "" {
+		scheme = defaultProtoURLScheme
+	}
+	if scheme != "http" && scheme != "https" {
+		return "", fleeterror.NewFailedPreconditionErrorf("miner URL scheme %q cannot be proxied", urlScheme)
+	}
+
+	// The proxy dials this address and POSTs decrypted miner credentials to it,
+	// so the discovery-sourced address must be a routable miner IP — never a
+	// loopback/link-local/metadata/multicast target that would turn fleet-api
+	// into an SSRF primitive or leak credentials to an unexpected host.
+	addr, err := parseRoutableMinerAddr(address)
+	if err != nil {
+		return "", err
+	}
+
+	host, err := minerHost(addr, port)
+	if err != nil {
+		return "", err
+	}
+
+	base := url.URL{Scheme: scheme, Host: host}
+	return base.String(), nil
 }
 
 func (h *Handler) forward(
@@ -559,6 +605,22 @@ func (h *Handler) forward(
 	var resp *http.Response
 	var callErr error
 	err = h.dispatchTarget(ctx, target, proxyMutatesMiner(source.Method, proxyPath), func(ctx context.Context) error {
+		if commonpb.DeviceClass(target.binding.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER && !target.binding.FleetNodeID.Valid {
+			// Check identity after binding admission and before the physical send.
+			// The startup GET can use this same verified response.
+			//nolint:bodyclose // Returned to forwardAndCopy or closed below.
+			info, err := h.verifiedContainerInfo(ctx, target.baseURL, target.binding.SerialNumber.String)
+			if err != nil {
+				return devicewrite.NotDispatched(err)
+			}
+			if source.Method == http.MethodGet && proxyPath == systemInfoPath && source.URL.RawQuery == "" && source.Header.Get("Range") == "" && source.Header.Get("If-Range") == "" {
+				resp = info
+				return nil
+			}
+			if err := info.Body.Close(); err != nil {
+				return devicewrite.NotDispatched(fleeterror.NewUnavailableErrorf("container identity response did not complete"))
+			}
+		}
 		//nolint:bodyclose // forwardAndCopy closes the returned response within the admitted attempt.
 		resp, callErr = h.clientFor(target.baseURL).Do(req.WithContext(ctx))
 		if callErr != nil {
@@ -886,67 +948,6 @@ func proxyPathFor(apiVersion string, method string, rest string) (string, bool) 
 	return proxyPath, path.Clean(proxyPath) == proxyPath
 }
 
-// v2Endpoint describes an allowed method and path. A single-segment wildcard
-// is used only for hashboard/module identifiers, never for control names.
-// Fleet authorization is required independently of miner bearer authentication.
-type v2Endpoint struct {
-	method       string
-	rest         string
-	requiresAuth bool
-	// nil keeps unclassified operations conservative; zero is StartMining.
-	commandKind *commandtype.Type
-}
-
-// proxyPath returns the canonical upstream path this endpoint forwards to.
-func (e v2Endpoint) proxyPath() string {
-	return "/api/v2/" + e.rest
-}
-
-// Board detail shares its path prefix with named control operations.
-const macOctetPattern = "[0-9a-fA-F][0-9a-fA-F]"
-
-// v2AllowlistedEndpoints is the single source of truth for which MDK v2
-// endpoints the proxy accepts, their miner authentication, and any qualified
-// synchronous command contract. Unclassified mutations retain recovery evidence.
-// CT1 endpoints do not use MDK v1 login; Fleet still authenticates the caller,
-// validates the miner target, and checks the operation permissions.
-var v2AllowlistedEndpoints = []v2Endpoint{
-	{method: http.MethodGet, rest: "system/info", requiresAuth: false},
-	{method: http.MethodGet, rest: "system/status", requiresAuth: false},
-	{method: http.MethodGet, rest: "container/map", requiresAuth: false},
-	{method: http.MethodGet, rest: "mining/status", requiresAuth: false},
-	{method: http.MethodGet, rest: "mining/target-power", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/container", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/container/alarms", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/container/events", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/timeseries", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/shares/history", requiresAuth: false},
-	{method: http.MethodGet, rest: "pools", requiresAuth: false},
-	{method: http.MethodGet, rest: "pools/diagnostics", requiresAuth: false},
-	{method: http.MethodGet, rest: "power/container/controls", requiresAuth: false},
-	{method: http.MethodGet, rest: "hashboards/" + strings.Repeat(macOctetPattern+":", 5) + macOctetPattern, requiresAuth: false},
-	{method: http.MethodGet, rest: "hashboards/*/asics", requiresAuth: false},
-	{method: http.MethodPut, rest: "mining/target-power", requiresAuth: false, commandKind: new(commandtype.SetPowerTarget)},
-	{method: http.MethodPost, rest: "mining/start", requiresAuth: false, commandKind: new(commandtype.StartMining)},
-	{method: http.MethodPost, rest: "mining/stop", requiresAuth: false, commandKind: new(commandtype.StopMining)},
-	{method: http.MethodPost, rest: "mining/scoped/start", requiresAuth: false, commandKind: new(commandtype.SetTankMining)},
-	{method: http.MethodPost, rest: "mining/scoped/stop", requiresAuth: false, commandKind: new(commandtype.SetTankMining)},
-	{method: http.MethodPost, rest: "hashboards/identify-led", requiresAuth: false},
-	{method: http.MethodPost, rest: "mining/isolation", requiresAuth: false},
-	{method: http.MethodPost, rest: "modules/*/run-in", requiresAuth: false},
-	{method: http.MethodPost, rest: "power/container/controls/coolant_pump", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/dry_cooler", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/dry_cooler_auto", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/tank_led_light", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/air_conditioner_1", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/air_conditioner_2", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/coolant_pump_speed_hz", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/dry_cooler_auto_temp_c", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/dry_cooler_manual_speed_percent", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/air_conditioner_1_temp_c", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/air_conditioner_2_temp_c", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-}
-
 // lookupV2Endpoint returns the allowlisted v2 endpoint for a {method, rest}, if
 // any.
 func lookupV2Endpoint(method string, rest string) (v2Endpoint, bool) {
@@ -999,7 +1000,7 @@ func requiresMinerAuthentication(proxyPath string) bool {
 // Pool reads stay proxyable; only mutating methods are blocked there.
 func isUnproxyableEndpoint(method string, proxyPath string) bool {
 	switch proxyPath {
-	case "/api/v1/auth/password", "/api/v1/auth/change-password":
+	case "/api/v1/auth/password", "/api/v1/auth/change-password", "/api/v2/power/container/dry-cooler/fan-reverse":
 		return true
 	}
 	if isWriteMethod(method) && (strings.HasPrefix(proxyPath, "/api/v1/pools") || strings.HasPrefix(proxyPath, "/api/v2/pools")) {
@@ -1022,6 +1023,11 @@ func isWriteMethod(method string) bool {
 // installs can reboot the miner, so they require both firmware-update and
 // reboot, matching the direct Fleet command path (command/handler.go).
 func permissionsFor(method string, proxyPath string) []string {
+	// MDK v2 routes are default-deny and carry their permissions in the
+	// allowlist table, which also defines the embedded capabilities.
+	if permissions, ok := v2EndpointPermissions(method, proxyPath); ok {
+		return permissions
+	}
 	// Reads: log retrieval gets its own permission; everything else is a plain
 	// read. Gate the logs prefix to read methods so a write under that prefix
 	// falls through to the mutating switch below rather than being authorized
@@ -1034,25 +1040,6 @@ func permissionsFor(method string, proxyPath string) []string {
 	}
 
 	switch {
-	case proxyPath == "/api/v2/mining/scoped/start" || proxyPath == "/api/v2/mining/start":
-		return []string{authz.PermMinerStartMining}
-	case proxyPath == "/api/v2/mining/scoped/stop" || proxyPath == "/api/v2/mining/stop":
-		return []string{authz.PermMinerStopMining}
-	case proxyPath == "/api/v2/hashboards/identify-led":
-		return []string{authz.PermMinerBlinkLED}
-	case proxyPath == "/api/v2/mining/isolation":
-		// Clearing isolation re-aligns boards with the cluster's mining intent,
-		// which can either start or stop mining.
-		return []string{authz.PermMinerStartMining, authz.PermMinerStopMining}
-	case proxyPath == "/api/v2/mining/target-power":
-		return []string{authz.PermMinerSetPowerTarget}
-	case strings.HasPrefix(proxyPath, "/api/v2/modules/") && strings.HasSuffix(proxyPath, "/run-in") && strings.Count(proxyPath, "/") == 5:
-		return []string{authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerSetPowerTarget}
-	case proxyPath == "/api/v2/power/container/controls/tank_led_light":
-		return []string{authz.PermMinerBlinkLED}
-	case strings.HasPrefix(proxyPath, "/api/v2/power/container/controls/") ||
-		strings.HasPrefix(proxyPath, "/api/v2/power/container/setpoints/"):
-		return []string{authz.PermMinerSetCoolingMode}
 	case method == http.MethodPost && proxyPath == "/api/v1/timeseries":
 		return []string{authz.PermMinerRead}
 	case strings.HasPrefix(proxyPath, "/api/v1/pools"):

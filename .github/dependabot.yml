@@ -31,7 +31,9 @@ updates:
           - "*"
 
   - package-ecosystem: npm
-    directory: /client
+    directories:
+      - /client
+      - /.github/scripts/testmo
     multi-ecosystem-group: client
     patterns:
       - "*"
@@ -116,6 +118,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /deployment-files/server
+      - /plugin/asicrs
       - /plugin/example-python
       - /server
       - /server/devtools/modbussim

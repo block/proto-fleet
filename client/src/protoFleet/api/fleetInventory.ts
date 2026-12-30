@@ -18,6 +18,7 @@ import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePai
 export function inventorySort(sort?: SortConfig): InventorySort {
   const fields: Partial<Record<SortField, InventorySort>> = {
     [SortField.NAME]: InventorySort.NAME,
+    [SortField.POOL_CONFIGURATION]: InventorySort.POOL_CONFIGURATION,
     [SortField.HASHRATE]: InventorySort.HASHRATE,
     [SortField.POWER]: InventorySort.POWER,
     [SortField.TEMPERATURE]: InventorySort.TEMPERATURE,

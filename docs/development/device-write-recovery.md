@@ -18,6 +18,21 @@ run-in jobs, identify-LED calls, and isolation changes remain unclassified.
 Completion still waits for response consumption, downstream flush, and body close;
 a later completed control never clears an earlier unresolved attempt.
 
+For a CT1 dry-cooler fan reversal, Fleet waits for the original result across
+a Fleet Node reconnect. Fleet requests only the replies for pending command
+IDs on that node. The node keeps recent replies in memory. It never repeats
+the start command. A reply can confirm that the plugin returned even if the
+controller did not report how the reversal ended. Fleet returns `UNKNOWN`
+in this case. Check the controller state before another run.
+
+Fleet blocks a second reversal on the same container while the first attempt
+is running or its delivery is unknown. Other host commands keep their normal
+admission checks. If the deadline expires without a reply, Fleet blocks
+ownership transfer and further reversals until recovery. Fleet returns
+`RECOVERY_REQUIRED` to the operator's view. Use the recovery
+procedure below. A cooler reading alone cannot show whether the node still
+has a start command to send.
+
 Reboot, firmware installation, Unpair, and unclassified operations retain
 `unknown` attempts after dispatch, including successful acknowledgements, because
 they do not use this configuration-write completion contract. A failed plugin RPC
@@ -34,6 +49,9 @@ evidence, independent of their public error code:
 - `DEVICE_WRITE_COMPLETED`: the invocation and all downstream work have ended.
   This retires the attempt without reporting command success. Drivers may use it
   only with authoritative completion evidence, including for asynchronous work.
+- `DEVICE_WRITE_REJECTED`: a complete, validated response reports failure for
+  every target. Admission policy retires this invocation without proving that
+  downstream work ended. The command remains failed.
 - `DEVICE_WRITE_UNKNOWN`: accepted background work or an unresolved outcome.
   Missing or invalid evidence on a failed plugin RPC or node acknowledgement
   also remains uncertain. Transport codes and error-message text are insufficient.
@@ -49,6 +67,22 @@ the acknowledgement's result or payload; failed writes with such evidence remain
 uncertain.
 Successful asynchronous acknowledgements still follow the command's existing
 completion policy; a nil error is not an asynchronous completion receipt.
+
+CT1 scoped tank and module mining accepts a response with `applied=false` for
+all expected boards as a definitive failure. Each expected board must appear
+exactly once, with no unexpected boards. The corresponding `boards_started` or
+`boards_stopped` counter must be zero. A nonzero counter makes the response
+inconsistent and leaves the outcome uncertain. The driver preserves each board's
+failure message and emits `DEVICE_WRITE_REJECTED`; it does not match error text.
+This policy also accepts downstream failures reported in a complete response.
+RPC failures, incomplete or invalid responses, and partial application remain
+uncertain. A rejection cannot clear another invocation's unresolved work or
+historical unknown attempts. Older SDK consumers do not recognize this outcome
+and remain conservative until upgraded.
+
+Queued commands report that all targeted boards rejected the request and retain
+the rejection evidence. Raw board diagnostics remain in server logs; the command
+result uses server-authored text to avoid exposing untrusted controller messages.
 
 CT1 local unsupported operations and preparation reads for pool changes,
 tank/module controls, and container controls can prove no mutation began.
@@ -160,6 +194,63 @@ It uses privileged database access, not customer API permissions. The named
 operator attests to external evidence; the command verifies its binding to the
 database record, not the truth of external runtime or hardware receipts. Do not
 use it unless the operator can establish all the required facts.
+
+## Live recovery override
+
+In ProtoFleet, open **Settings → Blocking operations**. Signed-in users need
+organization-wide `devicewrite:recover` permission to inspect or clear operations.
+API keys and internal actors cannot use this flow.
+
+Startup reconciliation adds this permission to built-in owners. To grant access
+to a custom role, select the recovery permission under **Administration** in the
+role editor. Role names do not grant access. Existing custom roles need an explicit
+grant; startup does not change them.
+
+This upgrade invalidates pending team invitations sent by built-in owners.
+The new permission changes the owner's role revision, which invalidates each
+invitation's saved authority. Owners must reissue those invitations after the
+upgrade. Adding this permission to a custom role also invalidates pending team
+invitations that depend on that role. A browser session refreshes its permissions
+before it displays protected pages after a reload.
+
+The list includes unresolved physical attempts and completed pool clears that
+still need verification recovery. It includes retired devices with retained work.
+
+Select **Review and clear** to inspect the device, operation, saved outcome, and
+possible effects of late completion. The preview lists linked records and their
+expected states. Select **Clear wait** to accept the displayed risk. No reason
+or completion evidence is required.
+
+This override works while Fleet runs. It does not stop device work, certify
+completion, or mark the interrupted request successful. A late command can change
+pools, restart equipment, or conflict with newer work. Check the device before
+submitting another request.
+
+Apply locks and checks the exact attempt, fence, and linked records against the
+preview. The preview includes the independent mining-group dispatch marker and
+original pool result codes. It also includes other unresolved attempts and
+processing commands on the device. New or changed work requires a new preview. One transaction preserves the
+attempt, interrupts its applicable workflow and unfinished results, advances the
+fence version, and cancels stale pending ordinary commands. It also fails the
+selected attempt's processing queue message and records an interrupted result.
+The transaction clears the selected firmware command's `UPDATING` status and
+preserves `REBOOT_REQUIRED`. A late worker cannot replace the interrupted result
+or overwrite firmware status after its queue entry is retired. Settled results and
+unrelated attempt records remain unchanged. The new fence version prevents
+ordinary work from dispatching with the old version, but sent commands can finish.
+Ownership remains unchanged; this action
+cannot release an active allocation. Global curtailment authority remains active.
+
+The recovery audit records `mode: live_override`, the user ID, session database
+ID, prior state, expected resulting state, and explicit late-completion risk
+acceptance. Its timestamp comes from the database. These fields are separate
+from the offline procedure's termination and device-completion evidence.
+
+The flow does not acquire the device binding locks held during physical calls.
+A transaction that holds a required workflow or organization lock can still
+prevent recovery. Fleet returns an explanation instead of waiting indefinitely.
+Wait for that transaction to end, then review again. Clearing a saved wait cannot
+release locks held by another active request.
 
 ## Historical failures
 

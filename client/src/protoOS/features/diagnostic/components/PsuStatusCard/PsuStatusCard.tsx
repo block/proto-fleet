@@ -19,6 +19,7 @@ import { iconSizes } from "@/shared/assets/icons/constants";
 import PowerValue from "@/shared/components/PowerValue";
 import PsuCard from "@/shared/components/PsuCard";
 import VoltageValue from "@/shared/components/VoltageValue";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 type PsuStatusCardProps = ({ slot: number; componentId?: never } | { componentId: ComponentId; slot?: never }) & {
   // Shows the slot-position indicator. The default shows it only for a PSU that
@@ -54,7 +55,7 @@ function PsuStatusCard({ slot, componentId, showComponentIcon = componentId === 
   const errors = useErrorsByRef(component);
   const health = psuHealth(psuData, now);
   const hasErrors = errors.length > 0 || health === "fault" || health === "degraded";
-  const unavailable = <span aria-label="Unavailable">—</span>;
+  const unavailable = <span aria-label="Unavailable">{INACTIVE_PLACEHOLDER}</span>;
   const inputVoltageStat = {
     label: "Input voltage",
     value: inputVoltage === undefined ? unavailable : <VoltageValue value={inputVoltage} />,

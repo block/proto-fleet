@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"net/http"
+	"net/url"
 
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
@@ -19,7 +21,7 @@ import (
 
 // MinerWebSender uses only the assigned node's authenticated live connection.
 type MinerWebSender interface {
-	SupportsMinerWebForDispatch(fleetNodeID int64) bool
+	SupportsWebViewForDispatch(fleetNodeID int64, class commonpb.DeviceClass) bool
 	SendMinerWeb(ctx context.Context, fleetNodeID int64, command *pb.ControlCommand) (*http.Response, error)
 }
 
@@ -36,21 +38,30 @@ func nodeCredential(value sql.NullString) ([]byte, error) {
 
 func (h *Handler) forwardViaNode(ctx context.Context, source *http.Request, target proxyTarget, path string, body []byte) (*http.Response, error) {
 	row := target.binding
-	if h.nodeSender == nil || !h.nodeSender.SupportsMinerWebForDispatch(row.FleetNodeID.Int64) {
+	class := commonpb.DeviceClass(row.DeviceClass)
+	container := class == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER
+	if h.nodeSender == nil || !h.nodeSender.SupportsWebViewForDispatch(row.FleetNodeID.Int64, class) {
 		return nil, devicewrite.NotDispatched(fleeterror.NewUnavailableErrorf("embedded view requires a connected, upgraded Fleet Node"))
 	}
-	password, err := nodeCredential(row.PasswordEnc)
-	if err != nil {
-		return nil, devicewrite.NotDispatched(err)
+	var username, password []byte
+	// The MDK v2 routes need no miner login, so container credentials stay in Fleet.
+	if !container {
+		var err error
+		if password, err = nodeCredential(row.PasswordEnc); err != nil {
+			return nil, devicewrite.NotDispatched(err)
+		}
+		if username, err = nodeCredential(row.UsernameEnc); err != nil {
+			return nil, devicewrite.NotDispatched(err)
+		}
 	}
-	username, err := nodeCredential(row.UsernameEnc)
+	endpoint, err := url.Parse(target.baseURL)
 	if err != nil {
-		return nil, devicewrite.NotDispatched(err)
+		return nil, devicewrite.NotDispatched(fleeterror.NewFailedPreconditionError("invalid miner proxy endpoint"))
 	}
 	request := &pb.MinerWebRequest{
 		Target: &pb.MinerConnectionDescriptor{
 			DeviceIdentifier: row.DeviceIdentifier, DriverName: row.DriverName, DeviceClass: commonpb.DeviceClass(row.DeviceClass),
-			IpAddress: row.IpAddress, Port: row.Port, UrlScheme: sourceScheme(target.baseURL),
+			IpAddress: endpoint.Hostname(), Port: endpoint.Port(), UrlScheme: endpoint.Scheme,
 			SerialNumber: row.SerialNumber.String, MacAddress: row.MacAddress,
 			CredentialUsername: username, CredentialPassword: password,
 		},
@@ -79,17 +90,13 @@ func (h *Handler) forwardViaNode(ctx context.Context, source *http.Request, targ
 			return nil
 		}
 		safeErr := fleeterror.NewUnavailableErrorf("Fleet Node miner request did not complete")
+		if errors.Is(sendErr, control.ErrMinerWebIdentityRefused) {
+			return devicewrite.NotDispatched(&identityRefusedError{fleeterror.NewUnavailableErrorf("%s", control.ErrMinerWebIdentityRefused)})
+		}
 		if control.IsCommandNotEnqueued(sendErr) || control.IsCommandRejectedBeforeDispatch(sendErr) {
 			return devicewrite.NotDispatched(safeErr)
 		}
 		return devicewrite.UncertainDelivery(safeErr)
 	})
 	return response, err
-}
-
-func sourceScheme(base string) string {
-	if len(base) >= 8 && base[:8] == "https://" {
-		return "https"
-	}
-	return "http"
 }

@@ -501,3 +501,22 @@ it("shows an interrupted activation as failed even when groups were already enab
   expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
   expect(mocks.activate).not.toHaveBeenCalled();
 });
+
+it("shows the stop-mining warning alongside a timeout when activation can be retried", async () => {
+  mocks.getState.mockResolvedValue(
+    create(GetStateResponseSchema, {
+      supported: true,
+      enabled: false,
+      status: "failed",
+      message: "Activation preparation timed out after five minutes.",
+      observedAt: timestampFromDate(new Date()),
+    }),
+  );
+  render(<MiningGroupsDialog deviceIdentifier="ct1" onClose={() => {}} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("timed out");
+  expect(screen.getByText(/Fleet will stop mining before it enables mining groups/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Enable mining groups" }));
+  await waitFor(() =>
+    expect(mocks.activate).toHaveBeenCalledWith(expect.objectContaining({ acknowledgeInterruption: true })),
+  );
+});

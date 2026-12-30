@@ -1134,12 +1134,13 @@ func dropGRPCDeadline(next http.Handler) http.Handler {
 type reconnectControlGateway struct {
 	fleetnodegatewayv1connect.UnimplementedFleetNodeGatewayServiceHandler
 
-	firstCommands       []pendingCommand
-	replacementCommands chan pendingCommand
-	closeFirst          chan struct{}
-	sessions            atomic.Int32
-	mu                  sync.Mutex
-	acksBySession       map[int32][]*pb.ControlAck
+	firstCommands                    []pendingCommand
+	replacementCommands              chan pendingCommand
+	replacementPendingFanReversalIDs []string
+	closeFirst                       chan struct{}
+	sessions                         atomic.Int32
+	mu                               sync.Mutex
+	acksBySession                    map[int32][]*pb.ControlAck
 }
 
 func (f *reconnectControlGateway) ControlStream(ctx context.Context, stream *connect.BidiStream[pb.ControlStreamRequest, pb.ControlStreamResponse]) error {
@@ -1151,8 +1152,12 @@ func (f *reconnectControlGateway) ControlStream(ctx context.Context, stream *con
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("expected hello"))
 	}
 	session := f.sessions.Add(1)
+	accepted := &pb.ControlAccepted{ServerTime: timestamppb.Now()}
+	if session > 1 {
+		accepted.PendingFanReversalIds = f.replacementPendingFanReversalIDs
+	}
 	if err := stream.Send(&pb.ControlStreamResponse{Kind: &pb.ControlStreamResponse_Accepted{
-		Accepted: &pb.ControlAccepted{ServerTime: timestamppb.Now()},
+		Accepted: accepted,
 	}}); err != nil {
 		return fmt.Errorf("send accepted: %w", err)
 	}
@@ -1580,6 +1585,8 @@ func TestTryAcquireControlCommandSlot_ReservesCapacityForGeneralCommands(t *test
 	}
 	_, ok := cmd.tryAcquireControlCommandSlot(controlCommandAdmissionDeferrableRead)
 	assert.False(t, ok, "deferrable reads must stop at their dedicated cap")
+	_, ok = cmd.tryAcquireControlCommandSlot(controlCommandAdmissionProcedure)
+	assert.False(t, ok, "a long procedure must leave the general reservation available")
 	assert.Len(t, cmd.controlDeferrableReadSlots, deferrableReadCommandPoolSize)
 	assert.Len(t, cmd.controlCommandSlots, deferrableReadCommandPoolSize,
 		"a rejected deferrable read must not leak a shared permit")

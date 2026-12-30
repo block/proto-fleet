@@ -70,6 +70,12 @@ const (
 	// MiningGroupServiceRequestMiningGroupTransferProcedure is the fully-qualified name of the
 	// MiningGroupService's RequestMiningGroupTransfer RPC.
 	MiningGroupServiceRequestMiningGroupTransferProcedure = "/mdk.v2.MiningGroupService/RequestMiningGroupTransfer"
+	// MiningGroupServicePrepareMiningGroupBoardRemovalProcedure is the fully-qualified name of the
+	// MiningGroupService's PrepareMiningGroupBoardRemoval RPC.
+	MiningGroupServicePrepareMiningGroupBoardRemovalProcedure = "/mdk.v2.MiningGroupService/PrepareMiningGroupBoardRemoval"
+	// MiningGroupServiceGetMiningGroupBoardPreviousOwnershipProcedure is the fully-qualified name of
+	// the MiningGroupService's GetMiningGroupBoardPreviousOwnership RPC.
+	MiningGroupServiceGetMiningGroupBoardPreviousOwnershipProcedure = "/mdk.v2.MiningGroupService/GetMiningGroupBoardPreviousOwnership"
 	// MiningGroupServiceGetMiningGroupOperationProcedure is the fully-qualified name of the
 	// MiningGroupService's GetMiningGroupOperation RPC.
 	MiningGroupServiceGetMiningGroupOperationProcedure = "/mdk.v2.MiningGroupService/GetMiningGroupOperation"
@@ -123,6 +129,12 @@ type MiningGroupServiceClient interface {
 	SetContainerMiningSuspended(context.Context, *connect.Request[v2.SetContainerMiningSuspendedRequest]) (*connect.Response[v2.SetContainerMiningSuspendedResponse], error)
 	ListMiningGroupMemberships(context.Context, *connect.Request[v2.ListMiningGroupMembershipsRequest]) (*connect.Response[v2.ListMiningGroupMembershipsResponse], error)
 	RequestMiningGroupTransfer(context.Context, *connect.Request[v2.RequestMiningGroupTransferRequest]) (*connect.Response[v2.RequestMiningGroupTransferResponse], error)
+	// PrepareMiningGroupBoardRemoval starts a durable stop operation for one
+	// current membership. Poll the returned operation before physical removal.
+	PrepareMiningGroupBoardRemoval(context.Context, *connect.Request[v2.PrepareMiningGroupBoardRemovalRequest]) (*connect.Response[v2.PrepareMiningGroupBoardRemovalResponse], error)
+	// GetMiningGroupBoardPreviousOwnership reads the latest closed ownership of
+	// a predecessor MAC with no current membership.
+	GetMiningGroupBoardPreviousOwnership(context.Context, *connect.Request[v2.GetMiningGroupBoardPreviousOwnershipRequest]) (*connect.Response[v2.GetMiningGroupBoardPreviousOwnershipResponse], error)
 	GetMiningGroupOperation(context.Context, *connect.Request[v2.GetMiningGroupOperationRequest]) (*connect.Response[v2.GetMiningGroupOperationResponse], error)
 	GetMiningGroupTelemetry(context.Context, *connect.Request[v2.GetMiningGroupTelemetryRequest]) (*connect.Response[v2.GetMiningGroupTelemetryResponse], error)
 	QueryMiningGroupHistory(context.Context, *connect.Request[v2.QueryMiningGroupHistoryRequest]) (*connect.Response[v2.QueryMiningGroupHistoryResponse], error)
@@ -212,6 +224,16 @@ func NewMiningGroupServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			baseURL+MiningGroupServiceRequestMiningGroupTransferProcedure,
 			opts...,
 		),
+		prepareMiningGroupBoardRemoval: connect.NewClient[v2.PrepareMiningGroupBoardRemovalRequest, v2.PrepareMiningGroupBoardRemovalResponse](
+			httpClient,
+			baseURL+MiningGroupServicePrepareMiningGroupBoardRemovalProcedure,
+			opts...,
+		),
+		getMiningGroupBoardPreviousOwnership: connect.NewClient[v2.GetMiningGroupBoardPreviousOwnershipRequest, v2.GetMiningGroupBoardPreviousOwnershipResponse](
+			httpClient,
+			baseURL+MiningGroupServiceGetMiningGroupBoardPreviousOwnershipProcedure,
+			opts...,
+		),
 		getMiningGroupOperation: connect.NewClient[v2.GetMiningGroupOperationRequest, v2.GetMiningGroupOperationResponse](
 			httpClient,
 			baseURL+MiningGroupServiceGetMiningGroupOperationProcedure,
@@ -277,30 +299,32 @@ func NewMiningGroupServiceClient(httpClient connect.HTTPClient, baseURL string, 
 
 // miningGroupServiceClient implements MiningGroupServiceClient.
 type miningGroupServiceClient struct {
-	getMiningGroupCapability            *connect.Client[v2.GetMiningGroupCapabilityRequest, v2.GetMiningGroupCapabilityResponse]
-	listMiningGroups                    *connect.Client[v2.ListMiningGroupsRequest, v2.ListMiningGroupsResponse]
-	getMiningGroup                      *connect.Client[v2.GetMiningGroupRequest, v2.GetMiningGroupResponse]
-	createMiningGroup                   *connect.Client[v2.CreateMiningGroupRequest, v2.CreateMiningGroupResponse]
-	updateMiningGroup                   *connect.Client[v2.UpdateMiningGroupRequest, v2.UpdateMiningGroupResponse]
-	updateMiningGroupIntent             *connect.Client[v2.UpdateMiningGroupIntentRequest, v2.UpdateMiningGroupIntentResponse]
-	deleteMiningGroup                   *connect.Client[v2.DeleteMiningGroupRequest, v2.DeleteMiningGroupResponse]
-	activateMiningGroups                *connect.Client[v2.ActivateMiningGroupsRequest, v2.ActivateMiningGroupsResponse]
-	deactivateMiningGroups              *connect.Client[v2.DeactivateMiningGroupsRequest, v2.DeactivateMiningGroupsResponse]
-	setContainerMiningSuspended         *connect.Client[v2.SetContainerMiningSuspendedRequest, v2.SetContainerMiningSuspendedResponse]
-	listMiningGroupMemberships          *connect.Client[v2.ListMiningGroupMembershipsRequest, v2.ListMiningGroupMembershipsResponse]
-	requestMiningGroupTransfer          *connect.Client[v2.RequestMiningGroupTransferRequest, v2.RequestMiningGroupTransferResponse]
-	getMiningGroupOperation             *connect.Client[v2.GetMiningGroupOperationRequest, v2.GetMiningGroupOperationResponse]
-	getMiningGroupTelemetry             *connect.Client[v2.GetMiningGroupTelemetryRequest, v2.GetMiningGroupTelemetryResponse]
-	queryMiningGroupHistory             *connect.Client[v2.QueryMiningGroupHistoryRequest, v2.QueryMiningGroupHistoryResponse]
-	listMiningGroupPools                *connect.Client[v2.ListMiningGroupPoolsRequest, v2.ListMiningGroupPoolsResponse]
-	replaceMiningGroupPools             *connect.Client[v2.ReplaceMiningGroupPoolsRequest, v2.ReplaceMiningGroupPoolsResponse]
-	copyMiningGroupPools                *connect.Client[v2.CopyMiningGroupPoolsRequest, v2.CopyMiningGroupPoolsResponse]
-	updateDefaultMiningGroupWorkerNames *connect.Client[v2.UpdateDefaultMiningGroupWorkerNamesRequest, v2.UpdateDefaultMiningGroupWorkerNamesResponse]
-	getMiningGroupPoolDiagnostics       *connect.Client[v2.GetMiningGroupPoolDiagnosticsRequest, v2.GetMiningGroupPoolDiagnosticsResponse]
-	testMiningGroupPoolConnection       *connect.Client[v2.TestMiningGroupPoolConnectionRequest, v2.TestMiningGroupPoolConnectionResponse]
-	getPoolConnectionSharingState       *connect.Client[v2.GetPoolConnectionSharingStateRequest, v2.GetPoolConnectionSharingStateResponse]
-	setPoolConnectionSharingEnabled     *connect.Client[v2.SetPoolConnectionSharingEnabledRequest, v2.SetPoolConnectionSharingEnabledResponse]
-	retryPoolConnectionSharingProfile   *connect.Client[v2.RetryPoolConnectionSharingProfileRequest, v2.RetryPoolConnectionSharingProfileResponse]
+	getMiningGroupCapability             *connect.Client[v2.GetMiningGroupCapabilityRequest, v2.GetMiningGroupCapabilityResponse]
+	listMiningGroups                     *connect.Client[v2.ListMiningGroupsRequest, v2.ListMiningGroupsResponse]
+	getMiningGroup                       *connect.Client[v2.GetMiningGroupRequest, v2.GetMiningGroupResponse]
+	createMiningGroup                    *connect.Client[v2.CreateMiningGroupRequest, v2.CreateMiningGroupResponse]
+	updateMiningGroup                    *connect.Client[v2.UpdateMiningGroupRequest, v2.UpdateMiningGroupResponse]
+	updateMiningGroupIntent              *connect.Client[v2.UpdateMiningGroupIntentRequest, v2.UpdateMiningGroupIntentResponse]
+	deleteMiningGroup                    *connect.Client[v2.DeleteMiningGroupRequest, v2.DeleteMiningGroupResponse]
+	activateMiningGroups                 *connect.Client[v2.ActivateMiningGroupsRequest, v2.ActivateMiningGroupsResponse]
+	deactivateMiningGroups               *connect.Client[v2.DeactivateMiningGroupsRequest, v2.DeactivateMiningGroupsResponse]
+	setContainerMiningSuspended          *connect.Client[v2.SetContainerMiningSuspendedRequest, v2.SetContainerMiningSuspendedResponse]
+	listMiningGroupMemberships           *connect.Client[v2.ListMiningGroupMembershipsRequest, v2.ListMiningGroupMembershipsResponse]
+	requestMiningGroupTransfer           *connect.Client[v2.RequestMiningGroupTransferRequest, v2.RequestMiningGroupTransferResponse]
+	prepareMiningGroupBoardRemoval       *connect.Client[v2.PrepareMiningGroupBoardRemovalRequest, v2.PrepareMiningGroupBoardRemovalResponse]
+	getMiningGroupBoardPreviousOwnership *connect.Client[v2.GetMiningGroupBoardPreviousOwnershipRequest, v2.GetMiningGroupBoardPreviousOwnershipResponse]
+	getMiningGroupOperation              *connect.Client[v2.GetMiningGroupOperationRequest, v2.GetMiningGroupOperationResponse]
+	getMiningGroupTelemetry              *connect.Client[v2.GetMiningGroupTelemetryRequest, v2.GetMiningGroupTelemetryResponse]
+	queryMiningGroupHistory              *connect.Client[v2.QueryMiningGroupHistoryRequest, v2.QueryMiningGroupHistoryResponse]
+	listMiningGroupPools                 *connect.Client[v2.ListMiningGroupPoolsRequest, v2.ListMiningGroupPoolsResponse]
+	replaceMiningGroupPools              *connect.Client[v2.ReplaceMiningGroupPoolsRequest, v2.ReplaceMiningGroupPoolsResponse]
+	copyMiningGroupPools                 *connect.Client[v2.CopyMiningGroupPoolsRequest, v2.CopyMiningGroupPoolsResponse]
+	updateDefaultMiningGroupWorkerNames  *connect.Client[v2.UpdateDefaultMiningGroupWorkerNamesRequest, v2.UpdateDefaultMiningGroupWorkerNamesResponse]
+	getMiningGroupPoolDiagnostics        *connect.Client[v2.GetMiningGroupPoolDiagnosticsRequest, v2.GetMiningGroupPoolDiagnosticsResponse]
+	testMiningGroupPoolConnection        *connect.Client[v2.TestMiningGroupPoolConnectionRequest, v2.TestMiningGroupPoolConnectionResponse]
+	getPoolConnectionSharingState        *connect.Client[v2.GetPoolConnectionSharingStateRequest, v2.GetPoolConnectionSharingStateResponse]
+	setPoolConnectionSharingEnabled      *connect.Client[v2.SetPoolConnectionSharingEnabledRequest, v2.SetPoolConnectionSharingEnabledResponse]
+	retryPoolConnectionSharingProfile    *connect.Client[v2.RetryPoolConnectionSharingProfileRequest, v2.RetryPoolConnectionSharingProfileResponse]
 }
 
 // GetMiningGroupCapability calls mdk.v2.MiningGroupService.GetMiningGroupCapability.
@@ -361,6 +385,17 @@ func (c *miningGroupServiceClient) ListMiningGroupMemberships(ctx context.Contex
 // RequestMiningGroupTransfer calls mdk.v2.MiningGroupService.RequestMiningGroupTransfer.
 func (c *miningGroupServiceClient) RequestMiningGroupTransfer(ctx context.Context, req *connect.Request[v2.RequestMiningGroupTransferRequest]) (*connect.Response[v2.RequestMiningGroupTransferResponse], error) {
 	return c.requestMiningGroupTransfer.CallUnary(ctx, req)
+}
+
+// PrepareMiningGroupBoardRemoval calls mdk.v2.MiningGroupService.PrepareMiningGroupBoardRemoval.
+func (c *miningGroupServiceClient) PrepareMiningGroupBoardRemoval(ctx context.Context, req *connect.Request[v2.PrepareMiningGroupBoardRemovalRequest]) (*connect.Response[v2.PrepareMiningGroupBoardRemovalResponse], error) {
+	return c.prepareMiningGroupBoardRemoval.CallUnary(ctx, req)
+}
+
+// GetMiningGroupBoardPreviousOwnership calls
+// mdk.v2.MiningGroupService.GetMiningGroupBoardPreviousOwnership.
+func (c *miningGroupServiceClient) GetMiningGroupBoardPreviousOwnership(ctx context.Context, req *connect.Request[v2.GetMiningGroupBoardPreviousOwnershipRequest]) (*connect.Response[v2.GetMiningGroupBoardPreviousOwnershipResponse], error) {
+	return c.getMiningGroupBoardPreviousOwnership.CallUnary(ctx, req)
 }
 
 // GetMiningGroupOperation calls mdk.v2.MiningGroupService.GetMiningGroupOperation.
@@ -440,6 +475,12 @@ type MiningGroupServiceHandler interface {
 	SetContainerMiningSuspended(context.Context, *connect.Request[v2.SetContainerMiningSuspendedRequest]) (*connect.Response[v2.SetContainerMiningSuspendedResponse], error)
 	ListMiningGroupMemberships(context.Context, *connect.Request[v2.ListMiningGroupMembershipsRequest]) (*connect.Response[v2.ListMiningGroupMembershipsResponse], error)
 	RequestMiningGroupTransfer(context.Context, *connect.Request[v2.RequestMiningGroupTransferRequest]) (*connect.Response[v2.RequestMiningGroupTransferResponse], error)
+	// PrepareMiningGroupBoardRemoval starts a durable stop operation for one
+	// current membership. Poll the returned operation before physical removal.
+	PrepareMiningGroupBoardRemoval(context.Context, *connect.Request[v2.PrepareMiningGroupBoardRemovalRequest]) (*connect.Response[v2.PrepareMiningGroupBoardRemovalResponse], error)
+	// GetMiningGroupBoardPreviousOwnership reads the latest closed ownership of
+	// a predecessor MAC with no current membership.
+	GetMiningGroupBoardPreviousOwnership(context.Context, *connect.Request[v2.GetMiningGroupBoardPreviousOwnershipRequest]) (*connect.Response[v2.GetMiningGroupBoardPreviousOwnershipResponse], error)
 	GetMiningGroupOperation(context.Context, *connect.Request[v2.GetMiningGroupOperationRequest]) (*connect.Response[v2.GetMiningGroupOperationResponse], error)
 	GetMiningGroupTelemetry(context.Context, *connect.Request[v2.GetMiningGroupTelemetryRequest]) (*connect.Response[v2.GetMiningGroupTelemetryResponse], error)
 	QueryMiningGroupHistory(context.Context, *connect.Request[v2.QueryMiningGroupHistoryRequest]) (*connect.Response[v2.QueryMiningGroupHistoryResponse], error)
@@ -523,6 +564,16 @@ func NewMiningGroupServiceHandler(svc MiningGroupServiceHandler, opts ...connect
 	miningGroupServiceRequestMiningGroupTransferHandler := connect.NewUnaryHandler(
 		MiningGroupServiceRequestMiningGroupTransferProcedure,
 		svc.RequestMiningGroupTransfer,
+		opts...,
+	)
+	miningGroupServicePrepareMiningGroupBoardRemovalHandler := connect.NewUnaryHandler(
+		MiningGroupServicePrepareMiningGroupBoardRemovalProcedure,
+		svc.PrepareMiningGroupBoardRemoval,
+		opts...,
+	)
+	miningGroupServiceGetMiningGroupBoardPreviousOwnershipHandler := connect.NewUnaryHandler(
+		MiningGroupServiceGetMiningGroupBoardPreviousOwnershipProcedure,
+		svc.GetMiningGroupBoardPreviousOwnership,
 		opts...,
 	)
 	miningGroupServiceGetMiningGroupOperationHandler := connect.NewUnaryHandler(
@@ -611,6 +662,10 @@ func NewMiningGroupServiceHandler(svc MiningGroupServiceHandler, opts ...connect
 			miningGroupServiceListMiningGroupMembershipsHandler.ServeHTTP(w, r)
 		case MiningGroupServiceRequestMiningGroupTransferProcedure:
 			miningGroupServiceRequestMiningGroupTransferHandler.ServeHTTP(w, r)
+		case MiningGroupServicePrepareMiningGroupBoardRemovalProcedure:
+			miningGroupServicePrepareMiningGroupBoardRemovalHandler.ServeHTTP(w, r)
+		case MiningGroupServiceGetMiningGroupBoardPreviousOwnershipProcedure:
+			miningGroupServiceGetMiningGroupBoardPreviousOwnershipHandler.ServeHTTP(w, r)
 		case MiningGroupServiceGetMiningGroupOperationProcedure:
 			miningGroupServiceGetMiningGroupOperationHandler.ServeHTTP(w, r)
 		case MiningGroupServiceGetMiningGroupTelemetryProcedure:
@@ -690,6 +745,14 @@ func (UnimplementedMiningGroupServiceHandler) ListMiningGroupMemberships(context
 
 func (UnimplementedMiningGroupServiceHandler) RequestMiningGroupTransfer(context.Context, *connect.Request[v2.RequestMiningGroupTransferRequest]) (*connect.Response[v2.RequestMiningGroupTransferResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mdk.v2.MiningGroupService.RequestMiningGroupTransfer is not implemented"))
+}
+
+func (UnimplementedMiningGroupServiceHandler) PrepareMiningGroupBoardRemoval(context.Context, *connect.Request[v2.PrepareMiningGroupBoardRemovalRequest]) (*connect.Response[v2.PrepareMiningGroupBoardRemovalResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mdk.v2.MiningGroupService.PrepareMiningGroupBoardRemoval is not implemented"))
+}
+
+func (UnimplementedMiningGroupServiceHandler) GetMiningGroupBoardPreviousOwnership(context.Context, *connect.Request[v2.GetMiningGroupBoardPreviousOwnershipRequest]) (*connect.Response[v2.GetMiningGroupBoardPreviousOwnershipResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mdk.v2.MiningGroupService.GetMiningGroupBoardPreviousOwnership is not implemented"))
 }
 
 func (UnimplementedMiningGroupServiceHandler) GetMiningGroupOperation(context.Context, *connect.Request[v2.GetMiningGroupOperationRequest]) (*connect.Response[v2.GetMiningGroupOperationResponse], error) {

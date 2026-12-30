@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,29 +21,14 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/plugins"
 	"github.com/block/proto-fleet/server/internal/domain/plugins/mappers"
 	modelsV2 "github.com/block/proto-fleet/server/internal/domain/telemetry/models/v2"
+	"github.com/block/proto-fleet/server/internal/testutil/ct1sim"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 // Cover the actual simulator -> plugin RPC -> mapper -> node encoder -> ACK
 // contract, so growth in firmware fixtures or plugin output cannot go unnoticed.
 func TestCT1SimulatorTelemetryUpload(t *testing.T) {
-	root, err := filepath.Abs("../../..")
-	require.NoError(t, err)
-	build := func(source, target string) {
-		cmd := exec.CommandContext(t.Context(), "go", "build", "-o", target, ".")
-		cmd.Dir = filepath.Join(root, source)
-		workspace := filepath.Join(root, "go.work")
-		if source == "server/fake-ct1" {
-			workspace = "off" // The simulator is a separate module.
-		}
-		cmd.Env = append(os.Environ(), "GOWORK="+workspace)
-		output, err := cmd.CombinedOutput()
-		require.NoError(t, err, string(output))
-	}
-	simulator := filepath.Join(t.TempDir(), "fake-ct1")
-	pluginDir := t.TempDir()
-	build("server/fake-ct1", simulator)
-	build("plugin/proto", filepath.Join(pluginDir, "proto-plugin"))
+	simulator, pluginDir := ct1sim.Build(t)
 	for _, scenario := range []string{"healthy", "mixed", "all-board-faults"} {
 		t.Run(scenario, func(t *testing.T) {
 			grpcPort := startTelemetryCT1Simulator(t, simulator, scenario)

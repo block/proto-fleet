@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useErrors, useMiningStatus } from "@/protoOS/store";
+import { useHasIssues, useMiningStatus } from "@/protoOS/store";
 import { statuses } from "@/shared/components/StatusCircle";
 import type { StatusCircleProps } from "@/shared/components/StatusCircle";
 
@@ -8,7 +8,7 @@ import type { StatusCircleProps } from "@/shared/components/StatusCircle";
  */
 export const useMinerStatusCircle = (): StatusCircleProps["status"] => {
   const miningStatus = useMiningStatus();
-  const errors = useErrors();
+  const hasIssues = useHasIssues();
   const isSleeping = miningStatus === "poweringOff" || miningStatus === "stopped";
   const isCurtailed = miningStatus === "curtailed";
   const isMining = miningStatus === "mining" || miningStatus === "degradedMining";
@@ -24,8 +24,7 @@ export const useMinerStatusCircle = (): StatusCircleProps["status"] => {
       return statuses.inactive;
     }
 
-    // Treat all errors equally - show error status if any exist
-    if (errors.length > 0) {
+    if (hasIssues) {
       return statuses.error;
     }
 
@@ -35,5 +34,5 @@ export const useMinerStatusCircle = (): StatusCircleProps["status"] => {
 
     // Use 'inactive' for idle state (not mining, no errors)
     return statuses.inactive;
-  }, [errors, isSleeping, isCurtailed, isMining]);
+  }, [hasIssues, isSleeping, isCurtailed, isMining]);
 };

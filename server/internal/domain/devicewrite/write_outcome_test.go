@@ -18,6 +18,7 @@ func TestAuthoritativeWriteOutcomesRetireOnlyFinishedInvocations(t *testing.T) {
 	}{
 		{"refused", sdk.WriteNotDispatched, "complete"},
 		{"terminal failure", sdk.WriteCompleted, "complete"},
+		{"all targets rejected", sdk.WriteRejected, "complete"},
 		{"accepted background work", sdk.WriteUnknown, "unknown"},
 		{"lost response", "", "unknown"},
 	} {
@@ -87,6 +88,7 @@ func TestAttemptEvidenceCoversEveryInvocation(t *testing.T) {
 		kind                         commandtype.Type
 	}{
 		{"ordered write then refusal", "", "complete", "", commandtype.UpdateMiningPools},
+		{"rejected write then refusal", sdk.WriteRejected, "complete", sdk.WriteRejected, commandtype.UpdateMiningPools},
 		{"completed write then refusal", sdk.WriteCompleted, "complete", sdk.WriteCompleted, commandtype.UpdateMiningPools},
 		{"unknown write then refusal", sdk.WriteUnknown, "unknown", sdk.WriteUnknown, commandtype.UpdateMiningPools},
 		{"asynchronous write then refusal", "", "unknown", sdk.WriteUnknown, commandtype.Reboot},
@@ -120,7 +122,7 @@ func TestAttemptEvidenceCoversEveryInvocation(t *testing.T) {
 }
 
 func TestUncertaintyOverridesRefusalAndCompletionMarkers(t *testing.T) {
-	for _, outcome := range []string{sdk.WriteNotDispatched, sdk.WriteCompleted} {
+	for _, outcome := range []string{sdk.WriteNotDispatched, sdk.WriteCompleted, sdk.WriteRejected} {
 		err := devicewrite.UncertainDelivery(sdk.WithWriteOutcome(errors.New("accepted work may remain"), outcome, sdk.WriteStageDispatch, sdk.WriteReasonUnknown))
 		require.True(t, devicewrite.IsUncertainDelivery(err))
 		require.False(t, devicewrite.IsNotDispatched(err))

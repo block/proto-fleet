@@ -345,3 +345,17 @@ func TestScopedMiningPendingReasonCoversBothScopes(t *testing.T) {
 		})
 	}
 }
+
+func TestModuleMiningAdmissionRejectsEnabledGroups(t *testing.T) {
+	conn, dbs, user := setupRetentionTest(t)
+	_, deviceID, tanks := seedTankController(t, conn, dbs, user.OrganizationID)
+	moduleID := seedCommandModule(t, conn, tanks[0], 1, "module-a")
+	svc := newDispatchIntegrationTestService(t, conn, failingEnqueueQueue{delegate: queue.NewDatabaseMessageQueue(&queue.Config{DequeLimit: 10, MaxFailureRetries: 1}, conn)})
+	svc.SetPluginCapabilitiesProvider(moduleCapabilities{true})
+	ctx := testutil.MockAuthContextForTesting(t.Context(), user.DatabaseID, user.OrganizationID)
+	_, err := conn.ExecContext(ctx, `INSERT INTO container_mining_group_state(device_id,organization_id,observed,observed_at) VALUES($1,$2,'{"supported":true,"enabled":true}',now())`, deviceID, user.OrganizationID)
+	require.NoError(t, err)
+	_, err = svc.SetModuleMining(ctx, []int64{moduleID}, new(false), func(context.Context, *int64, bool) error { return nil })
+	require.ErrorContains(t, err, "review the affected group")
+	require.Zero(t, countCommandBatches(t, conn, user.OrganizationID))
+}

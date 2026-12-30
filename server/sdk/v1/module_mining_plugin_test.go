@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 
@@ -17,12 +18,13 @@ type moduleDevice struct {
 	Device
 	received ModuleMiningRequest
 	writes   int
+	failure  error
 }
 
 func (d *moduleDevice) SetModuleMining(_ context.Context, r ModuleMiningRequest) error {
 	d.received = r
 	d.writes++
-	return nil
+	return d.failure
 }
 
 func TestModuleMiningRPCRoundTripAndValidation(t *testing.T) {
@@ -58,4 +60,14 @@ func TestModuleMiningRPCRoundTripAndValidation(t *testing.T) {
 	wire := &pb.SetModuleMiningRequest{Ref: &pb.DeviceRef{DeviceId: "ct1"}, Mining: new(false), Modules: []*pb.ModuleMiningTarget{nil}}
 	_, err = pb.NewDriverClient(conn).SetModuleMining(t.Context(), wire)
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
+func TestModuleMiningRPCPreservesRejectionPolicy(t *testing.T) {
+	failure := WithWriteOutcome(errors.New("module mining failed (1/1 boards failed): a: policy rejection"), WriteRejected, WriteStageDispatch, WriteReasonRejected)
+	device := outcomeRPCDevice(t, &moduleDevice{failure: failure})
+	err := device.SetModuleMining(t.Context(), ModuleMiningRequest{Mining: new(true), Modules: []ModuleMiningTarget{{Tank: 1, Module: 1, ReportedID: "a"}}})
+	require.ErrorContains(t, err, "a: policy rejection")
+	require.Equal(t, WriteRejected, WriteEvidence(err).GetReason())
+	require.Equal(t, "dispatch", WriteEvidence(err).GetMetadata()["stage"])
+	require.Equal(t, "rejected", WriteEvidence(err).GetMetadata()["reason"])
 }

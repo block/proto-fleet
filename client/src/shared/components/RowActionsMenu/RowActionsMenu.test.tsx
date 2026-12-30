@@ -17,6 +17,32 @@ describe("RowActionsMenu", () => {
     mockUseWindowDimensions.mockReturnValue({ isPhone: false });
   });
 
+  it.each([false, true])("moves focus into the menu only for a keyboard open (isPhone=%s)", (isPhone) => {
+    const viewport = { isPhone, width: isPhone ? 390 : 1280, height: 800 };
+    mockUseWindowDimensions.mockReturnValue(viewport);
+    const rect = new DOMRect(20, 20, 100, 40);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect);
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue(Object.assign([rect], { item: () => null }));
+    try {
+      render(<RowActionsMenu actions={[{ label: "Edit", onClick: vi.fn() }]} />);
+      const trigger = screen.getByRole("button", { name: "Row actions" });
+      trigger.focus();
+      fireEvent.click(trigger, { detail: 1 });
+      expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
+      expect(trigger).toHaveFocus();
+      fireEvent.keyDown(trigger, { key: "Escape" });
+
+      fireEvent.click(trigger, { detail: 0 });
+      const edit = screen.getByRole("button", { name: "Edit" });
+      expect(edit).toHaveFocus();
+      fireEvent.keyDown(edit, { key: "Escape" });
+      expect(edit).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("opens on trigger click and renders all visible actions", () => {
     render(
       <RowActionsMenu
