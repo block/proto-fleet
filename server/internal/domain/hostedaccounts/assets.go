@@ -674,6 +674,9 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 			return denied()
 		}
 		assigning := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN
+		if request.KeepDevicePoolsIfNoDefault && (!assigning || e.account.Depth != 0) {
+			return fleeterror.NewInvalidArgumentError("only host-to-client allocation can preserve device pools")
+		}
 		if assigning {
 			for _, a := range childPath {
 				if a.Suspended {
@@ -864,11 +867,23 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 				return err
 			}
 		}
+		if request.KeepDevicePoolsIfNoDefault {
+			err = q.PreserveAllocatedDevicePools(ctx, sqlc.PreserveAllocatedDevicePoolsParams{
+				OrganizationID: orgID, OwnerAccountID: child.ID, SelectedAssets: allocationAssets,
+			})
+			if err != nil {
+				return err
+			}
+		}
 		actor, err := q.LockActiveHostedAccountUser(ctx, sqlc.LockActiveHostedAccountUserParams{ID: actorID, OrganizationID: orgID})
 		if err != nil {
 			return err
 		}
-		return audit(ctx, q, actor, e.account, "account_assets_assigned", map[string]any{"child_account_id": child.AccountID, "intent": request.Intent.String(), "asset_count": len(leaves), "assets": request.Assets})
+		metadata := map[string]any{"child_account_id": child.AccountID, "intent": request.Intent.String(), "asset_count": len(leaves), "assets": request.Assets}
+		if request.KeepDevicePoolsIfNoDefault {
+			metadata["keep_device_pools_if_no_default"] = true
+		}
+		return audit(ctx, q, actor, e.account, "account_assets_assigned", metadata)
 	})
 }
 

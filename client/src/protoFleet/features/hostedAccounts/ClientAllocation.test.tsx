@@ -181,6 +181,26 @@ describe("customer allocation picker", () => {
     expect(calls.some((call) => call.method === "AssignAccountAssets")).toBe(false);
   });
 
+  it("lets the host keep current device pools for this allocation if the client has no default", async () => {
+    const { calls } = mount();
+    const user = userEvent.setup();
+    const picker = await openPicker(user);
+    await user.click(picker.getByRole("checkbox", { name: "Select Miner One" }));
+    await user.click(picker.getByRole("button", { name: "Allocate selected" }));
+    const review = within(await screen.findByRole("dialog", { name: "Allocate 1 asset?" }));
+    const keepPools = review.getByRole("checkbox", { name: /Keep current pools/ });
+    expect(keepPools).not.toBeChecked();
+    expect(review.getByText(/Fleet clears the current pools/)).toBeInTheDocument();
+    await user.click(keepPools);
+    expect(review.getByText(/payout account/)).toBeInTheDocument();
+    await user.click(review.getByRole("button", { name: "Allocate 1 asset" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((call) => call.method === "AssignAccountAssets")?.body).toMatchObject({
+      childAccountId: childId,
+      keepDevicePoolsIfNoDefault: true,
+    });
+  });
+
   it.each([managementPath, legacyPath])("selects miners and modules and refreshes in place at %s", async (entry) => {
     const { calls } = mount(entry);
     const user = userEvent.setup();

@@ -53,3 +53,13 @@ func TestAssignRequestFromDiscrepancyScope(t *testing.T) {
 	req.Assets = []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_MINER, Id: 1}}
 	require.NoError(t, protovalidate.Validate(req), "an ordinary miner recall is unaffected")
 }
+
+func TestAssignRequestKeepDevicePoolsScope(t *testing.T) {
+	req := &pb.AssignAccountAssetsRequest{
+		AccountId: uuid.NewString(), ChildAccountId: uuid.NewString(), Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN,
+		Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_MINER, Id: 1}}, KeepDevicePoolsIfNoDefault: true,
+	}
+	require.NoError(t, protovalidate.Validate(req))
+	req.Intent = pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL
+	require.Error(t, protovalidate.Validate(req))
+}

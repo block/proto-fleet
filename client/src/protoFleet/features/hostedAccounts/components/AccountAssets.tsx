@@ -14,6 +14,7 @@ import { type AssetColumn, assetColumnTitles, assetColumnWidths, assetName } fro
 import AccountAssetReviewDialog from "./AccountAssetReviewDialog";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
+import { AllocationPoolOption } from "./AllocationPoolOption";
 import { ReplaceHashboardDialog } from "./ReplaceHashboardDialog";
 import { SortDirection as ApiSortDirection, SortField } from "@/protoFleet/api/generated/common/v1/sort_pb";
 import {
@@ -63,7 +64,12 @@ const ASSETS_PAGE_SIZE = MINERS_PAGE_SIZE;
 const sortableColumns = new Set<AssetColumn>(["name", "model", "hashrate", "efficiency", "powerUsage", "temperature"]);
 
 const countLabel = (count: number) => formatListCountLabel(count, { singular: "asset", plural: "assets" });
-type Review = { intent: AssetAssignmentIntent; childId: string; assets: AccountAsset[] };
+type Review = {
+  intent: AssetAssignmentIntent;
+  childId: string;
+  assets: AccountAsset[];
+  keepDevicePoolsIfNoDefault?: boolean;
+};
 
 const AccountAssets = ({
   child,
@@ -1018,6 +1024,7 @@ const AccountAssets = ({
                   childAccountId: review.childId,
                   intent: review.intent,
                   assets: review.assets.map(reviewedAssetSelection),
+                  keepDevicePoolsIfNoDefault: review.keepDevicePoolsIfNoDefault,
                 });
               } catch (error) {
                 if (isStaleAssetSelection(error)) {
@@ -1065,7 +1072,7 @@ const AccountAssets = ({
                   options={children
                     .filter((child) => !child.suspended)
                     .map((child) => ({ value: child.accountId, label: child.name }))}
-                  onChange={(value) => setReview({ ...review, childId: value })}
+                  onChange={(value) => setReview({ intent: review.intent, assets: review.assets, childId: value })}
                 />
               )}
             </>
@@ -1082,11 +1089,20 @@ const AccountAssets = ({
               Only the boards in the reviewed modules are included. New or replacement boards are excluded.
             </p>
           ) : null}
-          <p className="text-200 text-text-primary-50">
-            The receiving account’s default pool configuration will be applied automatically. If it has no pool
-            configurations, existing pools will be cleared. Members still need Change pools permission to change pools
-            manually.
-          </p>
+          {reviewingAssignment && account.depth === 0 ? (
+            review.childId ? (
+              <AllocationPoolOption
+                checked={!!review.keepDevicePoolsIfNoDefault}
+                onChange={(keepDevicePoolsIfNoDefault) => setReview({ ...review, keepDevicePoolsIfNoDefault })}
+              />
+            ) : null
+          ) : (
+            <p className="text-200 text-text-primary-50">
+              The receiving account’s default pool configuration will be applied automatically. If it has no pool
+              configurations, existing pools will be cleared. Members still need Change pools permission to change pools
+              manually.
+            </p>
+          )}
         </ActionModal>
       ) : null}
       {canReturnToDefault && returnToDefaultBoards ? (

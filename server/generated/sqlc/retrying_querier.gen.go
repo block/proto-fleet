@@ -12236,6 +12236,12 @@ func (q *retryingQuerier) PrepareTelemetrySeed(ctx context.Context, arg PrepareT
 	return result, err
 }
 
+func (q *retryingQuerier) PreserveAllocatedDevicePools(ctx context.Context, arg PreserveAllocatedDevicePoolsParams) error {
+	return q.retrier.RetryQuery(ctx, "PreserveAllocatedDevicePools", func() error {
+		return q.next.PreserveAllocatedDevicePools(ctx, arg)
+	})
+}
+
 func (q *retryingQuerier) PreserveFirmwareRolloutRetryBaselines(ctx context.Context, rolloutID int64) error {
 	return q.retrier.RetryQuery(ctx, "PreserveFirmwareRolloutRetryBaselines", func() error {
 		return q.next.PreserveFirmwareRolloutRetryBaselines(ctx, rolloutID)

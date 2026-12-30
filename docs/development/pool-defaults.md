@@ -12,8 +12,17 @@ they reference. Changing the default does not reconfigure existing assignments.
 | --- | --- | --- |
 | Initial pairing or deliberate re-pairing | Apply the current owner's captured default | Preserve device settings |
 | Authentication or endpoint recovery | Preserve existing assignment and device settings | Preserve device settings |
-| Allocation/delegation | Apply the receiving account's captured default | Remove previous assignment and clear device pools |
+| Host allocation to a client | Apply the client's captured default | Clear device pools unless the host selects **Keep current pools if the client has no default** |
+| Delegation to a subclient | Apply the subclient's captured default | Remove previous assignment and clear device pools |
 | Recall/unallocation | Apply the parent account's default, or operator default at the root | Remove previous assignment and clear device pools |
+
+The option starts unchecked for each host allocation. When selected, it sets
+`keep_device_pools_if_no_default` on `AssignAccountAssetsRequest`. If the client
+has no default, Fleet skips the clear for each selected miner and hashboard.
+This keeps the existing pool and payout settings on each device. Verify the
+payout accounts before allocation. Fleet still retires the host's assignment.
+It does not copy configurations to the client library. A client with Change
+pools permission can apply a configuration later.
 
 Pairing and authentication are operator responsibilities, including for allocated
 hardware. Repairing authentication does not change client/subclient allocation or

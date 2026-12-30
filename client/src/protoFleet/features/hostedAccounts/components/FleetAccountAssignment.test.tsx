@@ -145,6 +145,34 @@ describe("Fleet account assignment", () => {
       },
     });
   });
+  it("resets pool preservation on client change and submits the choice for the final client", async () => {
+    const secondId = "33333333-3333-4333-8333-333333333333";
+    const { calls, onAssigned } = mount({
+      children: [
+        { accountId: childId, name: "Customer", suspended: false },
+        { accountId: secondId, name: "Second client", suspended: false },
+      ],
+    });
+    const user = userEvent.setup();
+    await openAllocation(user);
+    await chooseCustomer(user);
+    const dialog = within(screen.getByRole("dialog"));
+    const keepPools = () => dialog.getByRole("checkbox", { name: /Keep current pools/ });
+    expect(keepPools()).not.toBeChecked();
+    await user.click(keepPools());
+    expect(keepPools()).toBeChecked();
+    await user.click(dialog.getByRole("button", { name: "Allocate to client" }));
+    await user.click(await screen.findByRole("option", { name: "Second client" }));
+    expect(keepPools()).not.toBeChecked();
+    await user.click(keepPools());
+    await user.click(dialog.getByRole("button", { name: "Allocate 2 assets" }));
+    await waitFor(() => expect(onAssigned).toHaveBeenCalledOnce());
+    expect(calls.find((call) => call.method === "AssignAccountAssets")?.body).toMatchObject({
+      childAccountId: secondId,
+      keepDevicePoolsIfNoDefault: true,
+    });
+  });
+
   it.each(["missing", "assigned", "unavailable", "policy"])(
     "blocks the entire selection when a leaf is %s",
     async (reason) => {

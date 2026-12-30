@@ -3300,6 +3300,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.prepareTelemetrySeedStmt, err = db.PrepareContext(ctx, prepareTelemetrySeed); err != nil {
 		return nil, fmt.Errorf("error preparing query PrepareTelemetrySeed: %w", err)
 	}
+	if q.preserveAllocatedDevicePoolsStmt, err = db.PrepareContext(ctx, preserveAllocatedDevicePools); err != nil {
+		return nil, fmt.Errorf("error preparing query PreserveAllocatedDevicePools: %w", err)
+	}
 	if q.preserveFirmwareRolloutRetryBaselinesStmt, err = db.PrepareContext(ctx, preserveFirmwareRolloutRetryBaselines); err != nil {
 		return nil, fmt.Errorf("error preparing query PreserveFirmwareRolloutRetryBaselines: %w", err)
 	}
@@ -9683,6 +9686,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing prepareTelemetrySeedStmt: %w", cerr)
 		}
 	}
+	if q.preserveAllocatedDevicePoolsStmt != nil {
+		if cerr := q.preserveAllocatedDevicePoolsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing preserveAllocatedDevicePoolsStmt: %w", cerr)
+		}
+	}
 	if q.preserveFirmwareRolloutRetryBaselinesStmt != nil {
 		if cerr := q.preserveFirmwareRolloutRetryBaselinesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing preserveFirmwareRolloutRetryBaselinesStmt: %w", cerr)
@@ -12344,6 +12352,7 @@ type Queries struct {
 	prepareFleetNodeHAKeyInstallStmt                            *sql.Stmt
 	preparePoolLifecycleTransitionStmt                          *sql.Stmt
 	prepareTelemetrySeedStmt                                    *sql.Stmt
+	preserveAllocatedDevicePoolsStmt                            *sql.Stmt
 	preserveFirmwareRolloutRetryBaselinesStmt                   *sql.Stmt
 	pruneDetachedHashboardPoolIntentsStmt                       *sql.Stmt
 	pruneDetachedPoolGroupIntentsStmt                           *sql.Stmt
@@ -13748,6 +13757,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		prepareFleetNodeHAKeyInstallStmt:                            q.prepareFleetNodeHAKeyInstallStmt,
 		preparePoolLifecycleTransitionStmt:                          q.preparePoolLifecycleTransitionStmt,
 		prepareTelemetrySeedStmt:                                    q.prepareTelemetrySeedStmt,
+		preserveAllocatedDevicePoolsStmt:                            q.preserveAllocatedDevicePoolsStmt,
 		preserveFirmwareRolloutRetryBaselinesStmt:                   q.preserveFirmwareRolloutRetryBaselinesStmt,
 		pruneDetachedHashboardPoolIntentsStmt:                       q.pruneDetachedHashboardPoolIntentsStmt,
 		pruneDetachedPoolGroupIntentsStmt:                           q.pruneDetachedPoolGroupIntentsStmt,

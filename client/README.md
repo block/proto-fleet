@@ -1219,6 +1219,11 @@ the in-place **Select assets** modal with the destination client fixed. Hosts se
 eligible miners or CT1 modules from the current page and review the allocation before
 confirming. Closing the picker preserves the underlying list; successful allocation
 refreshes it in place and restores focus to **Allocate assets**.
+During allocation from Mining assets or Fleet, hosts can select **Keep current
+pools if the client has no default**. This option starts unchecked. Without a
+client default, Fleet clears the pools unless the host selects this option.
+Check the current payout accounts before keeping device settings. A client
+default always takes priority.
 The Team tab contains **Invite team member**; the first invitation defaults
 to Account administrator when the team is empty. Inviting before allocation is also supported. Mining
 assets and permission limits use host authority; private team and account settings

@@ -705,8 +705,9 @@ identity bindings and container reconciliation, then rechecks eligibility and
 site scope before writing the ledger and audit. New allocations require active
 eligible hardware and destination policy. Recall can release retained unavailable
 allocations. Assignment records a durable pool transition in the same transaction.
-The pool worker applies the destination owner’s default, or clears device pools
-when that owner has no configuration. Device writes happen after commit using
+The pool worker applies the destination owner’s default. If there is no default,
+Fleet clears device pools unless the host sets `keep_device_pools_if_no_default`
+when allocating to a client. Device writes happen after commit using
 normal physical fencing and readback. See [pool defaults](../docs/development/pool-defaults.md).
 
 `GetAccountDashboard` supplies the shared client/preview dashboard, with current

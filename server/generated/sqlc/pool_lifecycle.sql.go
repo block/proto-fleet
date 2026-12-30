@@ -681,6 +681,31 @@ func (q *Queries) PreparePoolLifecycleTransition(ctx context.Context, arg Prepar
 	return result.RowsAffected()
 }
 
+const preserveAllocatedDevicePools = `-- name: PreserveAllocatedDevicePools :exec
+UPDATE pool_lifecycle_transition l
+SET state='superseded', result_code='kept_device_pools', updated_at=clock_timestamp()
+FROM hosted_account_asset a
+JOIN jsonb_to_recordset($3::jsonb) AS selected(kind int, id bigint)
+ ON selected.kind=a.kind AND selected.id=a.asset_id
+WHERE l.organization_id=$1 AND a.organization_id=l.organization_id
+ AND l.owner_account_id=$2 AND a.client_id=l.owner_account_id AND a.subclient_id IS NULL
+ AND l.asset_kind=a.kind AND l.asset_id=a.asset_id AND l.device_id=a.device_id AND l.allocation_revision=a.revision
+ AND l.reason='ownership' AND l.configuration_id IS NULL AND l.state IN ('pending','deferred')
+`
+
+type PreserveAllocatedDevicePoolsParams struct {
+	OrganizationID int64
+	OwnerAccountID int64
+	SelectedAssets json.RawMessage
+}
+
+// Suppress only the newly queued clears, before the allocation transaction
+// commits. A captured client default and work for other assets stay intact.
+func (q *Queries) PreserveAllocatedDevicePools(ctx context.Context, arg PreserveAllocatedDevicePoolsParams) error {
+	_, err := q.exec(ctx, q.preserveAllocatedDevicePoolsStmt, preserveAllocatedDevicePools, arg.OrganizationID, arg.OwnerAccountID, arg.SelectedAssets)
+	return err
+}
+
 const reconcilePoolLifecycleOperations = `-- name: ReconcilePoolLifecycleOperations :exec
 WITH retired_devices AS (
  UPDATE pool_lifecycle_transition l SET state='superseded',result_code='device_deleted',updated_at=clock_timestamp()

@@ -2584,6 +2584,9 @@ type Querier interface {
 	PrepareFleetNodeHAKeyInstall(ctx context.Context, arg PrepareFleetNodeHAKeyInstallParams) ([]byte, error)
 	PreparePoolLifecycleTransition(ctx context.Context, arg PreparePoolLifecycleTransitionParams) (int64, error)
 	PrepareTelemetrySeed(ctx context.Context, arg PrepareTelemetrySeedParams) (time.Time, error)
+	// Suppress only the newly queued clears, before the allocation transaction
+	// commits. A captured client default and work for other assets stay intact.
+	PreserveAllocatedDevicePools(ctx context.Context, arg PreserveAllocatedDevicePoolsParams) error
 	// Retrying a failed deployment preserves its original health expectations.
 	// A failed update can itself stop hashing; recapturing that degraded state
 	// would incorrectly lower the requirements for the retry to succeed.

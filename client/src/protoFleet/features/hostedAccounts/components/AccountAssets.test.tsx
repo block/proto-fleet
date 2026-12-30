@@ -289,6 +289,7 @@ describe("account mining asset allocation", () => {
     await user.click(await screen.findByRole("checkbox", { name: "Select Miner One" }));
     await user.click(screen.getByRole("button", { name: "Recall selected" }));
     const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("checkbox", { name: /Keep current pools/ })).not.toBeInTheDocument();
     expect(within(dialog).getByText(/^Recall the selected assets from East\./)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Customer/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Recall 1 asset" }));
@@ -380,6 +381,7 @@ describe("account mining asset allocation", () => {
     expect(wholeModule).toHaveAttribute("aria-checked", "mixed");
     await user.click(screen.getByRole("button", { name: "Allocate selected" }));
     const dialog = screen.getByRole("dialog", { name: "Allocate 2 assets?" });
+    expect(within(dialog).queryByRole("checkbox", { name: /Keep current pools/ })).not.toBeInTheDocument();
     await selectTarget(user);
     await user.click(within(dialog).getByRole("button", { name: "Allocate 2 assets" }));
     await waitFor(() =>

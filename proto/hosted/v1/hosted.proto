@@ -559,6 +559,14 @@ message AssignAccountAssetsRequest {
   // rejects the recall if newer inventory resolved it, so a stale discrepancy can
   // no longer revoke an allocation off a board that has reappeared.
   bool from_discrepancy = 5;
+  // Host allocation only. Keep the device settings if the client has no default.
+  // The host's saved assignment still retires.
+  bool keep_device_pools_if_no_default = 6;
+  option (buf.validate.message).cel = {
+    id: "keep_device_pools_scope"
+    message: "only allocation can preserve device pools"
+    expression: "!this.keep_device_pools_if_no_default || int(this.intent) == 1"
+  };
   // from_discrepancy drives the server's hashboard discrepancy recheck, so it only
   // means anything on a RECALL that carries at least one hashboard (directly, or a
   // module with boards). Reject it elsewhere rather than silently ignore it.

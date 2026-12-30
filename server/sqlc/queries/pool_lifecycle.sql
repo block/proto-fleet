@@ -291,3 +291,16 @@ INSERT INTO pool_lifecycle_transition
  (organization_id,device_id,asset_kind,asset_id,owner_account_id,allocation_revision,reason,configuration_id,revision_id)
 SELECT organization_id,device_id,7,asset_id,owner_account_id,allocation_revision,'ownership',sqlc.arg(configuration_id)::text,sqlc.arg(revision_id)::text
 FROM superseded;
+
+-- name: PreserveAllocatedDevicePools :exec
+-- Suppress only the newly queued clears, before the allocation transaction
+-- commits. A captured client default and work for other assets stay intact.
+UPDATE pool_lifecycle_transition l
+SET state='superseded', result_code='kept_device_pools', updated_at=clock_timestamp()
+FROM hosted_account_asset a
+JOIN jsonb_to_recordset(sqlc.arg(selected_assets)::jsonb) AS selected(kind int, id bigint)
+ ON selected.kind=a.kind AND selected.id=a.asset_id
+WHERE l.organization_id=sqlc.arg(organization_id) AND a.organization_id=l.organization_id
+ AND l.owner_account_id=sqlc.arg(owner_account_id) AND a.client_id=l.owner_account_id AND a.subclient_id IS NULL
+ AND l.asset_kind=a.kind AND l.asset_id=a.asset_id AND l.device_id=a.device_id AND l.allocation_revision=a.revision
+ AND l.reason='ownership' AND l.configuration_id IS NULL AND l.state IN ('pending','deferred');
