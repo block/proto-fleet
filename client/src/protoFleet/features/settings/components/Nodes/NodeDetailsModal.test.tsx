@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NodeDetailsModal from "./NodeDetailsModal";
 import {
   FleetNodeEnrollmentStatus,
@@ -31,6 +31,8 @@ const node: FleetNodeItem = {
   commandProtocolUpgradeRecommended: false,
   controlStreamConnected: true,
   discoveryCoverageDegraded: false,
+  discoveryConfigReported: true,
+  discoveryRanges: ["192.0.2.1-192.0.2.50", "192.0.2.100"],
   pairedDeviceCount: 12,
   haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_UNSPECIFIED,
   haPeerNodeId: null,
@@ -44,12 +46,33 @@ const node: FleetNodeItem = {
   enrolledBy: "operator@example.com",
 };
 
-const show = (overrides: Partial<FleetNodeItem> = {}) =>
+const active = {
+  haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_ACTIVE,
+  haPeerNodeId: "8",
+  haPeerNodeName: "standby-node",
+  haStandbyReady: true,
+};
+const standby = {
+  ...node,
+  fleetNodeId: "8",
+  name: "standby-node",
+  haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_STANDBY,
+  haPeerNodeId: node.fleetNodeId,
+};
+
+const show = (overrides: Partial<FleetNodeItem> = {}, peerNode?: FleetNodeItem) =>
   render(
-    <NodeDetailsModal node={{ ...node, ...overrides }} canFindMiners onDismiss={vi.fn()} onFindMiners={vi.fn()} />,
+    <NodeDetailsModal
+      node={{ ...node, ...overrides }}
+      peerNode={peerNode}
+      canFindMiners
+      onDismiss={vi.fn()}
+      onFindMiners={vi.fn()}
+    />,
   );
 
 describe("NodeDetailsModal", () => {
+  afterEach(() => vi.useRealTimers());
   beforeEach(() => {
     vi.clearAllMocks();
     mockCopyToClipboard.mockResolvedValue(undefined);
@@ -59,6 +82,9 @@ describe("NodeDetailsModal", () => {
     show();
     await waitFor(() => expect(screen.getByText("192.168.1.7")).toBeVisible());
     expect(screen.getByText("fd00::7")).toBeVisible();
+    expect(screen.getByText("Fleet server").nextSibling).toHaveTextContent(window.location.hostname);
+    expect(screen.getByText("Discovery ranges").nextSibling).toHaveTextContent("192.0.2.1-192.0.2.50, 192.0.2.100");
+    expect(screen.getByText("Discovery").nextSibling).toHaveTextContent("Ready to scan");
     expect(screen.getByText("v0.5.1-internal.3")).toBeVisible();
     expect(screen.getByText("operator@example.com")).toBeVisible();
     expect(screen.getByText("12")).toBeVisible();
@@ -75,13 +101,18 @@ describe("NodeDetailsModal", () => {
     await waitFor(() => expect(screen.getByText("Never")).toBeVisible());
   });
 
-  it.each([{ controlStreamConnected: false }, { commandProtocolUpgradeRequired: true }])(
-    "preserves discovery eligibility for %j",
-    (overrides) => {
-      show(overrides);
-      expect(screen.getByRole("button", { name: "Find miners" })).toBeDisabled();
-    },
-  );
+  it.each<[Partial<FleetNodeItem>, string]>([
+    [{ enrollmentStatus: FleetNodeEnrollmentStatus.AWAITING_CONFIRMATION }, "Complete node enrollment"],
+    [{ enrollmentStatus: FleetNodeEnrollmentStatus.REVOKED }, "Enroll a new node"],
+    [{ controlStreamConnected: false }, "Check the node service"],
+    [{ commandProtocolUpgradeRequired: true }, "Upgrade the node to run discovery"],
+    [{ discoveryConfigReported: false }, "has not reported its configuration"],
+    [{ discoveryRanges: [] }, "Configure at least one discovery range"],
+  ])("explains why the node cannot scan for %j", (overrides, explanation) => {
+    show(overrides);
+    expect(screen.getByText("Discovery").nextSibling).toHaveTextContent(explanation);
+    expect(screen.getByRole("button", { name: "Find miners" })).toBeDisabled();
+  });
 
   it("spells out a recommended upgrade beside the version, not as the connection", () => {
     show({ commandProtocolUpgradeRecommended: true });
@@ -99,15 +130,34 @@ describe("NodeDetailsModal", () => {
   });
 
   it("shows the active node's role and standby peer", () => {
-    show({
-      haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_ACTIVE,
-      haPeerNodeId: "8",
-      haPeerNodeName: "standby-node",
-      haStandbyReady: true,
-    });
+    show(active, standby);
 
     expect(screen.getByText("Role").nextSibling).toHaveTextContent("Active");
     expect(screen.getByText("Standby node").nextSibling).toHaveTextContent("standby-node");
+    expect(screen.getByText("Peer connection").nextSibling).toHaveTextContent("Connected");
+    expect(screen.getByText("Ranges match")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Find miners" })).toBeEnabled();
+  });
+
+  it("separates a disconnected standby from its key readiness and the active node's discovery", () => {
+    show(active, { ...standby, controlStreamConnected: false });
+    expect(screen.getByText("Peer connection").nextSibling).toHaveTextContent("Disconnected");
+    expect(screen.getByText("Standby readiness").nextSibling).toHaveTextContent("Key ready");
+    expect(screen.getByText("Comparison unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Find miners" })).toBeEnabled();
+  });
+
+  it.each([undefined, { ...standby, discoveryConfigReported: false }, { ...standby, discoveryRanges: [] }])(
+    "does not claim that missing, unreported or empty peer ranges match",
+    (peer) => {
+      show(active, peer);
+      expect(screen.getByText("Comparison unavailable")).toBeInTheDocument();
+    },
+  );
+
+  it("warns about a range mismatch without blocking discovery", () => {
+    show({ ...active, discoveryConfigMismatch: true }, { ...standby, discoveryRanges: ["198.51.100.0/24"] });
+    expect(screen.getByText("HA ranges differ")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Find miners" })).toBeEnabled();
   });
 
@@ -124,7 +174,46 @@ describe("NodeDetailsModal", () => {
     expect(screen.getByText("Standby for").nextSibling).toHaveTextContent("primary");
     expect(screen.getByText("HA status").nextSibling).toHaveTextContent("Waiting for both nodes to connect");
     expect(screen.getByRole("button", { name: "Find miners" })).toBeDisabled();
-    expect(screen.getByText("Standby nodes can't find miners.")).toBeInTheDocument();
+    expect(screen.getByText(/Standby nodes can't find miners. Run discovery on the active node./)).toBeInTheDocument();
+  });
+
+  it("copies only the diagnostic allowlist, without node, network or operator identifiers", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T14:30:12Z"));
+    show(
+      { ...active, lastSeenAt: new Date("2026-12-02T14:30:00Z"), haStatusReason: "Private message: 192.0.2.7" },
+      { ...standby, controlStreamConnected: false },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Copy diagnostics" }));
+
+    expect(mockCopyToClipboard.mock.calls).toEqual([
+      [
+        JSON.stringify(
+          {
+            capturedAt: "2026-12-02T14:30:12.000Z",
+            version: "v0.5.1-internal.3",
+            role: "active",
+            connection: "connected",
+            heartbeatAgeSeconds: 12,
+            haState: { standbyReady: true, peerConnected: false },
+            rangeCount: 2,
+          },
+          null,
+          2,
+        ),
+      ],
+    ]);
+  });
+
+  it("omits free text in the version and does not invent a range count or heartbeat age", () => {
+    show({ controlStreamConnected: false, lastSeenAt: null, version: "v0.5.1 token=private" });
+    expect(screen.getByText("Discovery ranges").nextSibling).toHaveTextContent("Unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Copy diagnostics" }));
+    expect(JSON.parse(mockCopyToClipboard.mock.calls[0][0])).toMatchObject({
+      version: null,
+      rangeCount: null,
+      heartbeatAgeSeconds: null,
+    });
   });
 
   it("copies the node id and confirms with a toast", async () => {

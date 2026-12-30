@@ -357,6 +357,43 @@ describe("NodesPage", () => {
     expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
   });
 
+  it("shows an initial error instead of an empty inventory and retries the read", async () => {
+    listFleetNodesMock.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue([]);
+    renderNodesPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load nodes");
+    expect(screen.queryByText("No nodes yet")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last successful refresh/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No nodes yet")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the last successful refresh and warning through failures, then recovers on the next poll", async () => {
+    vi.useFakeTimers();
+    const firstRead = new Date("2026-07-09T12:02:00Z");
+    vi.setSystemTime(firstRead);
+    await act(async () => {
+      renderNodesPage();
+    });
+    expect(screen.getByText(firstRead.toLocaleString())).toBeVisible();
+    expect(screen.getByTitle(confirmedNode.lastSeenAt!.toLocaleString())).toBeVisible();
+
+    listFleetNodesMock.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce(new Error("Offline"));
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
+    expect(screen.getByRole("alert")).toHaveTextContent("The data may be out of date");
+    expect(screen.getByText("node-01")).toBeVisible();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+    expect(listFleetNodesMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("alert")).toHaveTextContent(firstRead.toLocaleString());
+    expect(mockPushToast).not.toHaveBeenCalled();
+
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(new Date().toLocaleString())).toBeVisible();
+  });
+
   it("shows each HA member's role separately from its connection", async () => {
     listFleetNodesMock.mockResolvedValue([
       {

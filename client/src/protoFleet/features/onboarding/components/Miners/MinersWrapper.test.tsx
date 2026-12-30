@@ -1029,14 +1029,18 @@ describe("MinersWrapper", () => {
       },
     );
 
-    it("requires reported discovery ranges before offering a remote-only scan to node readers", async () => {
-      mockListFleetNodes.mockResolvedValue([fleetNode({ discoveryConfigReported: false, discoveryRanges: [] })]);
-      renderMinersPage("pairing");
-      expect(await screen.findByText("Configure Fleet Node discovery ranges")).toBeVisible();
-      expect(
-        within(screen.getByTestId("section-scan-network")).getByRole("button", { name: "Find miners" }),
-      ).toBeDisabled();
-    });
+    it.each([false, true])(
+      "blocks a remote-only scan without discovery ranges (configuration reported: %s)",
+      async (discoveryConfigReported) => {
+        mockListFleetNodes.mockResolvedValue([fleetNode({ discoveryConfigReported, discoveryRanges: [] })]);
+        renderMinersPage("pairing");
+        expect(await screen.findByText("Configure Fleet Node discovery ranges")).toBeVisible();
+        const scan = within(screen.getByTestId("section-scan-network")).getByRole("button", { name: "Find miners" });
+        expect(scan).toBeDisabled();
+        fireEvent.click(scan);
+        expect(mockDiscover).not.toHaveBeenCalled();
+      },
+    );
 
     it("allows redacted pairing operators to scan without inventing node metadata", async () => {
       vi.mocked(useHasPermission).mockImplementation((permission) => permission === "miner:pair");

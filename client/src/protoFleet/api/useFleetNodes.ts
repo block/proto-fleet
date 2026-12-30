@@ -81,15 +81,18 @@ function toFleetNodeItem(summary: FleetNodeSummary): FleetNodeItem {
 const useFleetNodes = () => {
   const { handleAuthErrors } = useAuthErrors();
 
-  const listFleetNodes = useCallback(async (): Promise<FleetNodeItem[]> => {
-    try {
-      const response = await fleetNodeAdminClient.listFleetNodes({});
-      return response.fleetNodes.map(toFleetNodeItem);
-    } catch (err) {
-      handleAuthErrors({ error: err });
-      throw toError(err, "Failed to load nodes.");
-    }
-  }, [handleAuthErrors]);
+  const listFleetNodes = useCallback(
+    async (signal?: AbortSignal): Promise<FleetNodeItem[]> => {
+      try {
+        const response = await fleetNodeAdminClient.listFleetNodes({}, { signal });
+        return response.fleetNodes.map(toFleetNodeItem);
+      } catch (err) {
+        if (!signal?.aborted) handleAuthErrors({ error: err });
+        throw toError(err, "Failed to load nodes.");
+      }
+    },
+    [handleAuthErrors],
+  );
 
   // Plaintext code is one-time only.
   const createEnrollmentCode = useCallback(
