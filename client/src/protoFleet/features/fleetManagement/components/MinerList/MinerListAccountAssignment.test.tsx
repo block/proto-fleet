@@ -69,7 +69,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(items: InventoryItem[], totalMiners = 1, initialEntry = "/fleet/miners") {
+function mount(
+  items: InventoryItem[],
+  totalMiners = 1,
+  initialEntry = "/fleet/miners",
+  kinds = [MiningAssetKind.MINER, MiningAssetKind.MODULE],
+) {
   const assignments: { account: string | null; body: unknown }[] = [];
   let assigned = false;
   vi.stubGlobal(
@@ -87,7 +92,7 @@ function mount(items: InventoryItem[], totalMiners = 1, initialEntry = "/fleet/m
         toJson(
           ListAccountAssetsResponseSchema,
           create(ListAccountAssetsResponseSchema, {
-            assets: [MiningAssetKind.MINER, MiningAssetKind.MODULE].map((kind, index) =>
+            assets: kinds.map((kind, index) =>
               create(AccountAssetSchema, {
                 kind,
                 id: 1n,
@@ -137,6 +142,26 @@ function mount(items: InventoryItem[], totalMiners = 1, initialEntry = "/fleet/m
 }
 
 describe("Fleet list account assignment integration", () => {
+  it("rechecks a missing CT1 module without clearing the selection or allocating it", async () => {
+    const kinds: MiningAssetKind[] = [];
+    const { assignments } = mount([moduleItem], 1, "/fleet/miners", kinds);
+    const user = userEvent.setup();
+    const checkbox = await screen.findByRole("checkbox", { name: "Select module:1" });
+    await waitFor(() => expect(checkbox.closest("tr")!.lastElementChild).toHaveTextContent("Unavailable"));
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: "More asset actions" }));
+    await user.click(screen.getByRole("button", { name: "Allocate to client" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Allocate 1 asset?" }));
+    expect(await dialog.findByText(/check the status of each hashboard/i)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Allocate 1 asset" })).toBeDisabled();
+    expect(assignments).toHaveLength(0);
+    kinds.push(MiningAssetKind.MODULE);
+    await user.click(dialog.getByRole("button", { name: "Retry" }));
+    expect(await dialog.findByRole("button", { name: "Allocate to client" })).toBeEnabled();
+    expect(checkbox).toBeChecked();
+    expect(assignments).toHaveLength(0);
+  });
+
   it("assigns distinct typed miner/module IDs and refreshes owner cells while clearing selection", async () => {
     const { assignments, refetch } = mount([moduleItem, minerItem], 1, `/fleet/miners?allocateTo=${clientId}`);
     const user = userEvent.setup();

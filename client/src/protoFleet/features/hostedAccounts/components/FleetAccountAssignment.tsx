@@ -7,7 +7,7 @@ import { allocationKey, type AssetReference, useFleetAccountInventory } from "..
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
 import { AllocationPoolOption } from "./AllocationPoolOption";
-import { AssetAssignmentIntent } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
+import { AssetAssignmentIntent, MiningAssetKind } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import type { BulkAction } from "@/protoFleet/features/fleetManagement/components/BulkActions/types";
 import { useFleetStore } from "@/protoFleet/store";
 import { ChevronDown, Groups } from "@/shared/assets/icons";
@@ -36,6 +36,9 @@ const AssignmentDialog = ({
     return row ? [row] : [];
   });
   const complete = rows.length === assets.length;
+  const missingModule =
+    !complete &&
+    assets.some((asset) => asset.kind === MiningAssetKind.MODULE && !inventory.byAsset.has(allocationKey(asset)));
   const eligible =
     complete &&
     rows.every((row) => row.available && !row.outsidePolicy && row.ownerAccountId === inventory.root?.accountId);
@@ -78,7 +81,13 @@ const AssignmentDialog = ({
         retry={inventory.refresh}
       />
       {inventory.data ? (
-        !complete ? (
+        missingModule ? (
+          <AccountState
+            title="Module unavailable for allocation"
+            error="Allocation requires site access and a confirmed hashboard inventory. Expand the module in Fleet to check the status of each hashboard."
+            retry={inventory.invalidate}
+          />
+        ) : !complete ? (
           <p>Some selected assets are no longer available or accessible. Refresh Fleet and select them again.</p>
         ) : !eligible ? (
           <p>
