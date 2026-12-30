@@ -2251,6 +2251,7 @@ func listCurtailmentCandidates(
 			DeviceIdentifier: row.DeviceIdentifier,
 			DriverName:       nullStringToPtr(row.DriverName),
 			Model:            row.Model,
+			IsContainer:      row.IsContainer,
 			DeviceStatus:     row.DeviceStatus,
 			PairingStatus:    row.PairingStatus,
 			LatestMetricsAt:  nullTimeToPtr(row.LatestMetricsAt),

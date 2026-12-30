@@ -2178,9 +2178,9 @@ func TestService_Preview_DeviceListScopeRejectsCrossOrgIdentifiers(t *testing.T)
 // partial capability gate: a candidate row with no driver_name (NULL on the
 // LEFT JOIN to discovered_device, so the model field is *string == nil) is
 // skipped with SkipCurtailFullUnsupported rather than admitted into the
-// eligible set. The full capability check (does the loaded plugin advertise
-// curtail_full for this model?) is follow-up work; this guard catches the
-// "no plugin metadata at all" edge today and prevents the selector from
+// eligible set. Selection does not ask the loaded plugin whether a miner
+// supports curtail_full; command admission does. This guard catches the
+// "no plugin metadata at all" edge and prevents the selector from
 // picking a device whose Curtail dispatch would have nowhere to land.
 func TestService_Preview_MissingDriverSkipsAsCurtailFullUnsupported(t *testing.T) {
 	t.Parallel()
@@ -2217,6 +2217,29 @@ func TestService_Preview_MissingDriverSkipsAsCurtailFullUnsupported(t *testing.T
 	require.Len(t, plan.Skipped, 1)
 	assert.Equal(t, "no-driver-meta", plan.Skipped[0].DeviceIdentifier)
 	assert.Equal(t, SkipCurtailFullUnsupported, plan.Skipped[0].Reason)
+}
+
+// One container draws more than hundreds of rigs. If it counted, it would meet
+// a fixed-kW target alone and no load would stop.
+func TestService_Preview_ContainerIsNotCountedAsReduction(t *testing.T) {
+	t.Parallel()
+
+	const orgID = int64(1)
+	store := newFakeStore()
+	store.orgConfigByOrg[orgID] = defaultOrgConfig(orgID)
+	container := minerWithEff("ct1", 954_000, 100, 50)
+	container.IsContainer = true
+	store.candidatesByOrg[orgID] = []*models.Candidate{container, minerWithEff("rig", 3000, 100, 20)}
+
+	req := validRequest(orgID)
+	req.TargetKW = 2
+	plan, err := NewService(store).Preview(t.Context(), req)
+	require.NoError(t, err)
+
+	require.Len(t, plan.Selected, 1)
+	assert.Equal(t, "rig", plan.Selected[0].DeviceIdentifier)
+	assert.InDelta(t, 3.0, plan.EstimatedReductionKW, 0.001)
+	assert.Equal(t, []SkippedDevice{{"ct1", SkipCurtailFullUnsupported}}, plan.Skipped)
 }
 
 // TestService_Preview_DualSignalCountersPropagateIntoInsufficientLoadDetail

@@ -168,6 +168,7 @@ func isRestored(latestPowerW *float64, baselinePowerW *float64, latestHashRateHS
 // shadow; a skip of any other target may follow an interrupted send.
 func (r *Reconciler) applyDispatchResult(ctx context.Context, ev *models.Event, targets []*models.Target, result *command.CommandResult, dispatchErr error, desired string, failureState models.TargetState, knownUnsent map[string]struct{}) {
 	skipped := map[string]string{}
+	unsupported := map[string]bool{}
 	dispatched := map[string]struct{}{}
 	batchID := ""
 	if result != nil {
@@ -175,6 +176,7 @@ func (r *Reconciler) applyDispatchResult(ctx context.Context, ev *models.Event, 
 		dispatched = curtailment.ToStringSet(result.DispatchedDeviceIdentifiers)
 		for _, skip := range result.Skipped {
 			skipped[skip.DeviceIdentifier] = skippedDeviceReason(skip)
+			unsupported[skip.DeviceIdentifier] = skip.FilterName == command.CurtailUnsupportedFilterName
 		}
 	}
 	failures := make([]restoreDispatchFailure, 0, len(targets))
@@ -228,10 +230,16 @@ func (r *Reconciler) applyDispatchResult(ctx context.Context, ev *models.Event, 
 		r.recordRestoreDispatchFailures(ctx, ev, failures)
 	} else {
 		for _, failure := range failures {
+			state := failureState
+			if unsupported[failure.target.DeviceIdentifier] {
+				// End the attempt now. A retry cannot succeed, and a target that
+				// keeps retrying blocks every later closed-loop wave.
+				state = models.TargetStateRestoreFailed
+			}
 			if failure.possiblySent {
-				r.recordPossiblySentDispatchFailure(ctx, ev, failure.target, failure.reason, failureState)
+				r.recordPossiblySentDispatchFailure(ctx, ev, failure.target, failure.reason, state)
 			} else {
-				r.recordDispatchFailure(ctx, ev, failure.target, failure.reason, failureState)
+				r.recordDispatchFailure(ctx, ev, failure.target, failure.reason, state)
 			}
 		}
 	}

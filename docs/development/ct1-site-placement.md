@@ -57,6 +57,7 @@ Container and tank detail retain their distinct facility/PDU power measurements.
 Site-selected schedules resolve the current device placement, including CT1s.
 Before enqueueing generic sleep, reboot, or power-target commands, schedules use
 stored device-class metadata to skip containers and report that skip in activity.
+Curtailment selection uses the same metadata to skip containers.
 CT1s currently support tank and module controls instead of those generic commands.
 Conventional miners retain their existing dispatch and retry behavior, without
 depending on live capability discovery. Site placement does not add generic CT1

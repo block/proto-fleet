@@ -514,6 +514,9 @@ type Candidate struct {
 	DeviceIdentifier string
 	DriverName       *string
 	Model            string
+	// IsContainer reports a container controller, such as a CT1, by its stored
+	// device class.
+	IsContainer bool
 
 	// DeviceStatus is the current device_status_enum value as a string
 	// (e.g., "ACTIVE", "OFFLINE", "MAINTENANCE", "UPDATING",

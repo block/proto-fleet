@@ -80,6 +80,16 @@ reports failures even when that later restore succeeds. Deleted all-paired
 topology restore targets terminalize as failures; live temporarily unavailable
 policy targets can remain parked until commandable.
 
+Fleet cannot curtail containers. Selection uses the stored device class to skip
+them, with the reason `curtail_full_unsupported`. An all-paired policy keeps a
+container `unavailable` with the same reason.
+
+Selection does not examine if a miner supports curtailment. Command admission
+refuses a miner that does not support the requested level, and its target becomes
+`restore_failed` immediately, because a retry cannot succeed. The miner continues
+to operate, so its failed target keeps facility fans on. If the device has no
+live record, or its driver is not loaded, the target uses the retry budget.
+
 Every curtail dispatch reloads the execution principal's authorization. Event,
 permission and current device-site locks cover command enqueueing; topology
 scopes additionally fence selected resources and membership. A moved target

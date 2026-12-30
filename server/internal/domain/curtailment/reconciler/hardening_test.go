@@ -13,6 +13,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
+	"github.com/block/proto-fleet/server/internal/domain/infrastructure/driver"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 )
 
@@ -276,6 +277,65 @@ func TestKnownUnsentCurtailFailuresCompleteWithoutUncurtail(t *testing.T) {
 	assert.Zero(t, dispatcher.uncurtailCalls)
 	assert.Equal(t, models.TargetStateRestoreFailed, target.State)
 	assert.False(t, target.CurtailPossiblySent)
+}
+
+// A miner that cannot curtail is often the oldest and least efficient, so it
+// leads the first wave. Its refusal must not hold back the miners behind it,
+// and facility fans must stay on while it still runs.
+func TestUnsupportedMinerFailsAtOnceWithoutBlockingLaterWaves(t *testing.T) {
+	store, dispatcher, event, _ := hardeningFixture(models.EventStateActive)
+	store.targetsByEventID[event.ID] = nil
+	event.Mode = models.ModeFullFleet
+	event.LoopType = models.LoopTypeClosed
+	event.CurtailBatchSize = new(int32(1))
+	event.CurtailBatchIntervalSec = 30
+	event.FacilityFanDeviceIDs = []int64{31}
+	driverName, sampledAt := "asicrs", time.Now()
+	candidates := map[string]*models.Candidate{}
+	for id, efficiency := range map[string]float64{"old-miner": 90, "rig-1": 20, "rig-2": 10} {
+		candidates[id] = &models.Candidate{
+			DeviceIdentifier: id, DriverName: &driverName, DeviceStatus: "ACTIVE", PairingStatus: "PAIRED", LatestMetricsAt: &sampledAt,
+			LatestPowerW: ptrFloat64(3000), LatestHashRateHS: ptrFloat64(100), AvgEfficiencyJH: ptrFloat64(efficiency),
+		}
+		store.candidates = append(store.candidates, candidates[id])
+	}
+	dispatcher.curtailHook = func(ids []string) {
+		require.Len(t, ids, 1)
+		dispatcher.curtailResultOverride = nil
+		if ids[0] == "old-miner" {
+			dispatcher.curtailResultOverride = &command.CommandResult{Skipped: []command.SkippedDevice{{
+				DeviceIdentifier: ids[0], FilterName: command.CurtailUnsupportedFilterName, Reason: "equipment does not support this curtailment level",
+			}}}
+			return
+		}
+		candidates[ids[0]].LatestPowerW = ptrFloat64(50)
+		candidates[ids[0]].LatestHashRateHS = ptrFloat64(0)
+	}
+	fans := &fakeFanController{}
+	reconciler := newReconcilerWithFansForTest(store, dispatcher, fans)
+	now := reconciler.now()
+	reconciler.now = func() time.Time { return now }
+
+	for range 5 {
+		reconciler.runTick(context.Background())
+		now = now.Add(31 * time.Second)
+	}
+
+	assert.Equal(t, [][]string{{"old-miner"}, {"rig-1"}, {"rig-2"}}, dispatcher.curtailCallIDs, "one wave each, with no retry of the refused miner")
+	states := map[string]models.TargetState{}
+	for _, target := range store.targetsByEventID[event.ID] {
+		states[target.DeviceIdentifier] = target.State
+		if target.DeviceIdentifier == "old-miner" {
+			assert.Equal(t, int32(1), target.RetryCount)
+			assert.False(t, target.CurtailPossiblySent, "a refused command never reached the miner")
+			require.NotNil(t, target.LastError)
+			assert.Equal(t, "equipment does not support this curtailment level", *target.LastError)
+		}
+	}
+	assert.Equal(t, map[string]models.TargetState{
+		"old-miner": models.TargetStateRestoreFailed, "rig-1": models.TargetStateConfirmed, "rig-2": models.TargetStateConfirmed,
+	}, states)
+	assert.NotContains(t, fans.powers, driver.PowerOff)
 }
 
 func TestAmbiguousCurtailFailuresStillReceiveCompensatingRestore(t *testing.T) {

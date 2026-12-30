@@ -2500,6 +2500,7 @@ SELECT
     d.device_identifier,
     dd.driver_name,
     COALESCE(dd.model, '') AS model,
+    COALESCE(dd.device_class = 2, FALSE)::BOOLEAN AS is_container,
     -- COALESCE: sqlc generates non-nullable string; empty-string is the
     -- "unknown status" sentinel the service treats as stale. NULL
     -- pairing_status normalizes to UNPAIRED below.
@@ -2612,6 +2613,7 @@ type ListCurtailmentCandidatesByOrgRow struct {
 	DeviceIdentifier string
 	DriverName       sql.NullString
 	Model            string
+	IsContainer      bool
 	DeviceStatus     string
 	PairingStatus    string
 	LatestMetricsAt  sql.NullTime
@@ -2646,6 +2648,7 @@ func (q *Queries) ListCurtailmentCandidatesByOrg(ctx context.Context, arg ListCu
 			&i.DeviceIdentifier,
 			&i.DriverName,
 			&i.Model,
+			&i.IsContainer,
 			&i.DeviceStatus,
 			&i.PairingStatus,
 			&i.LatestMetricsAt,
