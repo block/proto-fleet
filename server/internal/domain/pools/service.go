@@ -29,13 +29,13 @@ func (s *Service) ValidateConnection(ctx context.Context, url string, username s
 		}
 		ok, err := sv2.HandshakeProbe(ctx, url, key, to)
 		if err != nil {
-			return false, fleeterror.NewFailedPreconditionErrorf("validate sv2 pool connection: %v", err)
+			return false, fleeterror.NewFailedPreconditionErrorf("validate sv2 pool connection: %w", err)
 		}
 		return ok, nil
 	}
 	ok, err := stratumv1.Authenticate(ctx, url, username, password)
 	if err != nil {
-		return false, fleeterror.NewFailedPreconditionErrorf("validate sv1 pool connection: %v", err)
+		return false, fleeterror.NewFailedPreconditionErrorf("validate sv1 pool connection: %w", err)
 	}
 	return ok, nil
 }

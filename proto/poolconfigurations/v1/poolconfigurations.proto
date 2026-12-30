@@ -88,6 +88,17 @@ message TestConnectionResponse {
   // Uses the editor's preview worker values (123 / Miner-123). Success is a
   // server-to-pool connection result, never proof of equipment application.
   bool connected = 1;
+  // A failed probe can return a category. Never include pool replies or credentials.
+  PoolConnectionFailure failure = 2;
+}
+
+enum PoolConnectionFailure {
+  POOL_CONNECTION_FAILURE_UNSPECIFIED = 0;
+  POOL_CONNECTION_FAILURE_DNS = 1;
+  POOL_CONNECTION_FAILURE_TIMEOUT = 2;
+  POOL_CONNECTION_FAILURE_REFUSED = 3;
+  POOL_CONNECTION_FAILURE_AUTHORIZATION = 4;
+  POOL_CONNECTION_FAILURE_PROTOCOL = 5;
 }
 
 message PoolInput {

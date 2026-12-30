@@ -57,11 +57,11 @@ func (h *Handler) TestConnection(ctx context.Context, req *connect.Request[pb.Te
 	if pool == nil {
 		return nil, fleeterror.NewInvalidArgumentError("pool is required")
 	}
-	connected, err := h.service.TestConnection(ctx, req.Msg.AccountId, req.Msg.ConfigurationId, req.Msg.ExpectedVersion, domain.SlotOptions{ID: pool.SlotId, URL: pool.Url, Username: pool.Username, Password: pool.Password, WorkerTemplate: pool.WorkerTemplate})
+	result, err := h.service.TestConnection(ctx, req.Msg.AccountId, req.Msg.ConfigurationId, req.Msg.ExpectedVersion, domain.SlotOptions{ID: pool.SlotId, URL: pool.Url, Username: pool.Username, Password: pool.Password, WorkerTemplate: pool.WorkerTemplate})
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.TestConnectionResponse{Connected: connected}), nil
+	return connect.NewResponse(&pb.TestConnectionResponse{Connected: result.Connected, Failure: result.Failure}), nil
 }
 
 func inputOptions(input *pb.ConfigurationInput) (domain.RevisionOptions, error) {
