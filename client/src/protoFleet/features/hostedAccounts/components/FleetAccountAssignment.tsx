@@ -29,7 +29,7 @@ const AssignmentDialog = ({
   useEffect(() => () => onActionComplete(), [onActionComplete]);
   const inventory = useFleetAccountInventory(assets);
   const [target, setTarget] = useState("");
-  const [keepDevicePoolsIfNoDefault, setKeepDevicePoolsIfNoDefault] = useState(false);
+  const [intent, setIntent] = useState(AssetAssignmentIntent.ASSIGN);
   const [stale, setStale] = useState(false);
   const rows = assets.flatMap((asset) => {
     const row = inventory.byAsset.get(allocationKey(asset));
@@ -56,9 +56,8 @@ const AssignmentDialog = ({
           await inventory.client.assignAccountAssets({
             accountId: inventory.root!.accountId,
             childAccountId: target,
-            intent: AssetAssignmentIntent.ASSIGN,
+            intent,
             assets: rows.map(reviewedAssetSelection),
-            keepDevicePoolsIfNoDefault,
           });
         } catch (error) {
           if (isStaleAssetSelection(error)) {
@@ -95,15 +94,14 @@ const AssignmentDialog = ({
             value={target}
             options={destinations.map((child) => ({ value: child.accountId, label: child.name }))}
             onChange={(value) => {
+              if (value === target) return;
               setTarget(value);
-              setKeepDevicePoolsIfNoDefault(false);
+              setIntent(AssetAssignmentIntent.ASSIGN);
             }}
           />
         )
       ) : null}
-      {eligible && target ? (
-        <AllocationPoolOption checked={keepDevicePoolsIfNoDefault} onChange={setKeepDevicePoolsIfNoDefault} />
-      ) : null}
+      {eligible && target ? <AllocationPoolOption intent={intent} onChange={setIntent} /> : null}
     </ActionModal>
   );
 };

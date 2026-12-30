@@ -404,6 +404,9 @@ type Querier interface {
 	ConsumeOrganizationInvitation(ctx context.Context, arg ConsumeOrganizationInvitationParams) (int64, error)
 	ConsumeReservedInventoryPart(ctx context.Context, arg ConsumeReservedInventoryPartParams) (int64, error)
 	ContainerControlsChildrenMatch(ctx context.Context, arg ContainerControlsChildrenMatchParams) (sql.NullBool, error)
+	// A pending board clear must not expand to cover a sibling whose current
+	// allocation preserved its pools. Ignore retired allocations and absent boards.
+	ContainerHasPreservedBoardPools(ctx context.Context, arg ContainerHasPreservedBoardPoolsParams) (bool, error)
 	ContainerOwnsCommandBatch(ctx context.Context, arg ContainerOwnsCommandBatchParams) (bool, error)
 	ContainsContainerIdentifiers(ctx context.Context, arg ContainsContainerIdentifiersParams) (bool, error)
 	// Whether the organization has an uploaded controller software package of this

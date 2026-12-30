@@ -408,6 +408,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.containerControlsChildrenMatchStmt, err = db.PrepareContext(ctx, containerControlsChildrenMatch); err != nil {
 		return nil, fmt.Errorf("error preparing query ContainerControlsChildrenMatch: %w", err)
 	}
+	if q.containerHasPreservedBoardPoolsStmt, err = db.PrepareContext(ctx, containerHasPreservedBoardPools); err != nil {
+		return nil, fmt.Errorf("error preparing query ContainerHasPreservedBoardPools: %w", err)
+	}
 	if q.containerOwnsCommandBatchStmt, err = db.PrepareContext(ctx, containerOwnsCommandBatch); err != nil {
 		return nil, fmt.Errorf("error preparing query ContainerOwnsCommandBatch: %w", err)
 	}
@@ -4864,6 +4867,11 @@ func (q *Queries) Close() error {
 	if q.containerControlsChildrenMatchStmt != nil {
 		if cerr := q.containerControlsChildrenMatchStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing containerControlsChildrenMatchStmt: %w", cerr)
+		}
+	}
+	if q.containerHasPreservedBoardPoolsStmt != nil {
+		if cerr := q.containerHasPreservedBoardPoolsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing containerHasPreservedBoardPoolsStmt: %w", cerr)
 		}
 	}
 	if q.containerOwnsCommandBatchStmt != nil {
@@ -11388,6 +11396,7 @@ type Queries struct {
 	consumeOrganizationInvitationStmt                           *sql.Stmt
 	consumeReservedInventoryPartStmt                            *sql.Stmt
 	containerControlsChildrenMatchStmt                          *sql.Stmt
+	containerHasPreservedBoardPoolsStmt                         *sql.Stmt
 	containerOwnsCommandBatchStmt                               *sql.Stmt
 	containsContainerIdentifiersStmt                            *sql.Stmt
 	controllerSoftwareVersionUploadedStmt                       *sql.Stmt
@@ -12793,6 +12802,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		consumeOrganizationInvitationStmt:                           q.consumeOrganizationInvitationStmt,
 		consumeReservedInventoryPartStmt:                            q.consumeReservedInventoryPartStmt,
 		containerControlsChildrenMatchStmt:                          q.containerControlsChildrenMatchStmt,
+		containerHasPreservedBoardPoolsStmt:                         q.containerHasPreservedBoardPoolsStmt,
 		containerOwnsCommandBatchStmt:                               q.containerOwnsCommandBatchStmt,
 		containsContainerIdentifiersStmt:                            q.containsContainerIdentifiersStmt,
 		controllerSoftwareVersionUploadedStmt:                       q.controllerSoftwareVersionUploadedStmt,

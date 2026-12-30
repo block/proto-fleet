@@ -9,6 +9,7 @@ type CheckboxProps = {
   className?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  ariaDescribedBy?: string;
 };
 
 function Checkbox({
@@ -18,12 +19,14 @@ function Checkbox({
   className = "",
   disabled = false,
   ariaLabel,
+  ariaDescribedBy,
 }: CheckboxProps): ReactElement {
   return (
     <div className={clsx(className, "relative h-[20px] w-[20px]")}>
       <input
         type="checkbox"
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         aria-checked={partiallyChecked ? "mixed" : checked}
         checked={checked}
         onChange={onChange}

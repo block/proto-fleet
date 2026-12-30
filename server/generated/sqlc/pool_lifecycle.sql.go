@@ -32,6 +32,32 @@ func (q *Queries) CompleteCoveredContainerPoolClears(ctx context.Context, transi
 	return err
 }
 
+const containerHasPreservedBoardPools = `-- name: ContainerHasPreservedBoardPools :one
+SELECT EXISTS (
+ SELECT 1 FROM pool_lifecycle_transition l
+ JOIN hosted_account_asset a ON a.organization_id=l.organization_id AND a.device_id=l.device_id
+  AND a.kind=l.asset_kind AND a.asset_id=l.asset_id AND a.revision=l.allocation_revision
+  AND a.client_id=l.owner_account_id AND a.subclient_id IS NULL
+ JOIN hashboard_installation i ON i.device_id=l.device_id AND i.hashboard_id=l.asset_id AND i.removed_at IS NULL
+ WHERE l.organization_id=$1 AND l.device_id=$2 AND l.asset_kind=7
+  AND l.reason='ownership' AND l.state='superseded' AND l.result_code='kept_device_pools'
+)
+`
+
+type ContainerHasPreservedBoardPoolsParams struct {
+	OrganizationID int64
+	DeviceID       int64
+}
+
+// A pending board clear must not expand to cover a sibling whose current
+// allocation preserved its pools. Ignore retired allocations and absent boards.
+func (q *Queries) ContainerHasPreservedBoardPools(ctx context.Context, arg ContainerHasPreservedBoardPoolsParams) (bool, error) {
+	row := q.queryRow(ctx, q.containerHasPreservedBoardPoolsStmt, containerHasPreservedBoardPools, arg.OrganizationID, arg.DeviceID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const createAutomaticPoolConfigurationOperation = `-- name: CreateAutomaticPoolConfigurationOperation :one
 INSERT INTO pool_configuration_operation(operation_id,organization_id,configuration_id,revision_id,actor_id,lifecycle_id)
 VALUES($1,$2,$3,$4,0,$5) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id, api_key_id

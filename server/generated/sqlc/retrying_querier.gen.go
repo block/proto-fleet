@@ -1388,6 +1388,18 @@ func (q *retryingQuerier) ContainerControlsChildrenMatch(ctx context.Context, ar
 	return result, err
 }
 
+func (q *retryingQuerier) ContainerHasPreservedBoardPools(ctx context.Context, arg ContainerHasPreservedBoardPoolsParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "ContainerHasPreservedBoardPools", func() error {
+		callResult, callErr := q.next.ContainerHasPreservedBoardPools(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ContainerOwnsCommandBatch(ctx context.Context, arg ContainerOwnsCommandBatchParams) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "ContainerOwnsCommandBatch", func() error {

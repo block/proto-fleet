@@ -706,9 +706,10 @@ site scope before writing the ledger and audit. New allocations require active
 eligible hardware and destination policy. Recall can release retained unavailable
 allocations. Assignment records a durable pool transition in the same transaction.
 The pool worker applies the destination owner’s default. If there is no default,
-Fleet clears device pools unless the host sets `keep_device_pools_if_no_default`
-when allocating to a client. Device writes happen after commit using
-normal physical fencing and readback. See [pool defaults](../docs/development/pool-defaults.md).
+Fleet clears device pools unless the host selects
+`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT` for a client allocation.
+Device writes happen after commit using normal physical fencing and readback.
+See [pool defaults](../docs/development/pool-defaults.md).
 
 `GetAccountDashboard` supplies the shared client/preview dashboard, with current
 scoped totals, allocated-site summaries and historical readings. Requests require

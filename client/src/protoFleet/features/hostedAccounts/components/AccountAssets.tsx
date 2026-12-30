@@ -64,12 +64,7 @@ const ASSETS_PAGE_SIZE = MINERS_PAGE_SIZE;
 const sortableColumns = new Set<AssetColumn>(["name", "model", "hashrate", "efficiency", "powerUsage", "temperature"]);
 
 const countLabel = (count: number) => formatListCountLabel(count, { singular: "asset", plural: "assets" });
-type Review = {
-  intent: AssetAssignmentIntent;
-  childId: string;
-  assets: AccountAsset[];
-  keepDevicePoolsIfNoDefault?: boolean;
-};
+type Review = { intent: AssetAssignmentIntent; childId: string; assets: AccountAsset[] };
 
 const AccountAssets = ({
   child,
@@ -432,7 +427,9 @@ const AccountAssets = ({
   const reviewTarget = children.find((child) => child.accountId === review?.childId);
   const reviewAssignment = () =>
     setReview({ intent: AssetAssignmentIntent.ASSIGN, childId: child?.accountId ?? "", assets: selectedAssets });
-  const reviewingAssignment = review?.intent === AssetAssignmentIntent.ASSIGN;
+  const reviewingAssignment =
+    review?.intent === AssetAssignmentIntent.ASSIGN ||
+    review?.intent === AssetAssignmentIntent.ASSIGN_KEEP_POOLS_IF_NO_DEFAULT;
   const reviewAction = reviewingAssignment ? "Allocate" : "Recall";
   const configurableColumns = useMemo(
     () => columnPreferences.columns.filter((column) => column.id !== "assignedAccount" || showAssignment),
@@ -1024,7 +1021,6 @@ const AccountAssets = ({
                   childAccountId: review.childId,
                   intent: review.intent,
                   assets: review.assets.map(reviewedAssetSelection),
-                  keepDevicePoolsIfNoDefault: review.keepDevicePoolsIfNoDefault,
                 });
               } catch (error) {
                 if (isStaleAssetSelection(error)) {
@@ -1072,7 +1068,10 @@ const AccountAssets = ({
                   options={children
                     .filter((child) => !child.suspended)
                     .map((child) => ({ value: child.accountId, label: child.name }))}
-                  onChange={(value) => setReview({ intent: review.intent, assets: review.assets, childId: value })}
+                  onChange={(value) => {
+                    if (value !== review.childId)
+                      setReview({ ...review, intent: AssetAssignmentIntent.ASSIGN, childId: value });
+                  }}
                 />
               )}
             </>
@@ -1091,10 +1090,7 @@ const AccountAssets = ({
           ) : null}
           {reviewingAssignment && account.depth === 0 ? (
             review.childId ? (
-              <AllocationPoolOption
-                checked={!!review.keepDevicePoolsIfNoDefault}
-                onChange={(keepDevicePoolsIfNoDefault) => setReview({ ...review, keepDevicePoolsIfNoDefault })}
-              />
+              <AllocationPoolOption intent={review.intent} onChange={(intent) => setReview({ ...review, intent })} />
             ) : null
           ) : (
             <p className="text-200 text-text-primary-50">

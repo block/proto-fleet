@@ -16,9 +16,11 @@ they reference. Changing the default does not reconfigure existing assignments.
 | Delegation to a subclient | Apply the subclient's captured default | Remove previous assignment and clear device pools |
 | Recall/unallocation | Apply the parent account's default, or operator default at the root | Remove previous assignment and clear device pools |
 
-The option starts unchecked for each host allocation. When selected, it sets
-`keep_device_pools_if_no_default` on `AssignAccountAssetsRequest`. If the client
-has no default, Fleet skips the clear for each selected miner and hashboard.
+The option starts unchecked for each host allocation. If the host selects it,
+Fleet sets `AssignAccountAssetsRequest.intent` to
+`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT`.
+The audit log records the intent. If the client has no default, Fleet skips the
+clear for each selected miner and hashboard.
 This keeps the existing pool and payout settings on each device. Verify the
 payout accounts before allocation. Fleet still retires the host's assignment.
 It does not copy configurations to the client library. A client with Change
@@ -58,9 +60,11 @@ has the same destination owner. If several pending policies cover that container
 preparation uses the newest valid captured policy and supersedes only older
 unclaimed requests. Later library default changes do not alter that capture,
 and accepted writes retain their normal execution and recovery protections.
-Mixed ownership with groups disabled leaves pool
-work waiting for mining groups to be enabled; Fleet does not activate groups
-automatically. Unknown mode, incomplete inventory, group capacity limits, custom
+If boards have different owners, Fleet waits for mining groups to be enabled.
+Even with a single owner, Fleet blocks an automatic container clear if the
+current allocation keeps pools on any installed board. When groups are enabled
+again, Fleet can clear only the boards that need it. Fleet does not enable
+groups automatically. Unknown mode, incomplete inventory, group capacity limits, custom
 group policies, and unresolved writes also prevent unsafe dispatch.
 
 Clearing removes both stored and runtime settings where the driver supports

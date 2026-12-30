@@ -650,7 +650,9 @@ func assetFilterOptions(rows []sqlc.ListHostedAccountAssetFilterOptionsRow) *pb.
 // container reconciliation are locked. Allocation determines pool ownership but
 // grants no user permission and dispatches no pool changes.
 func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, request *pb.AssignAccountAssetsRequest) error {
-	if len(request.Assets) == 0 || len(request.Assets) > 500 || (request.Intent != pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN && request.Intent != pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL) {
+	keepPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
+	assigning := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN || keepPools
+	if len(request.Assets) == 0 || len(request.Assets) > 500 || (!assigning && request.Intent != pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL) {
 		return fleeterror.NewInvalidArgumentError("invalid asset assignment")
 	}
 	// Bound the whole assignment, including waits between transaction attempts.
@@ -673,8 +675,7 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		if child.ParentID.Int64 != e.account.ID {
 			return denied()
 		}
-		assigning := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN
-		if request.KeepDevicePoolsIfNoDefault && (!assigning || e.account.Depth != 0) {
+		if keepPools && e.account.Depth != 0 {
 			return fleeterror.NewInvalidArgumentError("only host-to-client allocation can preserve device pools")
 		}
 		if assigning {
@@ -867,7 +868,7 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 				return err
 			}
 		}
-		if request.KeepDevicePoolsIfNoDefault {
+		if keepPools {
 			err = q.PreserveAllocatedDevicePools(ctx, sqlc.PreserveAllocatedDevicePoolsParams{
 				OrganizationID: orgID, OwnerAccountID: child.ID, SelectedAssets: allocationAssets,
 			})
@@ -879,11 +880,7 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		if err != nil {
 			return err
 		}
-		metadata := map[string]any{"child_account_id": child.AccountID, "intent": request.Intent.String(), "asset_count": len(leaves), "assets": request.Assets}
-		if request.KeepDevicePoolsIfNoDefault {
-			metadata["keep_device_pools_if_no_default"] = true
-		}
-		return audit(ctx, q, actor, e.account, "account_assets_assigned", metadata)
+		return audit(ctx, q, actor, e.account, "account_assets_assigned", map[string]any{"child_account_id": child.AccountID, "intent": request.Intent.String(), "asset_count": len(leaves), "assets": request.Assets})
 	})
 }
 

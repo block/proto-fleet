@@ -161,6 +161,8 @@ describe("Fleet account assignment", () => {
     expect(keepPools()).not.toBeChecked();
     await user.click(keepPools());
     expect(keepPools()).toBeChecked();
+    await chooseCustomer(user);
+    expect(keepPools()).toBeChecked();
     await user.click(dialog.getByRole("button", { name: "Allocate to client" }));
     await user.click(await screen.findByRole("option", { name: "Second client" }));
     expect(keepPools()).not.toBeChecked();
@@ -169,7 +171,7 @@ describe("Fleet account assignment", () => {
     await waitFor(() => expect(onAssigned).toHaveBeenCalledOnce());
     expect(calls.find((call) => call.method === "AssignAccountAssets")?.body).toMatchObject({
       childAccountId: secondId,
-      keepDevicePoolsIfNoDefault: true,
+      intent: "ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT",
     });
   });
 

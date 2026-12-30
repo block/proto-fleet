@@ -71,6 +71,7 @@ afterEach(() => {
 
 const accountId = "11111111-1111-4111-8111-111111111111";
 const childId = "22222222-2222-4222-8222-222222222222";
+const secondChildId = "33333333-3333-4333-8333-333333333333";
 const miner = create(AccountAssetSchema, {
   kind: MiningAssetKind.MINER,
   id: 1n,
@@ -159,7 +160,13 @@ function mount(
         },
         canManageAssignments: (mask & 16n) !== 0n,
         canViewAssignments: (mask & 24n) !== 0n,
-        children: (mask & 24n) !== 0n ? [{ accountId: childId, name: "East" }] : [],
+        children:
+          (mask & 24n) !== 0n
+            ? [
+                { accountId: childId, name: "East" },
+                { accountId: secondChildId, name: "West" },
+              ]
+            : [],
       }),
     ),
     assignAccountAssets: assignment,
@@ -273,6 +280,35 @@ describe("account mining asset allocation", () => {
     const dialog = screen.getByRole("dialog", { name: "Allocate 1 asset?" });
     expect(within(dialog).getByRole("button", { name: /Allocate to client/ })).toBeInTheDocument();
     expect(within(dialog).queryByText(/Customer/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the pool choice for the same client and resets it for a different client", async () => {
+    const { client, scope, rerenderAccount } = mount(31n, undefined, undefined, "", "assign");
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Select Miner One" }));
+    await user.click(screen.getByRole("button", { name: "Allocate selected" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const choose = async (name: string) => {
+      await user.click(dialog.getByRole("button", { name: "Allocate to client" }));
+      await user.click(await screen.findByRole("option", { name }));
+    };
+    await choose("East");
+    const keep = dialog.getByRole("checkbox", { name: /Keep current pools/ });
+    await user.click(keep);
+    await choose("East");
+    expect(keep).toBeChecked();
+    await choose("West");
+    expect(keep).not.toBeChecked();
+    await user.click(dialog.getByRole("button", { name: "Allocate 1 asset" }));
+    await waitFor(() =>
+      expect(client.assignAccountAssets).toHaveBeenCalledWith(
+        expect.objectContaining({
+          childAccountId: secondChildId,
+          intent: AssetAssignmentIntent.ASSIGN,
+        }),
+      ),
+    );
   });
 
   it("leaves the organization name out of root recall copy", async () => {

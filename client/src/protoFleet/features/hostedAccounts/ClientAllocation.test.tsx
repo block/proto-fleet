@@ -190,14 +190,14 @@ describe("customer allocation picker", () => {
     const review = within(await screen.findByRole("dialog", { name: "Allocate 1 asset?" }));
     const keepPools = review.getByRole("checkbox", { name: /Keep current pools/ });
     expect(keepPools).not.toBeChecked();
-    expect(review.getByText(/Fleet clears the current pools/)).toBeInTheDocument();
+    expect(keepPools).toHaveAccessibleDescription(/Fleet clears the current pools/);
     await user.click(keepPools);
-    expect(review.getByText(/payout account/)).toBeInTheDocument();
+    expect(keepPools).toHaveAccessibleDescription(/payout account/);
     await user.click(review.getByRole("button", { name: "Allocate 1 asset" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.find((call) => call.method === "AssignAccountAssets")?.body).toMatchObject({
       childAccountId: childId,
-      keepDevicePoolsIfNoDefault: true,
+      intent: "ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT",
     });
   });
 
