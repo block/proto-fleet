@@ -12,10 +12,15 @@ import (
 
 func rollbackEmptyPoolConfigurations(t *testing.T, conn *sql.DB) {
 	t.Helper()
-	down, err := migrations.Current.ReadFile("current/001128_shared_portal_hashboard_pools.down.sql")
-	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), string(down))
-	require.NoError(t, err)
+	for _, path := range []string{
+		"current/001132_shared_pool_allocation_copy.down.sql",
+		"current/001128_shared_portal_hashboard_pools.down.sql",
+	} {
+		down, err := migrations.Current.ReadFile(path)
+		require.NoError(t, err)
+		_, err = conn.ExecContext(t.Context(), string(down))
+		require.NoError(t, err)
+	}
 	rollbackEmptyActivationBoardIntent(t, conn)
 	rollbackEmptyActivationInventory(t, conn)
 	for _, path := range []string{
@@ -64,13 +69,11 @@ func restoreEmptyPoolConfigurations(t *testing.T, conn *sql.DB) {
 		"current/001082_internal_ct1_mining_group_guards.up.sql",
 		"current/001083_internal_mining_group_default_return.up.sql",
 		"current/001084_internal_mining_group_step_dispatch.up.sql",
+		"current/001098_internal_activation_pool_inventory.up.sql",
+		"current/001099_internal_activation_board_intent.up.sql",
+		"current/001128_shared_portal_hashboard_pools.up.sql",
+		"current/001132_shared_pool_allocation_copy.up.sql",
 	} {
-		up, err := migrations.Current.ReadFile(path)
-		require.NoError(t, err)
-		_, err = conn.ExecContext(t.Context(), string(up))
-		require.NoError(t, err)
-	}
-	for _, path := range []string{"current/001098_internal_activation_pool_inventory.up.sql", "current/001099_internal_activation_board_intent.up.sql", "current/001128_shared_portal_hashboard_pools.up.sql"} {
 		up, err := migrations.Current.ReadFile(path)
 		require.NoError(t, err)
 		_, err = conn.ExecContext(t.Context(), string(up))
@@ -95,6 +98,7 @@ func TestEmptyPoolConfigurationMigrationRoundTrip(t *testing.T) {
 		 AND to_regprocedure('ct1_hashboard_allocation_ready(bigint,bigint)') IS NOT NULL
 		 AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='container_mining_group_state' AND column_name='default_return')
 		 AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='pool_configuration_assignment' AND column_name='inherited_worker_name')
+		 AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='pool_configuration' AND column_name='allocation_source_revision_id')
 		 AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='hashboard' AND column_name='worker_name_mode')`).Scan(&restored))
 	require.True(t, restored, "historical fixtures must restore current workflow guards and worker metadata")
 	// A second rollback also checks that no functions or constraints were left

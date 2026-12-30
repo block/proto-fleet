@@ -259,10 +259,10 @@ func TestAllocationCopiesPreserveSeparateBatchesWithoutSettingDefault(t *testing
 		require.NoError(t, err)
 		require.True(t, current.AdoptedAt.Valid)
 		require.False(t, current.OperationID.Valid)
-		copy, err := repo.Get(ctx, q, scope, current.ConfigurationID)
+		clientCopy, err := repo.Get(ctx, q, scope, current.ConfigurationID)
 		require.NoError(t, err)
-		require.Equal(t, name, copy.Name)
-		require.False(t, copy.IsDefault)
+		require.Equal(t, name, clientCopy.Name)
+		require.False(t, clientCopy.IsDefault)
 	}
 	page, err := repo.List(ctx, q, scope, "", 10, false)
 	require.NoError(t, err)
