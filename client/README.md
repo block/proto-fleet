@@ -1305,7 +1305,9 @@ subclients. Its Name, Model, Status, Hashrate, Efficiency, Power, and Temp colum
 use Fleet's labels, widths, metric cells, and module coverage presentation.
 For equipment without a saved assignment, the **Pool configuration** column
 shows the primary pool address and username reported by the device. Select
-the entry to see the full URLs and backup pools. Expand a module with
+the entry to see the public URLs and backup pools. Fleet hides private
+parts of reported URLs. If Fleet shortens any URL, you cannot save the
+configuration to the library. Expand a module with
 **Mixed configurations** to check individual hashboards.
 
 Client members with **Change pools** and **Manage pool configurations** can

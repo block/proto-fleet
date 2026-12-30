@@ -341,6 +341,33 @@ it.each([
   expect(mocks.reviewRetry).not.toHaveBeenCalled();
 });
 
+it("blocks saving an incomplete URL from both device readings and manual checks", async () => {
+  mocks.accountId = "client";
+  const assignment = create(EquipmentAssignmentSchema, { deviceId: 38n });
+  const reading = (username: string) =>
+    create(CheckConfigurationResponseSchema, {
+      state: "device_configuration",
+      readbackAvailable: true,
+      reportedUrlRedacted: true,
+      reported: [
+        { url: "stratum+tcp://primary.example", username: "primary" },
+        { url: "stratum+tcp://backup.example", username },
+      ],
+    });
+  mocks.readDevicePools.mockResolvedValue({
+    readings: [{ target: { kind: "device", targetId: 38n }, reading: reading("batch.worker") }],
+  });
+  mocks.checkConfiguration.mockResolvedValue(reading("manual.worker"));
+  render(<OperationResults assignments={[assignment]} onOperationChange={vi.fn()} onDismiss={vi.fn()} />);
+  expect(await screen.findByText("batch.worker")).toBeVisible();
+  expect(screen.getByText(/Fleet hid part of a pool URL/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save to library" })).toBeDisabled();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText("manual.worker")).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled());
+  expect(screen.getByRole("button", { name: "Save to library" })).toBeDisabled();
+});
+
 it("requires client library permission and copies only the selected board's pool settings", async () => {
   mocks.accountId = "client";
   mocks.manage = false;

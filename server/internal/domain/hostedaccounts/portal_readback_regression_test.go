@@ -7,12 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	hostedpb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
+	poolpb "github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/miner/dto"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	poolhandler "github.com/block/proto-fleet/server/internal/handlers/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
@@ -164,6 +167,35 @@ func TestPortalReadbackPanicCompletesObservationAdmission(t *testing.T) {
 	var unfinished int
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM device_write_attempt WHERE device_id=$1 AND finished_at IS NULL`, f.controller).Scan(&unfinished))
 	require.Zero(t, unfinished, "a recovered read-only panic must not block future ownership transfer")
+}
+
+func TestPoolReadResponsesFlagRedactedBackupURL(t *testing.T) {
+	f := newPortalReadbackRegressionFixture(t, false)
+	ctx := f.accountContext(t)
+	handler := poolhandler.NewHandler(f.service)
+	target := &poolpb.RetryTarget{Kind: poolconfigurations.TargetInstallation, TargetId: f.boards[0].InstallationID}
+	const backup = "stratum+tcp://backup.example:3333"
+	group := &f.device.result.Groups[0]
+	group.Pools = append(group.Pools, sdk.MiningGroupPool{Priority: 1, Enabled: true, URL: backup, Username: "backup"})
+	for _, suffix := range []string{"", "/private", "?token=secret"} {
+		group.Pools[1].URL = backup + suffix
+		batch, err := handler.ReadDevicePools(ctx, connect.NewRequest(&poolpb.ReadDevicePoolsRequest{
+			AccountId: f.account.AccountID, Targets: []*poolpb.RetryTarget{target},
+		}))
+		require.NoError(t, err)
+		require.Len(t, batch.Msg.Readings, 1)
+		manual, err := handler.CheckConfiguration(ctx, connect.NewRequest(&poolpb.CheckConfigurationRequest{
+			AccountId: f.account.AccountID, Target: target,
+		}))
+		require.NoError(t, err)
+		for _, result := range []*poolpb.CheckConfigurationResponse{batch.Msg.Readings[0].Reading, manual.Msg} {
+			require.Len(t, result.Reported, 2)
+			require.Equal(t, backup, result.Reported[1].Url)
+			require.Equal(t, suffix != "", result.ReportedUrlRedacted)
+			require.False(t, result.UnsupportedPoolSettings)
+		}
+	}
+	require.Zero(t, f.device.writes)
 }
 
 func TestPortalReadbackRedactsLegacyPoolURLCredentials(t *testing.T) {

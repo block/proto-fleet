@@ -339,6 +339,11 @@ export const OperationResults = ({
                     reported={check.reported}
                     assigned={!!row.configurationId}
                   />
+                  {check.reportedUrlRedacted ? (
+                    <p className="text-200 text-text-primary-70">
+                      Fleet hid part of a pool URL. You cannot save an incomplete configuration to the library.
+                    </p>
+                  ) : null}
                   {check.unsupportedPoolSettings ? (
                     <p className="text-200 text-text-primary-70">
                       Fleet cannot save disabled pools or share weights to the library.
@@ -376,7 +381,7 @@ export const OperationResults = ({
                       <Button
                         variant="primary"
                         text="Save to library"
-                        disabled={mutation.busy || check?.unsupportedPoolSettings}
+                        disabled={mutation.busy || check?.unsupportedPoolSettings || check?.reportedUrlRedacted}
                         onClick={() => setCopy({ accountId, target: key, pools: copyablePools })}
                       />
                     ) : null}

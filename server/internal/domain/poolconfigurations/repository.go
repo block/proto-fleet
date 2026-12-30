@@ -91,9 +91,7 @@ func AdoptAllocationPools(ctx context.Context, q sqlc.Querier, client Principal,
 	if client.Scope.AccountID <= 0 {
 		return 0, fleeterror.NewInvalidArgumentError("pool allocation requires a client account")
 	}
-	if len(sources) == 0 {
-		return 0, nil
-	}
+	// An allocation can queue a client default even when there is nothing to copy.
 	if err := q.LockPoolConfigurationWriter(ctx, client.Scope.OrganizationID); err != nil {
 		return 0, err
 	}

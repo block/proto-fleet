@@ -34,11 +34,19 @@ func PublicPoolURL(raw string) string {
 	return u.Scheme + "://" + u.Host
 }
 
+// Public preserves the redaction signal when a manual check has already
+// removed private URL components before it reaches the response handler.
+func (p PoolReading) Public() PoolReading {
+	public := PublicPoolURL(p.URL)
+	p.URLRedacted = p.URLRedacted || public != p.URL
+	p.URL = public
+	return p
+}
+
 func PublicPoolReadings(pools []PoolReading) []PoolReading {
 	result := make([]PoolReading, len(pools))
 	for i, pool := range pools {
-		pool.URL = PublicPoolURL(pool.URL)
-		result[i] = pool
+		result[i] = pool.Public()
 	}
 	return result
 }

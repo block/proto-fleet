@@ -15,6 +15,7 @@ func TestCheckResponseRedactsDevicePoolURLs(t *testing.T) {
 	}}
 	response := checkResponse(result)
 	require.True(t, response.UnsupportedPoolSettings)
+	require.True(t, response.ReportedUrlRedacted)
 	require.Len(t, response.Reported, 2)
 	require.Equal(t, "stratum+tcp://pool.example:3333", response.Reported[0].Url)
 	require.Equal(t, "worker", response.Reported[0].Username)

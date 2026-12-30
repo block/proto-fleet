@@ -263,29 +263,52 @@ func TestKeepDevicePoolsRequiresHostPoolManagementForCredentialTransfer(t *testi
 }
 
 func TestPoolCopyRespectsMaintenanceFreeze(t *testing.T) {
-	for _, sync := range []bool{false, true} {
+	for _, tc := range []struct {
+		name                string
+		sync, clientDefault bool
+	}{
+		{name: "allocate with source"},
+		{name: "sync with source", sync: true},
+		{name: "allocate with client default", clientDefault: true},
+		{name: "sync without source", sync: true, clientDefault: true},
+	} {
 		intent := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
-		if sync {
+		if tc.sync {
 			intent = hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS
 		}
-		t.Run(intent.String(), func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newPoolStepUpFixture(t)
 			ctx := t.Context()
 			miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 			f.hostPools(t, "Private", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: miner, DeviceID: miner})
+			var existing int64
+			if tc.clientDefault {
+				// The default takes precedence, so there is no retained source to copy.
+				_, _, _, cipher, _ := poolFixture(t, f.fixture)
+				repo := poolconfigurations.NewRepository(cipher)
+				scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: f.account.ID}
+				config, err := db.WithTransaction(ctx, f.db, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+					return repo.Create(ctx, q, scope, poolOptions(nil))
+				})
+				require.NoError(t, err)
+				require.True(t, config.IsDefault)
+				existing = 1
+			}
 			var revision int64
-			if sync {
+			if tc.sync {
 				require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT, selected(5, miner, 0)))
 				revision = 1
 			}
 			require.NoError(t, sqlc.New(f.db).FreezePoolConfigurationWriters(ctx, f.org))
 			err := f.allocate(t, f.host, f.root, f.account.AccountID, intent, selected(5, miner, revision))
 			require.ErrorContains(t, err, "maintenance")
-			var copies, allocations int64
+			var copies, allocations, transitions int64
 			require.NoError(t, f.db.QueryRowContext(ctx, "SELECT count(*) FROM pool_configuration WHERE organization_id=$1 AND account_id=$2", f.org, f.account.ID).Scan(&copies))
-			require.Zero(t, copies)
+			require.Equal(t, existing, copies)
 			require.NoError(t, f.db.QueryRowContext(ctx, "SELECT count(*) FROM hosted_account_asset WHERE organization_id=$1 AND client_id=$2", f.org, f.account.ID).Scan(&allocations))
 			require.Equal(t, revision, allocations)
+			require.NoError(t, f.db.QueryRowContext(ctx, "SELECT count(*) FROM pool_lifecycle_transition WHERE device_id=$1 AND reason='ownership'", miner).Scan(&transitions))
+			require.Equal(t, revision, transitions)
 		})
 	}
 }

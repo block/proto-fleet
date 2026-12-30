@@ -365,6 +365,8 @@ message CheckConfigurationResponse {
   // Reported pools include disabled entries or share weights that the library
   // cannot preserve. Show the settings but do not offer to save them.
   bool unsupported_pool_settings = 7;
+  // Fleet removed part of at least one reported URL. Do not save this stack.
+  bool reported_url_redacted = 8;
 }
 
 // Read-only device batch. The server authorizes each target and shares one
