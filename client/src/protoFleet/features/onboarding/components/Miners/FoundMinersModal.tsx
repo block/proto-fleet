@@ -1,8 +1,8 @@
 import { Dispatch, SetStateAction, useCallback, useMemo, useState } from "react";
 import { fleetSourceLabel, foundSummary } from "./foundMinersLabels";
 import { createFoundMinersModelFilter, filterFoundMinerByModel } from "./foundMinersModelFilter";
+import type { DiscoveryDevice } from "./types";
 import { DeviceClass } from "@/protoFleet/api/generated/common/v1/common_pb";
-import { Device } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
 import { type FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import ListPagination from "@/protoFleet/components/ListPagination";
 import { sizes, variants } from "@/shared/components/Button";
@@ -10,54 +10,98 @@ import List from "@/shared/components/List";
 import Filters from "@/shared/components/List/Filters";
 import { ActiveFilters } from "@/shared/components/List/Filters/types";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 import { countLabel } from "@/shared/utils/countLabel";
 
-type FoundMinerRow = Device & { source: string };
+type FoundMinerRow = DiscoveryDevice & { source: string; scanLabel?: string };
 
 const PAGE_SIZE = 100;
-
-const activeCols = ["model", "ipAddress", "source"] as (keyof FoundMinerRow)[];
 
 const minerColTitles = {
   model: "Model",
   ipAddress: "IP address",
   source: "Source",
-} as {
-  [key in (typeof activeCols)[number]]: string;
+};
+type FoundColumn = keyof typeof minerColTitles;
+const activeCols: FoundColumn[] = ["model", "ipAddress", "source"];
+const phoneCols: FoundColumn[] = ["model"];
+
+const renderModel = (item: FoundMinerRow) => (
+  <div className="wrap-anywhere">
+    {item.deviceClass === DeviceClass.CONTAINER ? "Proto Container" : item.model}
+    <div className="text-200 text-text-primary-70">{item.deviceIdentifier}</div>
+    {item.scanLabel ? <div className="text-200">{item.scanLabel}</div> : null}
+    {item.authenticationNeeded ? <div className="text-200">Authentication needed</div> : null}
+  </div>
+);
+
+const renderAddresses = (item: FoundMinerRow) => {
+  const addresses = new Set(
+    [item.ipAddress, ...(item.endpoints ?? []).map((endpoint) => endpoint.host)].filter(Boolean),
+  );
+  return addresses.size
+    ? [...addresses].map((address) => (
+        <div className="wrap-anywhere" key={address}>
+          {address}
+        </div>
+      ))
+    : INACTIVE_PLACEHOLDER;
 };
 
+const renderSource = (item: FoundMinerRow) => (
+  <div className="wrap-anywhere">
+    {item.source}
+    {item.lastSeen ? (
+      <div className="text-200 text-text-primary-70">
+        Last seen: <time dateTime={item.lastSeen.toISOString()}>{item.lastSeen.toLocaleString()}</time>
+      </div>
+    ) : null}
+  </div>
+);
+
 const colConfig = {
-  source: { width: "w-full pr-3" },
+  source: { width: "w-full pr-3", allowWrap: true, component: renderSource },
+  model: { width: "w-full pr-10", allowWrap: true, component: renderModel },
+  ipAddress: { width: "w-full pr-10", allowWrap: true, component: renderAddresses },
+};
+
+const phoneColConfig = {
   model: {
-    width: "w-full pr-10",
-    // Relabel a container row's model cell to "Proto Container" so no raw code
-    // name ("CU1") leaks into the discovery table, matching the group label and
-    // the model filter option. Non-container rows keep their raw model string.
-    // Filtering/sorting still key off the untouched `miner.model` field.
-    component: (item: FoundMinerRow) => (item.deviceClass === DeviceClass.CONTAINER ? "Proto Container" : item.model),
-  },
-  ipAddress: {
-    width: "w-full pr-10",
+    width: "w-full",
+    allowWrap: true,
+    component: (item: FoundMinerRow) => (
+      <>
+        {renderModel(item)}
+        <div data-testid="ipAddress">{renderAddresses(item)}</div>
+        {renderSource(item)}
+      </>
+    ),
   },
 };
 
 type FoundMinersModalProps = {
   open?: boolean;
-  miners: Device[];
+  miners: DiscoveryDevice[];
+  selectable?: boolean;
+  viewingStored?: boolean;
   deselectedMinerIds: ReadonlySet<string>;
   fleetNodes?: FleetNodeItem[];
-  setDeselectedMiners: Dispatch<SetStateAction<Device["deviceIdentifier"][]>>;
+  setDeselectedMiners: Dispatch<SetStateAction<string[]>>;
   onDismiss: () => void;
 };
 
 const FoundMinersModal = ({
   open,
   miners,
+  selectable = true,
+  viewingStored = false,
   deselectedMinerIds,
   fleetNodes,
   setDeselectedMiners,
   onDismiss,
 }: FoundMinersModalProps) => {
+  const { isPhone } = useWindowDimensions();
   const [page, setPage] = useState(0);
   const [activeFilters, setActiveFilters] = useState<ActiveFilters>({
     buttonFilters: [],
@@ -93,13 +137,18 @@ const FoundMinersModal = ({
 
   const currentPage = Math.min(page, Math.max(0, Math.ceil(filteredMiners.length / PAGE_SIZE) - 1));
   const pageStart = currentPage * PAGE_SIZE;
+  const hasRetained = miners.some((miner) => miner.retained);
   const pageMiners = useMemo(() => {
     const nodes = new Map(fleetNodes?.map((node) => [node.fleetNodeId, node.name]));
     return filteredMiners.slice(pageStart, pageStart + PAGE_SIZE).map((miner) => {
       const id = miner.fleetNodeId.toString();
-      return { ...miner, source: fleetSourceLabel(id, nodes.get(id)) };
+      return {
+        ...miner,
+        source: !fleetNodes && id !== "0" ? "Fleet Node" : fleetSourceLabel(id, nodes.get(id)),
+        scanLabel: hasRetained ? (miner.retained ? "Retained from an earlier scan" : "Seen this scan") : undefined,
+      };
     });
-  }, [filteredMiners, fleetNodes, pageStart]);
+  }, [filteredMiners, fleetNodes, pageStart, hasRetained]);
   const filteredIds = useMemo(() => new Set(filteredMiners.map((miner) => miner.deviceIdentifier)), [filteredMiners]);
   const deviceGroups = [
     { label: "Containers", items: pageMiners.filter((device) => device.deviceClass === DeviceClass.CONTAINER) },
@@ -122,8 +171,9 @@ const FoundMinersModal = ({
       onDismiss={onDismiss}
       size="large"
       divider={false}
-      title={summaryTitle}
-      description="Selected devices will be added to your fleet."
+      title={viewingStored ? "Stored devices" : hasRetained ? "Discovery results" : summaryTitle}
+      dialogLabel="Review devices"
+      description={selectable ? "Selected devices will be added to your fleet." : undefined}
       className="flex !h-[calc(100dvh-(--spacing(32)))] max-h-[calc(100dvh-(--spacing(32)))] flex-col !overflow-hidden phone:!h-[calc(100dvh-theme(spacing.10))] phone:max-h-[calc(100dvh-theme(spacing.10))]"
       bodyClassName="flex min-h-0 flex-1 flex-col"
       buttons={[
@@ -152,13 +202,13 @@ const FoundMinersModal = ({
             return (
               <section key={label} aria-label={label}>
                 <h3 className="px-3 py-2 text-emphasis-300">{label}</h3>
-                <List<FoundMinerRow, FoundMinerRow["deviceIdentifier"]>
-                  activeCols={activeCols}
-                  colTitles={minerColTitles}
-                  colConfig={colConfig}
+                <List<FoundMinerRow, string, FoundColumn>
+                  activeCols={isPhone ? phoneCols : activeCols}
+                  colTitles={isPhone ? { ...minerColTitles, model: "Device" } : minerColTitles}
+                  colConfig={isPhone ? phoneColConfig : colConfig}
                   items={group}
                   itemKey="deviceIdentifier"
-                  itemSelectable
+                  itemSelectable={selectable}
                   preserveOffPageSelection
                   customSelectedItems={group
                     .filter((miner) => !deselectedMinerIds.has(miner.deviceIdentifier))
@@ -187,11 +237,13 @@ const FoundMinersModal = ({
           onNext={() => setPage(currentPage + 1)}
           className="py-3"
         />
-        <ModalSelectAllFooter
-          label={`${countLabel(selectedCount, "device")} selected`}
-          onSelectAll={() => updateSelection(filteredIds, () => true)}
-          onSelectNone={() => updateSelection(filteredIds, () => false)}
-        />
+        {selectable ? (
+          <ModalSelectAllFooter
+            label={`${countLabel(selectedCount, "device")} selected`}
+            onSelectAll={() => updateSelection(filteredIds, () => true)}
+            onSelectNone={() => updateSelection(filteredIds, () => false)}
+          />
+        ) : null}
       </div>
     </Modal>
   );

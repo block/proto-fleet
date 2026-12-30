@@ -5,7 +5,7 @@ import { BasePage } from "./base";
 
 const SHORT_CLOSE_TIMEOUT = Math.floor(DEFAULT_TIMEOUT / 6);
 const NETWORK_SCAN_SUMMARY =
-  /^(?:(?:\d+ containers?(?: and \d+ miners?)?|\d+ miners?) found on your network|No devices found)$/;
+  /^(?:(?:\d+ containers?(?: and \d+ miners?)?|\d+ miners?) (?:found on your network|available to add)|No (?:new )?devices found)$/;
 
 export class AddMinersPage extends BasePage {
   getRemoteNetworkPrerequisite(): Locator {
@@ -42,8 +42,11 @@ export class AddMinersPage extends BasePage {
 
   private continueWithMinersButton(minerCount?: number) {
     return minerCount === undefined
-      ? this.page.getByRole("button", { name: /Continue with \d+ miner(s)?/ }).first()
-      : this.page.getByRole("button", { name: `Continue with ${minerCount} miners`, exact: true });
+      ? this.page.getByRole("button", { name: /^Continue with \d+ (?:miners?|devices?)$/ })
+      : this.page.getByRole("button", {
+          name: `Continue with ${minerCount} ${minerCount === 1 ? "miner" : "miners"}`,
+          exact: true,
+        });
   }
 
   private async clickRescanNetwork() {
@@ -104,7 +107,8 @@ export class AddMinersPage extends BasePage {
   async getMinerRowByIp(ipAddress: string): Promise<Locator> {
     return this.page
       .getByTestId("modal")
-      .locator(`//tr[child::*[@data-testid="ipAddress" and descendant::text()='${ipAddress}']]`);
+      .getByTestId("list-row")
+      .filter({ has: this.page.getByTestId("ipAddress").getByText(ipAddress, { exact: true }) });
   }
 
   async clickMinerCheckbox(ipAddress: string) {
@@ -157,9 +161,9 @@ export class AddMinersPage extends BasePage {
 
       expect(await scanningButton.isVisible().catch(() => false)).toBe(false);
       expect(await foundMinersHeading.isVisible().catch(() => false)).toBe(true);
-      const noDevices = await this.page.getByText("No devices found", { exact: true }).isVisible();
-      expect(await continueButton.isVisible().catch(() => false)).toBe(!noDevices);
-      if (!noDevices) {
+      const noCandidates = await this.page.getByText(/^No (?:new )?devices found$/).isVisible();
+      expect(await continueButton.isVisible().catch(() => false)).toBe(!noCandidates);
+      if (!noCandidates) {
         expect(await foundMinersList.isVisible().catch(() => false)).toBe(true);
       }
 
@@ -210,7 +214,7 @@ export class AddMinersPage extends BasePage {
 
   async getFoundMinersCount(): Promise<number> {
     const summary = await this.page.getByText(NETWORK_SCAN_SUMMARY).innerText();
-    const match = summary.match(/(\d+) miners? found on your network/);
+    const match = summary.match(/(\d+) miners?\b/);
     return match ? Number.parseInt(match[1], 10) : 0;
   }
 
@@ -240,8 +244,7 @@ export class AddMinersPage extends BasePage {
     await expect(firstMinerRow).toContainText(PROTO_RIG_DISPLAY_NAME);
     await expect(firstMinerRow).toContainText("1 miner");
 
-    const continueButton = this.page.getByRole("button", { name: "Continue with 1 miners" });
-    await expect(continueButton).toBeVisible();
+    await expect(this.continueWithMinersButton(1)).toBeVisible();
   }
 
   async validateValidationErrorDialogIsVisible() {

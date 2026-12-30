@@ -1,22 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
+import { discoveryBlockedReason } from "./getNodeDisplayStatus";
+import NodeRefreshStatus from "./NodeRefreshStatus";
+import type { NodeScan } from "./useNodeDiscovery";
 import { isDefinitivePairRejection } from "@/protoFleet/api/fleetNodePairingErrors";
 import { PairingStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type {
   DevicePairingResult,
   FleetNodeDiscoveredDevice,
 } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
-import { DeviceSchema, DiscoverRequestSchema } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
+import { DeviceSchema } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
 import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import { useFleetNodes } from "@/protoFleet/api/useFleetNodes";
 import Miners from "@/protoFleet/features/onboarding/components/Miners/Miners";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
+import { Alert } from "@/shared/assets/icons";
 import Button, { variants } from "@/shared/components/Button";
+import Callout from "@/shared/components/Callout";
 
 const DISCOVERED_PAGE_SIZE = 100;
 const MAX_PAIRING_SELECTION = 1024;
 
 interface FindNodeMinersModalProps {
   node: FleetNodeItem;
+  scan?: NodeScan;
+  onRunDiscovery: () => void;
+  lastRefresh?: Date;
+  onRetry?: () => void;
   canPair: boolean;
   blockedPairingIdentifiers: string[];
   settledPairingRevision: number;
@@ -25,11 +35,14 @@ interface FindNodeMinersModalProps {
   onPairingStarted: (identifiers: string[]) => void;
   onPairingCompleted: (identifiers: string[]) => void;
   onPairingSettledAfterDismiss: () => void;
-  scanOnNode: ReturnType<typeof useFleetNodes>["discoverOnFleetNode"];
 }
 
 const FindNodeMinersModal = ({
   node,
+  scan,
+  onRunDiscovery,
+  lastRefresh,
+  onRetry,
   canPair,
   blockedPairingIdentifiers,
   settledPairingRevision,
@@ -38,28 +51,43 @@ const FindNodeMinersModal = ({
   onPairingStarted,
   onPairingCompleted,
   onPairingSettledAfterDismiss,
-  scanOnNode,
 }: FindNodeMinersModalProps) => {
   const { listFleetNodeDiscoveredDevices, pairDiscoveredDevicesOnFleetNode } = useFleetNodes();
   const [discovered, setDiscovered] = useState<FleetNodeDiscoveredDevice[]>([]);
   const [nextCursor, setNextCursor] = useState(0n);
   const [pairResults, setPairResults] = useState<DevicePairingResult[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [isScanning, setIsScanning] = useState(false);
+  const [loaded, setLoaded] = useState<{ scan?: NodeScan; failed?: boolean }>();
   const [isPairing, setIsPairing] = useState(false);
   const [error, setError] = useState("");
-  const [warning, setWarning] = useState("");
+  const blockedReason = discoveryBlockedReason(node);
+  const scanAvailable = !blockedReason && !onRetry;
+  const completedScan = scan?.pending ? undefined : scan;
+  // Read stored candidates on entry and after each completed stream, even
+  // after an error. Do not pair from a page that predates that stream.
+  const needsRead = !loaded || (!scan?.pending && loaded.scan !== completedScan);
+  const isScanning = !!scan?.pending || (!!scan && needsRead);
+  const canAddMiners = canPair && scanAvailable && !loaded?.failed;
   const discoveredGenerationRef = useRef(0);
   const mountedRef = useRef(true);
   const loadedPagesRef = useRef(1);
   const lastSettledPairingRevisionRef = useRef(settledPairingRevision);
   const blockedIdentifiers = useMemo(() => new Set(blockedPairingIdentifiers), [blockedPairingIdentifiers]);
+  // The stream includes existing matches. The stored list omits those devices
+  // except when the node can retry authentication.
+  const existing = useMemo(() => {
+    const ids = new Set(scan?.alreadyPaired);
+    for (const device of discovered) {
+      if (device.pairingStatus === "AUTHENTICATION_NEEDED") ids.delete(device.deviceIdentifier);
+    }
+    return ids;
+  }, [discovered, scan]);
   const foundMiners = useMemo(
     () =>
       discovered
-        .filter((device) => !blockedIdentifiers.has(device.deviceIdentifier))
-        .map((device) =>
-          create(DeviceSchema, {
+        .filter(({ deviceIdentifier }) => !blockedIdentifiers.has(deviceIdentifier) && !existing.has(deviceIdentifier))
+        .map((device) => ({
+          ...create(DeviceSchema, {
             deviceIdentifier: device.deviceIdentifier,
             fleetNodeId: BigInt(node.fleetNodeId),
             ipAddress: device.ipAddress,
@@ -70,9 +98,13 @@ const FindNodeMinersModal = ({
             manufacturer: device.manufacturer,
             firmwareVersion: device.firmwareVersion,
             deviceClass: device.deviceClass,
+            endpoints: device.endpoints,
           }),
-        ),
-    [blockedIdentifiers, discovered, node.fleetNodeId],
+          retained: !!scan && !scan.seen.has(device.deviceIdentifier),
+          lastSeen: device.lastSeen ? timestampToDate(device.lastSeen) : undefined,
+          authenticationNeeded: device.pairingStatus === "AUTHENTICATION_NEEDED",
+        })),
+    [blockedIdentifiers, discovered, existing, node.fleetNodeId, scan],
   );
 
   const refresh = useCallback(
@@ -122,59 +154,35 @@ const FindNodeMinersModal = ({
     }
   };
 
-  const scan = useCallback(async () => {
-    setError("");
-    setWarning("");
-    setIsScanning(true);
-    let scanFailed = false;
-    try {
-      await scanOnNode(
-        node.fleetNodeId,
-        create(DiscoverRequestSchema, { mode: { case: "networkScan", value: { useFleetNodeLocalSubnet: true } } }),
-        (response) => {
-          if (!mountedRef.current) return;
-          if (response.warning) setWarning(response.warning);
-        },
-      );
-    } catch (err) {
-      scanFailed = true;
-      if (mountedRef.current) setError(err instanceof Error ? err.message : "Discovery failed.");
-    } finally {
-      if (mountedRef.current) {
-        try {
-          await refresh();
-          if (mountedRef.current && !scanFailed) setError("");
-        } catch (err) {
-          if (mountedRef.current && !scanFailed) {
-            setError(err instanceof Error ? err.message : "Failed to load discovered miners.");
-          }
-        } finally {
-          if (mountedRef.current) setIsScanning(false);
-        }
-      }
-    }
-  }, [scanOnNode, node.fleetNodeId, refresh]);
-
   useEffect(() => {
-    let active = true;
     const generationRef = discoveredGenerationRef;
     mountedRef.current = true;
-    void Promise.resolve().then(() => {
-      if (!active) return;
-      void refresh().catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load discovered miners.");
-      });
-      void scan();
-    });
     return () => {
-      active = false;
       mountedRef.current = false;
       generationRef.current++;
     };
-  }, [refresh, scan]);
+  }, []);
 
   useEffect(() => {
-    if (settledPairingRevision === lastSettledPairingRevisionRef.current || isScanning || isPairing) return;
+    if (!needsRead) return;
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      try {
+        const applied = await refresh(true);
+        if (active && applied) setLoaded({ scan: completedScan });
+      } catch {
+        if (active) setLoaded({ scan: completedScan, failed: true });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [completedScan, needsRead, refresh]);
+
+  useEffect(() => {
+    if (settledPairingRevision === lastSettledPairingRevisionRef.current || needsRead || isScanning || isPairing)
+      return;
     void refresh(true)
       .then((applied) => {
         if (applied) lastSettledPairingRevisionRef.current = settledPairingRevision;
@@ -182,14 +190,17 @@ const FindNodeMinersModal = ({
       .catch((err) => {
         if (mountedRef.current) setError(err instanceof Error ? err.message : "Failed to load discovered miners.");
       });
-  }, [settledPairingRevision, isScanning, isPairing, refresh]);
+  }, [settledPairingRevision, needsRead, isScanning, isPairing, refresh]);
 
   const pairSelected = async (selected: string[]) => {
     if (
-      !canPair ||
+      !canAddMiners ||
+      isScanning ||
+      needsRead ||
+      isPairing ||
       selected.length === 0 ||
       selected.length > MAX_PAIRING_SELECTION ||
-      selected.some((identifier) => blockedIdentifiers.has(identifier))
+      selected.some((identifier) => blockedIdentifiers.has(identifier) || existing.has(identifier))
     )
       return;
     setError("");
@@ -266,28 +277,47 @@ const FindNodeMinersModal = ({
         initialStep="pairing"
         foundMiners={foundMiners}
         fleetNodes={[node]}
+        nodeFinder={{
+          name: node.name,
+          hasScanned: !!scan,
+          existingCount: existing.size,
+          readState: needsRead ? "loading" : loaded.failed ? "failed" : "ready",
+        }}
+        warnings={scan?.warnings}
         scanDiscoveryPending={isScanning}
         manualDiscoveryPending={false}
         pairingPending={isPairing}
         networkInfoPending={false}
-        scanAvailable={Boolean(node.controlStreamConnected && !node.commandProtocolUpgradeRequired)}
-        canAddMiners={Boolean(canPair && !isScanning && !isPairing)}
+        scanAvailable={scanAvailable}
+        canAddMiners={canAddMiners}
         allowDismissWhilePairing
         maxSelectedMiners={MAX_PAIRING_SELECTION}
         onCancelScan={onDismiss}
         onManualDiscover={() => undefined}
         onContinue={(identifiers) => void pairSelected(identifiers)}
-        onRescan={() => void scan()}
+        onRescan={() => {
+          if (!scanAvailable || isScanning || isPairing || needsRead) return;
+          setError("");
+          onRunDiscovery();
+        }}
         notice={
           <>
+            {onRetry ? <NodeRefreshStatus lastRefresh={lastRefresh} onRetry={onRetry} /> : null}
+            {blockedReason ? <p className="mb-4 text-300">{blockedReason}</p> : null}
+            {loaded?.failed && !needsRead ? (
+              <div role="alert" className="mb-4">
+                <Callout
+                  intent="warning"
+                  prefixIcon={<Alert />}
+                  title="Could not load stored devices."
+                  buttonText="Retry"
+                  buttonOnClick={() => setLoaded(undefined)}
+                />
+              </div>
+            ) : null}
             {error ? (
               <div role="alert" className="mb-4 text-300 text-intent-critical-fill">
                 {error}
-              </div>
-            ) : null}
-            {warning ? (
-              <div role="status" className="mb-4 text-300 text-intent-warning-fill">
-                Discovery incomplete: {warning}
               </div>
             ) : null}
             {blockedPairingIdentifiers.length > 0 ? (
@@ -304,7 +334,7 @@ const FindNodeMinersModal = ({
             variant={variants.textOnly}
             text={"Load next " + DISCOVERED_PAGE_SIZE}
             loading={isLoadingMore}
-            disabled={isScanning || isPairing}
+            disabled={isScanning || isPairing || !!loaded?.failed}
             onClick={() => void loadMore()}
           />
         ) : null}

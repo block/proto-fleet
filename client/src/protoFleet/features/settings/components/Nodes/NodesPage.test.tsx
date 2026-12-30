@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import NodesPage from "./NodesPage";
+import { DeviceClass } from "@/protoFleet/api/generated/common/v1/common_pb";
 import { PairingStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import {
   DevicePairingResultSchema,
@@ -13,6 +14,7 @@ import {
   FleetNodeEnrollmentStatus,
   FleetNodeHARole,
 } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
+import { DiscoverResponseSchema } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
 import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import type { ColConfig, ColTitles, ListAction, ListActionValue } from "@/shared/components/List/types";
@@ -522,7 +524,7 @@ describe("NodesPage", () => {
     await waitFor(() => expect(revokeFleetNodeMock).toHaveBeenCalledWith("7", "11"));
   });
 
-  it("opens the selected Node's finder from its details", async () => {
+  it("opens only the stored candidates until the operator selects Run discovery", async () => {
     permissionsMock.current = ["fleetnode:read", "fleetnode:manage", "miner:pair"];
     renderNodesPage();
 
@@ -531,6 +533,10 @@ describe("NodesPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find miners" }));
     expect(screen.queryByTestId("node-details-modal")).not.toBeInTheDocument();
     expect(screen.getByText("Add miners")).toBeInTheDocument();
+    expect(await screen.findByText("No stored devices on node-01")).toBeVisible();
+    expect(discoverOnFleetNodeMock).not.toHaveBeenCalled();
+    expect(pairDiscoveredDevicesOnFleetNodeMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Run discovery" }));
     await waitFor(() =>
       expect(discoverOnFleetNodeMock).toHaveBeenCalledWith(
         "7",
@@ -543,28 +549,24 @@ describe("NodesPage", () => {
 
   it("reattaches to a running Node scan after closing and reopening the finder", async () => {
     permissionsMock.current = ["fleetnode:read", "fleetnode:manage", "miner:pair"];
-    let finishScan: (() => void) | undefined;
-    let scanFinished = false;
-    discoverOnFleetNodeMock.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          finishScan = () => {
-            scanFinished = true;
-            resolve();
-          };
-        }),
-    );
-    listFleetNodeDiscoveredDevicesMock.mockImplementation(async () => ({
-      devices: scanFinished
-        ? [create(FleetNodeDiscoveredDeviceSchema, { deviceIdentifier: "miner-2", ipAddress: "192.168.1.2" })]
-        : [],
+    const pending = createDeferred();
+    discoverOnFleetNodeMock.mockImplementation((_id, _request, update) => {
+      update(create(DiscoverResponseSchema, { devices: [{ deviceIdentifier: "ct1" }], warning: "One range failed." }));
+      return pending.promise;
+    });
+    listFleetNodeDiscoveredDevicesMock.mockResolvedValue({
+      devices: [
+        create(FleetNodeDiscoveredDeviceSchema, { deviceIdentifier: "ct1", deviceClass: DeviceClass.CONTAINER }),
+      ],
       nextCursor: 0n,
-    }));
+    });
     renderNodesPage();
 
     await screen.findByText("node-01");
     fireEvent.click(screen.getByRole("button", { name: "View node-01" }));
     fireEvent.click(screen.getByRole("button", { name: "Find miners" }));
+    await screen.findByText("Stored devices on node-01");
+    fireEvent.click(screen.getByRole("button", { name: "Run discovery" }));
     await waitFor(() => expect(discoverOnFleetNodeMock).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole("button", { name: "Close add miners" }));
@@ -572,10 +574,14 @@ describe("NodesPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find miners" }));
     await waitFor(() => expect(listFleetNodeDiscoveredDevicesMock).toHaveBeenCalledTimes(2));
     expect(discoverOnFleetNodeMock).toHaveBeenCalledTimes(1);
-
-    await act(async () => finishScan?.());
-
-    expect(await screen.findByRole("button", { name: "Continue with 1 miners" })).toBeInTheDocument();
+    const proceed = await screen.findByTestId("add-miners-continue");
+    expect(proceed).toBeDisabled();
+    fireEvent.click(proceed);
+    expect(pairDiscoveredDevicesOnFleetNodeMock).not.toHaveBeenCalled();
+    await act(async () => pending.resolve());
+    expect(screen.getByRole("alert")).toHaveTextContent("One range failed.");
+    expect(screen.getByTestId("add-miners-continue")).toBeEnabled();
+    expect(listFleetNodeDiscoveredDevicesMock).toHaveBeenCalledTimes(3);
     expect(discoverOnFleetNodeMock).toHaveBeenCalledTimes(1);
   });
 
@@ -587,6 +593,8 @@ describe("NodesPage", () => {
     await screen.findByText("node-01");
     fireEvent.click(screen.getByRole("button", { name: "View node-01" }));
     fireEvent.click(screen.getByRole("button", { name: "Find miners" }));
+    await screen.findByText("No stored devices on node-01");
+    fireEvent.click(screen.getByRole("button", { name: "Run discovery" }));
     await waitFor(() => expect(discoverOnFleetNodeMock).toHaveBeenCalledTimes(1));
     const signal = discoverOnFleetNodeMock.mock.calls[0][3] as AbortSignal;
     expect(signal.aborted).toBe(false);

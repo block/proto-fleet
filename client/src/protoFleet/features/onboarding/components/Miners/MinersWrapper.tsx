@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import Miners from "./Miners";
-import { type MinerDiscoveryMode, type RemoteDiscoveryReadiness } from "./types";
+import type { DiscoveryDevice, MinerDiscoveryMode, RemoteDiscoveryReadiness } from "./types";
+import { DeviceClass } from "@/protoFleet/api/generated/common/v1/common_pb";
 import { DeviceIdentifierListSchema } from "@/protoFleet/api/generated/common/v1/device_selector_pb";
 import { DeviceSelectorSchema } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import {
-  Device,
   DiscoverRequest,
   DiscoverRequestSchema,
   PairRequestSchema,
@@ -54,6 +54,7 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
   const { discover, pairingPending, pair } = useMinerPairing();
   const { listFleetNodes } = useFleetNodes();
   const canPairMiners = useHasPermission("miner:pair");
+  const canAddMiners = mode === "onboarding" || canPairMiners;
   const canReadFleetNodes = useHasPermission("fleetnode:read");
   const [fleetNodes, setFleetNodes] = useState<FleetNodeItem[]>([]);
   const { importPending: foremanImportPending, importFromForeman, completeImport } = useForemanImport();
@@ -64,7 +65,8 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
   const loadingToastIds = useRef<number[]>([]);
   const foremanCredsRef = useRef<{ apiKey: string; clientId: string } | null>(null);
 
-  const [foundMiners, setFoundMiners] = useState<Device[]>([]);
+  const [foundMiners, setFoundMiners] = useState<DiscoveryDevice[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [lastDiscoveryMode, setLastDiscoveryMode] = useState<string>(minerDiscoveryModes.scan);
   const [lastManualTargets, setLastManualTargets] = useState<ManualDiscoveryTargets | null>(null);
   const [remoteDiscoveryReadiness, setRemoteDiscoveryReadiness] = useState<RemoteDiscoveryReadiness>("none");
@@ -143,37 +145,17 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
   }, []);
 
   const { refetch } = useOnboardedStatus();
-  // Retain earlier discoveries while refreshing miners returned by later scans.
-  const processDiscoveredMiners = useCallback(
-    (devices: Device[]) => {
-      setFoundMiners((prevMiners) => {
-        if (devices.length === 0) return prevMiners;
-
-        // Add Miners excludes existing pairings. Onboarding keeps them so its
-        // existing authentication-recovery flow remains unchanged.
-        const eligibleDevices: Device[] = [];
-        const pairedIdentifiers = new Set<string>();
-        for (const device of devices) {
-          if (mode === "pairing" && device.alreadyPaired) {
-            pairedIdentifiers.add(device.deviceIdentifier);
-          } else {
-            eligibleDevices.push(device);
-          }
-        }
-        const miners = prevMiners.filter((miner) => !pairedIdentifiers.has(miner.deviceIdentifier));
-        const indices = new Map(miners.map((miner, index) => [miner.deviceIdentifier, index]));
-        for (const device of eligibleDevices) {
-          const id = device.deviceIdentifier;
-          const index = id ? indices.get(id) : undefined;
-          if (index === undefined) {
-            if (id) indices.set(id, miners.length);
-            miners.push(device);
-          } else {
-            miners[index] = device;
-          }
-        }
-        return miners;
-      });
+  // One manual run can include several requests. Reset provenance only once.
+  const beginDiscovery = useCallback(
+    (keepResults: boolean) => {
+      setWarnings([]);
+      setFoundMiners((previous) =>
+        keepResults
+          ? previous
+              .filter((device) => device.deviceIdentifier && (mode === "onboarding" || !device.alreadyPaired))
+              .map((device) => ({ ...device, retained: true }))
+          : [],
+      );
     },
     [mode],
   );
@@ -181,26 +163,36 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
   const handleDiscover = useCallback(
     (discoverRequest: DiscoverRequest, abortController?: AbortController) => {
       refreshRemoteDiscoveryCoverage();
+      const warn = (warning: string) => {
+        if (abortController?.signal.aborted) return;
+        setWarnings((previous) => (previous.includes(warning) ? previous : [...previous, warning]));
+      };
       return discover({
-        discoverRequest: discoverRequest,
+        discoverRequest,
         discoverAbortController: abortController,
-        onStreamData: processDiscoveredMiners,
-        onWarning: (warning) => {
-          pushToast({
-            message: `Discovery incomplete: ${warning}`,
-            status: TOAST_STATUSES.error,
+        onStreamData: (devices) => {
+          if (abortController?.signal.aborted) return;
+          setFoundMiners((previous) => {
+            const next = [...previous];
+            const indices = new Map(next.map((device, index) => [device.deviceIdentifier, index]));
+            for (const device of devices) {
+              const id = device.deviceIdentifier;
+              const index = id ? indices.get(id) : undefined;
+              if (index === undefined) {
+                if (id) indices.set(id, next.length);
+                next.push(device);
+              } else if (next[index].retained || !next[index].alreadyPaired || device.alreadyPaired) {
+                next[index] = device;
+              }
+            }
+            return next;
           });
         },
-        onError: (error) => {
-          console.error("Discovery error:", error);
-          pushToast({
-            message: "Discovery failed",
-            status: TOAST_STATUSES.error,
-          });
-        },
-      });
+        onWarning: warn,
+        onError: () => warn("A discovery request failed."),
+      }).catch(() => warn("A discovery request failed."));
     },
-    [discover, processDiscoveredMiners, refreshRemoteDiscoveryCoverage],
+    [discover, refreshRemoteDiscoveryCoverage],
   );
 
   const scanAvailable =
@@ -213,7 +205,7 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
       if (!scanAvailable) return;
 
       foremanCredsRef.current = null;
-      if (!keepResults) setFoundMiners([]);
+      beginDiscovery(keepResults);
       setScanDiscoveryPending(true);
       setLastDiscoveryMode(minerDiscoveryModes.scan);
       setLastManualTargets(null);
@@ -233,12 +225,13 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
         }
       });
     },
-    [handleDiscover, networkInfo, scanAvailable],
+    [beginDiscovery, handleDiscover, networkInfo, scanAvailable],
   );
 
   const cancelNetworkScan = useCallback(() => {
     foremanCredsRef.current = null;
     setFoundMiners([]);
+    setWarnings([]);
     setScanDiscoveryPending(false);
     setManualDiscoveryPending(false);
     setLastDiscoveryMode(minerDiscoveryModes.scan);
@@ -267,7 +260,7 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
 
   const handleManualDiscovery = useCallback(
     async (targets: ManualDiscoveryTargets, keepResults = false) => {
-      if (!keepResults) setFoundMiners([]);
+      beginDiscovery(keepResults);
       setLastDiscoveryMode(minerDiscoveryModes.manual);
       setLastManualTargets(targets);
       const discoverRequests: DiscoverRequest[] = [];
@@ -319,7 +312,7 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
       try {
         for (const request of discoverRequests) {
           if (controller.signal.aborted) break;
-          await handleDiscover(request, controller).catch(() => undefined);
+          await handleDiscover(request, controller);
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -327,7 +320,7 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
         }
       }
     },
-    [handleDiscover],
+    [beginDiscovery, handleDiscover],
   );
 
   const handleRescan = useCallback(() => {
@@ -360,7 +353,22 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
   }
 
   function handleContinue(selectedMinerIdentifiers: string[]) {
-    // Abort any in-flight discovery before pairing
+    // Pairing pins the routes that discovery has saved. A second controller
+    // can still report the same identifier before the last request finishes.
+    const selected = new Set(selectedMinerIdentifiers);
+    const devices = foundMiners.filter((device) => selected.has(device.deviceIdentifier));
+    const hasContainer = devices.some((device) => device.deviceClass === DeviceClass.CONTAINER);
+    const scanning = scanDiscoveryPending || manualDiscoveryPending;
+    if (
+      !canAddMiners ||
+      pairingPending ||
+      !selected.size ||
+      devices.length !== selected.size ||
+      (scanning && hasContainer) ||
+      (mode === "pairing" && devices.some((device) => device.alreadyPaired))
+    )
+      return;
+
     discoveryAbortController.current.abort();
     discoveryAbortController.current = new AbortController();
     setScanDiscoveryPending(false);
@@ -370,8 +378,9 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
     clearLoadingToasts();
 
     // Show immediate feedback when user clicks Continue
+    const noun = hasContainer ? "device" : "miner";
     const toastId = pushToast({
-      message: `Adding ${countLabel(selectedMinerIdentifiers.length, "miner")} to fleet...`,
+      message: `Adding ${countLabel(selectedMinerIdentifiers.length, noun)} to fleet...`,
       status: TOAST_STATUSES.loading,
     });
     loadingToastIds.current.push(toastId);
@@ -399,19 +408,19 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
         if (failedCount > 0 && successCount > 0) {
           // Partial success - some miners failed
           pushToast({
-            message: `Added ${countLabel(successCount, "miner")}. ${countLabel(failedCount, "miner")} could not be reached.`,
+            message: `Added ${countLabel(successCount, noun)}. ${countLabel(failedCount, noun)} could not be reached.`,
             status: TOAST_STATUSES.error,
           });
         } else if (failedCount > 0 && successCount === 0) {
           // All failed
           pushToast({
-            message: `Failed to add ${countLabel(failedCount, "miner")}. Please check that miners are online and try again.`,
+            message: `Failed to add ${countLabel(failedCount, noun)}. Please check that ${noun}s are online and try again.`,
             status: TOAST_STATUSES.error,
           });
         } else if (successCount > 0) {
           // All succeeded
           pushToast({
-            message: `Successfully added ${countLabel(successCount, "miner")} to fleet.`,
+            message: `Successfully added ${countLabel(successCount, noun)} to fleet.`,
             status: TOAST_STATUSES.success,
           });
         }
@@ -508,6 +517,8 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
   return (
     <Miners
       foundMiners={foundMiners}
+      canAddMiners={canAddMiners}
+      warnings={canReadFleetNodes || !warnings.length ? warnings : ["A discovery source did not finish."]}
       scanDiscoveryPending={scanDiscoveryPending}
       manualDiscoveryPending={manualDiscoveryPending}
       pairingPending={pairingPending}

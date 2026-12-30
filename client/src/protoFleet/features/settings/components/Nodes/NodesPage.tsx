@@ -17,6 +17,7 @@ import NodeStatusBadge from "@/protoFleet/features/settings/components/Nodes/Nod
 import NodeVersion from "@/protoFleet/features/settings/components/Nodes/NodeVersion";
 import { PairedDeviceCount, PairedDevicesModal } from "@/protoFleet/features/settings/components/Nodes/PairedDevices";
 import RevokeNodeDialog from "@/protoFleet/features/settings/components/Nodes/RevokeNodeDialog";
+import { useNodeDiscovery } from "@/protoFleet/features/settings/components/Nodes/useNodeDiscovery";
 import { useHasPermission } from "@/protoFleet/store";
 import { Checkmark, Copy } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
@@ -77,7 +78,8 @@ const NodeIpAddresses = ({ ipAddresses }: { ipAddresses: string[] }) => {
 };
 
 const NodesPage = () => {
-  const { listFleetNodes, listFleetNodeDevices, revokeFleetNode, discoverOnFleetNode } = useFleetNodes();
+  const { listFleetNodes, listFleetNodeDevices, revokeFleetNode } = useFleetNodes();
+  const { scans, runDiscovery } = useNodeDiscovery();
   const canReadNodes = useHasPermission("fleetnode:read");
   const canManageNodes = useHasPermission("fleetnode:manage");
   const canPairMiners = useHasPermission("miner:pair");
@@ -98,42 +100,6 @@ const NodesPage = () => {
   const [isRevoking, setIsRevoking] = useState(false);
   const revokeImpactRequestRef = useRef(0);
   const revokePeerConnectedRef = useRef<boolean | undefined>(undefined);
-  const scansByNodeRef = useRef(
-    new Map<
-      string,
-      { promise: Promise<void>; onUpdate: Parameters<typeof discoverOnFleetNode>[2]; controller: AbortController }
-    >(),
-  );
-
-  useEffect(() => {
-    const scans = scansByNodeRef.current;
-    return () => {
-      for (const scan of scans.values()) scan.controller.abort();
-      scans.clear();
-    };
-  }, []);
-
-  const scanOnNode: typeof discoverOnFleetNode = useCallback(
-    (nodeId, request, onUpdate) => {
-      const running = scansByNodeRef.current.get(nodeId);
-      if (running) {
-        running.onUpdate = onUpdate;
-        return running.promise;
-      }
-      const scan = { promise: Promise.resolve(), onUpdate, controller: new AbortController() };
-      scan.promise = discoverOnFleetNode(
-        nodeId,
-        request,
-        (update) => scan.onUpdate(update),
-        scan.controller.signal,
-      ).finally(() => {
-        if (scansByNodeRef.current.get(nodeId) === scan) scansByNodeRef.current.delete(nodeId);
-      });
-      scansByNodeRef.current.set(nodeId, scan);
-      return scan.promise;
-    },
-    [discoverOnFleetNode],
-  );
 
   const { refetch: fetchNodes } = usePoll({
     fetchData: async (signal) => {
@@ -382,7 +348,7 @@ const NodesPage = () => {
         ) : null}
       </div>
 
-      {!detailsNode ? (
+      {!detailsNode && !findingNode ? (
         <NodeRefreshStatus lastRefresh={lastRefresh} onRetry={refreshFailed ? fetchNodes : undefined} />
       ) : null}
       <div>
@@ -447,10 +413,14 @@ const NodesPage = () => {
           }
         />
       ) : null}
-      {findingNode ? (
+      {findingNode && canManageNodes ? (
         <FindNodeMinersModal
           key={findingNode.fleetNodeId}
           node={findingNode}
+          scan={scans[findingNode.fleetNodeId]}
+          onRunDiscovery={() => void runDiscovery(findingNode)}
+          lastRefresh={lastRefresh}
+          onRetry={refreshFailed ? fetchNodes : undefined}
           canPair={Boolean(canPairMiners)}
           blockedPairingIdentifiers={blockedPairingByNode[findingNode.fleetNodeId] ?? []}
           settledPairingRevision={finderRevisionByNode[findingNode.fleetNodeId] ?? 0}
@@ -459,7 +429,6 @@ const NodesPage = () => {
           onPairingStarted={(identifiers) => rememberPairing(findingNode.fleetNodeId, identifiers)}
           onPairingCompleted={(identifiers) => forgetPairing(findingNode.fleetNodeId, identifiers)}
           onPairingSettledAfterDismiss={() => refreshReopenedFinder(findingNode.fleetNodeId)}
-          scanOnNode={scanOnNode}
         />
       ) : null}
       {revokeNodeData ? (

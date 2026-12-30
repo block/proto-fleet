@@ -21,6 +21,7 @@ import { useNetworkInfo } from "@/protoFleet/api/useNetworkInfo";
 import { useOnboardedStatus } from "@/protoFleet/api/useOnboardedStatus";
 import { useHasPermission } from "@/protoFleet/store";
 import { pushToast } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/protoFleet/api/useFleetNodes");
 vi.mock("@/protoFleet/api/useForemanImport");
@@ -137,6 +138,15 @@ function createDiscoveredMiner(deviceIdentifier: string, ipAddress: string) {
     ipAddress,
     model: "Proto Rig",
     manufacturer: "Proto",
+  });
+}
+
+function container(...hosts: string[]) {
+  return create(DeviceSchema, {
+    deviceIdentifier: "ct1",
+    deviceClass: DeviceClass.CONTAINER,
+    ipAddress: hosts[0],
+    endpoints: hosts.map((host) => ({ host })),
   });
 }
 
@@ -312,7 +322,26 @@ describe("MinersWrapper", () => {
         });
       });
 
-      it("excludes server-marked paired rigs and containers from Add Miners", async () => {
+      it("distinguishes existing-only results from no matches, even with duplicate reports", async () => {
+        const match = create(DeviceSchema, { deviceIdentifier: "existing", alreadyPaired: true });
+        mockDiscover.mockImplementationOnce(async ({ onStreamData }) => {
+          onStreamData([match, match]);
+          onStreamData([createDiscoveredMiner("existing", "192.0.2.42")]);
+        });
+        renderMinersPage("pairing");
+        fireEvent.click(screen.getByTestId("section-scan-network").querySelector("button")!);
+
+        expect(await screen.findByText("No new devices found")).toBeVisible();
+        expect(screen.getByText("Already in Fleet")).toBeVisible();
+        expect(screen.getByText("1 device")).toBeVisible();
+        expect(screen.getByText(/may still need authentication/)).toBeVisible();
+        expect(screen.queryByText("No devices found")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("add-miners-continue")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("add-miners-choose-miners")).not.toBeInTheDocument();
+        expect(mockPair).not.toHaveBeenCalled();
+      });
+
+      it("excludes server-marked paired rigs and containers from every Add miners selection", async () => {
         mockDiscover.mockImplementationOnce(async ({ onStreamData }) => {
           onStreamData([
             create(DeviceSchema, {
@@ -347,12 +376,26 @@ describe("MinersWrapper", () => {
         renderMinersPage("pairing");
         fireEvent.click(screen.getByTestId("section-scan-network").querySelector("button")!);
 
-        expect(await screen.findByText("2 miners found on your network")).toBeInTheDocument();
+        expect(await screen.findByText("New to Fleet")).toBeVisible();
+        expect(screen.getByText("Already in Fleet")).toBeVisible();
+        expect(screen.getByText("2 devices")).toBeVisible();
+        expect(screen.getByText("2 miners")).toBeVisible();
         fireEvent.click(screen.getByTestId("add-miners-choose-miners"));
         expect(await screen.findByText("192.168.1.102")).toBeInTheDocument();
         expect(screen.getByText("192.168.1.103")).toBeInTheDocument();
         expect(screen.queryByText("192.168.1.100")).not.toBeInTheDocument();
         expect(screen.queryByText("192.168.1.101")).not.toBeInTheDocument();
+        expect(screen.queryByRole("checkbox", { name: /^Select paired-/ })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Select none" }));
+        expect(screen.getByText("0 devices selected")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+        expect(screen.getByText("2 devices selected")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        fireEvent.click(screen.getByTestId("add-miners-continue"));
+        expect(mockPair.mock.calls[0][0].pairRequest.deviceSelector.selectionType.value.deviceIdentifiers).toEqual([
+          "new-rig",
+          "second-new-rig",
+        ]);
       });
 
       it("keeps server-marked devices in onboarding discovery", async () => {
@@ -372,7 +415,11 @@ describe("MinersWrapper", () => {
         fireEvent.click(screen.getByTestId("section-scan-network").querySelector("button")!);
 
         expect(await screen.findByText("1 miner found on your network")).toBeInTheDocument();
-        expect(screen.getByTestId("add-miners-continue")).toHaveTextContent("Continue with 1 miners");
+        expect(screen.getByTestId("add-miners-continue")).toHaveTextContent("Continue with 1 miner");
+        fireEvent.click(screen.getByTestId("add-miners-continue"));
+        expect(mockPair.mock.calls[0][0].pairRequest.deviceSelector.selectionType.value.deviceIdentifiers).toEqual([
+          "existing-device",
+        ]);
       });
 
       it("removes a retained result when a rescan reports that it is now paired", async () => {
@@ -401,8 +448,91 @@ describe("MinersWrapper", () => {
 
         fireEvent.click(screen.getByTestId("add-miners-rescan-network"));
 
-        expect(await screen.findByText("1 miner found on your network")).toBeInTheDocument();
-        expect(screen.getByTestId("add-miners-continue")).toHaveTextContent("Continue with 1 miners");
+        expect(await screen.findByText("Already in Fleet")).toBeInTheDocument();
+        expect(screen.getByText(/Seen this scan: 1. Retained from earlier scans: 1/)).toBeInTheDocument();
+        expect(screen.getByTestId("add-miners-continue")).toHaveTextContent("Continue with 1 miner");
+        fireEvent.click(screen.getByTestId("add-miners-continue"));
+        expect(mockPair.mock.calls[0][0].pairRequest.deviceSelector.selectionType.value.deviceIdentifiers).toEqual([
+          "still-unpaired",
+        ]);
+      });
+    });
+
+    describe("container pairing", () => {
+      beforeEach(() => {
+        vi.mocked(useNetworkInfo).mockReturnValue({
+          data: create(NetworkInfoSchema, { subnet: "192.0.2.0/24" }),
+          pending: false,
+          error: undefined,
+          fetchData: vi.fn(),
+          updateNetworkInfo: vi.fn(),
+        });
+      });
+
+      it.each(["network", "manual"])("keeps %s discovery open for a delayed second controller", async (mode) => {
+        const secondController = createDeferred();
+        mockDiscover.mockImplementationOnce(async ({ onStreamData }) => {
+          onStreamData([container("192.0.2.10")]);
+          await secondController.promise;
+          onStreamData([container("192.0.2.10", "192.0.2.11")]);
+        });
+        renderMinersPage("pairing");
+        if (mode === "manual") {
+          fireEvent.change(screen.getByTestId("ipAddresses"), { target: { value: "192.0.2.10,192.0.2.11" } });
+          fireEvent.click(screen.getByTestId("section-search-by-ip").querySelector("button")!);
+        } else {
+          fireEvent.click(screen.getByTestId("section-scan-network").querySelector("button")!);
+        }
+        const signal = mockDiscover.mock.calls[0][0].discoverAbortController.signal;
+        const proceed = screen.getByTestId("add-miners-continue");
+        expect(proceed).toBeDisabled();
+        expect(screen.getByText("Wait for discovery to finish")).toBeInTheDocument();
+        fireEvent.click(proceed);
+        expect(signal.aborted).toBe(false);
+        expect(mockPair).not.toHaveBeenCalled();
+
+        await act(async () => secondController.resolve());
+        expect(screen.getByText("1 container found on your network")).toBeInTheDocument();
+        expect(screen.getByText(/scan both controller addresses before pairing/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Review device" }));
+        const review = within(screen.getByRole("dialog", { name: "Review devices" }));
+        expect(review.getByText("192.0.2.10")).toBeInTheDocument();
+        expect(review.getByText("192.0.2.11")).toBeInTheDocument();
+        expect(review.getByText("Fleet Server")).toBeInTheDocument();
+        fireEvent.click(review.getByRole("button", { name: "Done" }));
+        fireEvent.click(screen.getByTestId("add-miners-continue"));
+        expect(mockPair).toHaveBeenCalledTimes(1);
+        expect(mockPair.mock.calls[0][0].pairRequest.deviceSelector.selectionType.value.deviceIdentifiers).toEqual([
+          "ct1",
+        ]);
+      });
+
+      it("permits a standalone CT1 after discovery finishes without requiring a second result", async () => {
+        mockDiscover.mockImplementationOnce(async ({ onStreamData }) => onStreamData([container("192.0.2.10")]));
+        renderMinersPage("pairing");
+        fireEvent.click(screen.getByTestId("section-scan-network").querySelector("button")!);
+        await waitFor(() => expect(screen.getByTestId("add-miners-continue")).toBeEnabled());
+        fireEvent.click(screen.getByTestId("add-miners-continue"));
+        expect(mockPair).toHaveBeenCalledTimes(1);
+      });
+
+      it("allows a rig-only selection to continue while a deselected container is pending", async () => {
+        const scan = createDeferred();
+        mockDiscover.mockImplementationOnce(({ onStreamData }) => {
+          onStreamData([container("192.0.2.10"), createDiscoveredMiner("rig", "192.0.2.12")]);
+          return scan.promise;
+        });
+        renderMinersPage("pairing");
+        fireEvent.click(screen.getByTestId("section-scan-network").querySelector("button")!);
+        expect(screen.getByTestId("add-miners-continue")).toBeDisabled();
+        fireEvent.click(screen.getByRole("button", { name: "Choose miners" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "Select ct1" }));
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        fireEvent.click(screen.getByTestId("add-miners-continue"));
+        expect(mockPair.mock.calls[0][0].pairRequest.deviceSelector.selectionType.value.deviceIdentifiers).toEqual([
+          "rig",
+        ]);
+        await act(async () => scan.resolve());
       });
     });
 
@@ -438,12 +568,13 @@ describe("MinersWrapper", () => {
 
       fireEvent.click(screen.getByTestId("add-miners-rescan-network"));
 
-      expect(await screen.findByText("3 miners found on your network")).toBeInTheDocument();
+      expect(await screen.findByText(/Seen this scan: 2. Retained from earlier scans: 1/)).toBeInTheDocument();
       fireEvent.click(screen.getByTestId("add-miners-choose-miners"));
       expect(await screen.findByText("192.168.1.200")).toBeInTheDocument();
       expect(screen.queryByText("192.168.1.100")).not.toBeInTheDocument();
-      expect(screen.getByText("192.168.1.101")).toBeInTheDocument();
-      expect(screen.getByText("192.168.1.201")).toBeInTheDocument();
+      expect(screen.getByText("192.168.1.101").closest("tr")).toHaveTextContent("Retained from an earlier scan");
+      expect(screen.getByText("192.168.1.200").closest("tr")).toHaveTextContent("Seen this scan");
+      expect(screen.getByText("192.168.1.201").closest("tr")).toHaveTextContent("Seen this scan");
     });
 
     it("mounts the found-miners modal only while open and keeps the selection across reopening", async () => {
@@ -473,7 +604,7 @@ describe("MinersWrapper", () => {
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
       await waitFor(() => expect(screen.queryByText(modalDescription)).not.toBeInTheDocument());
-      expect(screen.getByTestId("add-miners-continue")).toHaveTextContent("Continue with 1 miners");
+      expect(screen.getByTestId("add-miners-continue")).toHaveTextContent("Continue with 1 miner");
       fireEvent.click(screen.getByTestId("add-miners-choose-miners"));
       expect(await screen.findByText("1 device selected")).toBeInTheDocument();
     });
@@ -506,7 +637,7 @@ describe("MinersWrapper", () => {
       expect(await screen.findByText("1 miner found on your network")).toBeInTheDocument();
     });
 
-    it("shows an incomplete-discovery notification with the source and keeps discovered miners", async () => {
+    it("keeps source warnings beside results until the next scan succeeds", async () => {
       vi.mocked(useNetworkInfo).mockReturnValue({
         data: create(NetworkInfoSchema, { subnet: "192.168.1.0/24" }),
         pending: false,
@@ -517,6 +648,7 @@ describe("MinersWrapper", () => {
       mockDiscover.mockImplementationOnce(async ({ onStreamData, onWarning }) => {
         onStreamData([createDiscoveredMiner("miner-1", "192.168.1.101")]);
         onWarning("Fleet Node north: scan timed out");
+        onWarning("Fleet Node south: disconnected");
         onStreamData([createDiscoveredMiner("miner-2", "192.168.1.102")]);
       });
 
@@ -527,10 +659,12 @@ describe("MinersWrapper", () => {
       await waitFor(() => {
         expect(screen.getByText("2 miners found on your network")).toBeInTheDocument();
       });
-      expect(pushToast).toHaveBeenCalledWith({
-        message: "Discovery incomplete: Fleet Node north: scan timed out",
-        status: "error",
-      });
+      expect(screen.getByRole("alert")).toHaveTextContent("Discovery incomplete");
+      expect(screen.getByRole("alert")).toHaveTextContent("Fleet Node north: scan timed out");
+      expect(screen.getByRole("alert")).toHaveTextContent("Fleet Node south: disconnected");
+      fireEvent.click(screen.getByRole("button", { name: "Rescan network" }));
+      expect(await screen.findByText(/Seen this scan: 0. Retained from earlier scans: 2/)).toBeVisible();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
     it("shows loading skeleton when network info is available and Find miners is clicked", async () => {
@@ -722,6 +856,7 @@ describe("MinersWrapper", () => {
 
         await advancePastMinLoadingTime();
         expect(screen.getByText("No devices found")).toBeInTheDocument();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
         expect(screen.queryByTestId("found-miners-list")).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByTestId("add-miners-rescan-network"));
@@ -983,6 +1118,7 @@ describe("MinersWrapper", () => {
 
         await advancePastMinLoadingTime();
         expect(screen.getByText("No devices found")).toBeInTheDocument();
+        expect(screen.getByRole("alert")).toHaveTextContent("A discovery request failed.");
         expect(screen.queryByTestId("found-miners-list")).not.toBeInTheDocument();
       } finally {
         vi.useRealTimers();
@@ -1047,15 +1183,24 @@ describe("MinersWrapper", () => {
       mockListFleetNodes.mockResolvedValue([
         fleetNode({ name: "", discoveryConfigReported: false, discoveryRanges: [], pairedDeviceCount: 0 }),
       ]);
-      mockDiscover.mockImplementation(async ({ onStreamData }) => {
-        onStreamData([create(DeviceSchema, { deviceIdentifier: "remote-miner", fleetNodeId: 1n })]);
+      mockDiscover.mockImplementation(async ({ onStreamData, onWarning }) => {
+        onStreamData([
+          create(DeviceSchema, {
+            deviceIdentifier: "remote-miner",
+            fleetNodeId: 1n,
+            deviceClass: DeviceClass.CONTAINER,
+          }),
+        ]);
+        onWarning("hidden-node-name: discovery timed out");
       });
       renderMinersPage("pairing");
       const scan = within(screen.getByTestId("section-scan-network")).getByRole("button", { name: "Find miners" });
       await waitFor(() => expect(scan).toBeEnabled());
       fireEvent.click(scan);
-      expect(await screen.findByRole("button", { name: "Continue with 1 miners" })).toBeVisible();
-      expect(screen.queryByText("hidden-node-name")).not.toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Continue with 1 device" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Review device" }));
+      await waitFor(() => expect(screen.getByText("Fleet Node")).toBeVisible());
+      expect(screen.queryByText(/hidden-node-name|Fleet Node 1/)).not.toBeInTheDocument();
     });
 
     it("shows no topology or warning when every confirmed node is eligible", async () => {
