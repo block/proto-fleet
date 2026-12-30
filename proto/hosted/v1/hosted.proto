@@ -392,11 +392,15 @@ enum AssetAssignmentIntent {
   ASSET_ASSIGNMENT_INTENT_ASSIGN = 1;
   ASSET_ASSIGNMENT_INTENT_RECALL = 2;
   // Host allocation only. A client default still wins. Otherwise, keep device
-  // settings and copy assigned host configurations into the client library.
+  // settings without copying any saved configuration or credential.
   ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT = 3;
   // Copy saved host configurations retained at an earlier allocation. Does
   // not change ownership, apply a default or dispatch equipment commands.
   ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS = 4;
+  // Host allocation with explicit permission to copy reusable passwords.
+  // A client default takes priority. Otherwise, preserve device settings and
+  // link copies of assigned configurations. The first copy becomes the default.
+  ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT = 5;
 }
 message MiningSummary {
   int64 asset_count = 1;
@@ -474,6 +478,9 @@ message AccountAsset {
   // Current module location. Both values are zero for other assets or hidden locations.
   int32 tank_position = 25;
   int32 position = 26;
+  // Host-only eligibility hint. All boards must be held directly by the client.
+  // Sync rechecks the current allocation, site policy and permissions.
+  bool can_sync_pools = 27;
 }
 message MiningAssetReference {
   MiningAssetKind kind = 1 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];

@@ -176,6 +176,13 @@ export const OperationResults = ({
       createdAt: undefined,
     });
   }
+  const canSave = !!accountId && manage && change && !readOnly && !accessDenied && !explicitOperation;
+  const source = copy && currentAssignments.get(copy.target);
+  // A retryable assignment refresh retains the source. Drop the draft only
+  // when the source or access changes, including a new managed assignment.
+  const keepDraft =
+    copy && canSave && copy.accountId === accountId && source && !source.configurationId && !source.operationId;
+  if (copy && !keepDraft) setCopy(undefined);
   if (accessDenied)
     return (
       <Modal
@@ -189,12 +196,11 @@ export const OperationResults = ({
         <p>{allocationAccessMessage}</p>
       </Modal>
     );
-  const canSave = !!accountId && manage && change && !readOnly && !unavailable && !explicitOperation;
-  const source = copy && currentAssignments.get(copy.target);
-  if (copy && canSave && copy.accountId === accountId && source && !source.configurationId && !source.operationId)
+  if (copy && keepDraft)
     return (
       <ConfigurationEditor
         devicePools={copy.pools}
+        sourceUnavailable={unavailable}
         onDismiss={() => setCopy(undefined)}
         onSaved={(configuration) => {
           pushToast({
@@ -272,6 +278,7 @@ export const OperationResults = ({
           canActOnAssignment && !["pending", "applying", "superseded", "placement_pending"].includes(result.state);
         const copyablePools =
           canSave &&
+          !unavailable &&
           canCheck &&
           !row.configurationId &&
           !row.operationId &&
@@ -332,6 +339,11 @@ export const OperationResults = ({
                     reported={check.reported}
                     assigned={!!row.configurationId}
                   />
+                  {check.unsupportedPoolSettings ? (
+                    <p className="text-200 text-text-primary-70">
+                      Fleet cannot save disabled pools or share weights to the library.
+                    </p>
+                  ) : null}
                   {check.checkedAt ? (
                     <p className="text-200 text-text-primary-50">
                       Last checked: {timestampToDate(check.checkedAt, "milliseconds").toLocaleString()}
@@ -364,7 +376,7 @@ export const OperationResults = ({
                       <Button
                         variant="primary"
                         text="Save to library"
-                        disabled={mutation.busy}
+                        disabled={mutation.busy || check?.unsupportedPoolSettings}
                         onClick={() => setCopy({ accountId, target: key, pools: copyablePools })}
                       />
                     ) : null}

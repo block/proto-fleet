@@ -69,7 +69,8 @@ func TestHashboardAllocationModuleSnapshotAndDiscoveryGap(t *testing.T) {
 	module, _ := f.miningModule(t)
 	snapshot := f.moduleSelection(t, module)
 	require.Len(t, snapshot.Boards, 3)
-	require.NoError(t, f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{snapshot}}))
+	_, assignErr := f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{snapshot}})
+	require.NoError(t, assignErr)
 	var count, modules int
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*),count(*) FILTER(WHERE kind=6) FROM hosted_account_asset WHERE client_id=$1`, client.ID).Scan(&count, &modules))
 	require.Equal(t, 3, count)
@@ -107,9 +108,11 @@ func TestHashboardAllocationRejectsChangedMembershipAndOverlap(t *testing.T) {
 	var position int
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `DELETE FROM hashboard_slot WHERE hashboard_id=$1 RETURNING position`, old).Scan(&position))
 	f.miningBoard(t, module, controller, position)
-	require.Error(t, f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{snapshot}}))
+	_, assignErr := f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{snapshot}})
+	require.Error(t, assignErr)
 	snapshot = f.moduleSelection(t, module)
-	require.Error(t, f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{snapshot, selected(7, snapshot.Boards[0].Id, 0)}}))
+	_, assignErr = f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{snapshot, selected(7, snapshot.Boards[0].Id, 0)}})
+	require.Error(t, assignErr)
 	var count int
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM hosted_account_asset`).Scan(&count))
 	require.Zero(t, count)
@@ -246,6 +249,15 @@ func TestHashboardAllocationMixedOwnersAndSubclients(t *testing.T) {
 	require.Len(t, root.Assets, 1)
 	require.Equal(t, first.AccountID, root.Assets[0].OwnerAccountId)
 	require.Equal(t, first.Name, root.Assets[0].OwnerAccountName)
+	require.False(t, root.Assets[0].CanSyncPools, "one delegated board excludes the module")
+	leaves, err := f.svc.ListAssets(t.Context(), f.host, f.org, &pb.ListAccountAssetsRequest{
+		AccountId: f.root, SelectedAssets: []*pb.MiningAssetReference{{Kind: 7, Id: boards[0].Id}, {Kind: 7, Id: boards[1].Id}},
+	})
+	require.NoError(t, err)
+	require.Len(t, leaves.Assets, 2)
+	for _, board := range leaves.Assets {
+		require.Equal(t, board.Id == boards[1].Id, board.CanSyncPools)
+	}
 	report, err := f.svc.MiningSummary(t.Context(), f.user, f.org, first.AccountID)
 	require.NoError(t, err)
 	require.EqualValues(t, 3, report.Totals.AssetCount)

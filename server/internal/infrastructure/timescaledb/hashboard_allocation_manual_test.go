@@ -45,9 +45,10 @@ func TestManualAllocationAfterOperatorConfirmedReplacement(t *testing.T) {
 			}
 			assign := func(account, destination string, intent pb.AssetAssignmentIntent, assets ...*pb.MiningAssetSelection) {
 				t.Helper()
-				require.NoError(t, svc.AssignAssets(t.Context(), user.DatabaseID, r.orgID, &pb.AssignAccountAssetsRequest{
+				_, assignErr := svc.AssignAssets(t.Context(), user.DatabaseID, r.orgID, &pb.AssignAccountAssetsRequest{
 					AccountId: account, ChildAccountId: destination, Intent: intent, Assets: assets,
-				}))
+				})
+				require.NoError(t, assignErr)
 			}
 			assign(root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selection(root, pb.MiningAssetKind_MINING_ASSET_KIND_MODULE, module))
 			at := time.Now().UTC().Add(3 * time.Second).Truncate(time.Microsecond)

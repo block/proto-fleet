@@ -98,7 +98,8 @@ func TestCT1AllocationRechecksModeAfterAdmissionWait(t *testing.T) {
 	require.NoError(t, tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid))
 	done := make(chan error, 1)
 	go func() {
-		done <- f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{asset}})
+		_, assignErr := f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{asset}})
+		done <- assignErr
 	}()
 	require.Eventually(t, func() bool {
 		var waiting bool

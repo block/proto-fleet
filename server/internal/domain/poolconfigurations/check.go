@@ -22,6 +22,7 @@ type PoolReading struct {
 type CheckResult struct {
 	ConfigurationID, OperationID string
 	ReadbackAvailable            bool
+	UnsupportedPoolSettings      bool
 	State, ResultCode            string
 	CheckedAt                    time.Time
 	Expected, Reported           []PoolReading

@@ -87,10 +87,30 @@ func (r *Repository) Create(ctx context.Context, q sqlc.Querier, scope Scope, op
 // AdoptAllocationPools runs after all ownership transitions have captured the
 // client's original default. Each distinct host revision gets one independent
 // copy. Keep passwords encrypted and discard host slot and operation identities.
-func AdoptAllocationPools(ctx context.Context, q sqlc.Querier, client Principal, source sqlc.ListAllocationPoolSourcesRow) error {
+func AdoptAllocationPools(ctx context.Context, q sqlc.Querier, client Principal, sources []sqlc.ListAllocationPoolSourcesRow) (int, error) {
 	if client.Scope.AccountID <= 0 {
-		return fleeterror.NewInvalidArgumentError("pool allocation requires a client account")
+		return 0, fleeterror.NewInvalidArgumentError("pool allocation requires a client account")
 	}
+	if len(sources) == 0 {
+		return 0, nil
+	}
+	if err := q.LockPoolConfigurationWriter(ctx, client.Scope.OrganizationID); err != nil {
+		return 0, err
+	}
+	if err := checkWritersEnabled(ctx, q, client.Scope.OrganizationID); err != nil {
+		return 0, err
+	}
+	synced := 0
+	for _, source := range sources {
+		if err := adoptAllocationRevision(ctx, q, client, source); err != nil {
+			return 0, err
+		}
+		synced += len(source.DeviceIds) + len(source.InstallationIds)
+	}
+	return synced, nil
+}
+
+func adoptAllocationRevision(ctx context.Context, q sqlc.Querier, client Principal, source sqlc.ListAllocationPoolSourcesRow) error {
 	slots, err := DecodeSlots(source.Slots)
 	if err != nil {
 		return err

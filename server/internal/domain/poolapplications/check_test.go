@@ -46,6 +46,7 @@ func TestReportedBoardPoolsPreservesSettingsForDisplay(t *testing.T) {
 		{Priority: 0, URL: "primary", Username: "worker", Enabled: true},
 	}}}}
 	readback := reportedBoardPools(observed, "board")
+	require.True(t, readback.UnsupportedPoolSettings)
 	require.True(t, readback.Available, "weighted and disabled settings remain visible even though they cannot verify a configuration")
 	require.Equal(t, []poolconfigurations.PoolReading{{Priority: 0, URL: "primary", Username: "worker"}, {Priority: 1, URL: "backup", Username: "worker"}}, readback.Pools)
 	observed.Groups = append(observed.Groups, observed.Groups[0])

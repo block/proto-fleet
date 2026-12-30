@@ -10,6 +10,7 @@ import { AccountSchema } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { usePoolAssignmentProgress } from "@/protoFleet/features/poolConfigurations/assignmentProgress";
 
+import { useFleetStore } from "@/protoFleet/store";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 vi.mock("@/shared/features/toaster", () => ({ pushToast: vi.fn(), STATUSES: { success: "success" } }));
@@ -41,6 +42,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 20, 240, 40));
 });
 afterEach(() => {
+  useFleetStore.getState().auth.setPermissions([]);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
@@ -181,7 +183,8 @@ describe("customer allocation picker", () => {
     expect(calls.some((call) => call.method === "AssignAccountAssets")).toBe(false);
   });
 
-  it("lets the host keep current device pools for this allocation if the client has no default", async () => {
+  it("requires a separate choice to copy reusable passwords during allocation", async () => {
+    useFleetStore.getState().auth.setPermissions(["pool:manage"]);
     const { calls } = mount();
     const user = userEvent.setup();
     const picker = await openPicker(user);
@@ -192,14 +195,18 @@ describe("customer allocation picker", () => {
     expect(keepPools).not.toBeChecked();
     expect(keepPools).toHaveAccessibleDescription(/Fleet clears the current pools/);
     await user.click(keepPools);
-    expect(keepPools).toHaveAccessibleDescription(
-      /payout account.*reuse saved passwords.*first copy becomes the default/,
+    expect(keepPools).toHaveAccessibleDescription(/payout account/);
+    const copy = review.getByRole("checkbox", { name: /Copy saved configurations and passwords/ });
+    expect(copy).not.toBeChecked();
+    expect(copy).toHaveAccessibleDescription(
+      /Manage pool configurations.*first copy becomes the default.*reuse saved passwords/,
     );
+    await user.click(copy);
     await user.click(review.getByRole("button", { name: "Allocate 1 asset" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.find((call) => call.method === "AssignAccountAssets")?.body).toMatchObject({
       childAccountId: childId,
-      intent: "ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT",
+      intent: "ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT",
     });
   });
 

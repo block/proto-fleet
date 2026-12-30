@@ -24,11 +24,13 @@ import { ConfigurationForm } from "@/shared/components/PoolConfigurations/Config
 export const ConfigurationEditor = ({
   original,
   devicePools,
+  sourceUnavailable = false,
   onSaved,
   onDismiss,
 }: {
   original?: Configuration;
   devicePools?: ReportedPool[];
+  sourceUnavailable?: boolean;
   onSaved: (configuration: Configuration, operationId: string) => void;
   onDismiss: () => void;
 }) => {
@@ -47,7 +49,7 @@ export const ConfigurationEditor = ({
     !validateURLScheme(pool.url) &&
     !!pool.username.trim() &&
     (!pool.preservePassword || canPreservePassword(pool, original));
-  const valid = !!name.trim() && pools.length > 0 && pools.length <= 3 && pools.every(validPool);
+  const valid = !sourceUnavailable && !!name.trim() && pools.length > 0 && pools.length <= 3 && pools.every(validPool);
   const confirm = async (reviewId: string, current: () => boolean) => {
     const saved = await client.confirmReview({ accountId, reviewId });
     if (!current()) return;
@@ -95,6 +97,9 @@ export const ConfigurationEditor = ({
         }
       }}
     >
+      {sourceUnavailable ? (
+        <p role="alert">Fleet could not refresh the assignment. You can save when the connection returns.</p>
+      ) : null}
       {devicePools ? (
         <p className="text-300 text-text-primary-70">
           Saving a copy leaves the device unchanged. Enter any required pool passwords. If this is your first

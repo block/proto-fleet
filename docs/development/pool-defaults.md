@@ -24,9 +24,14 @@ clear for each selected miner and hashboard.
 This keeps the existing pool and payout settings on each device. Verify the
 payout accounts before allocation.
 
-Fleet retires the host assignment and links each eligible miner or installed
-hashboard to a client copy of its saved configuration. This requires the host
-to have `pool:manage`. The copy includes the assigned revision's ordered pools,
+Fleet retires the host assignment. Keeping pools alone leaves the client
+library unchanged. To also link each eligible miner or installed hashboard
+to a client copy, select **Copy saved configurations and passwords to the
+client’s library**. This separate option starts unchecked and requires
+`pool:manage`. It sends
+`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT`.
+A client default still takes priority. If there is no default, the copy
+includes the assigned revision's ordered pools,
 worker templates and encrypted passwords. The client can reuse the passwords
 on other equipment. Fleet hides the password values. Clients can edit their
 copies independently.
@@ -52,7 +57,9 @@ The assigned revision can differ from the settings on the device. Check the
 reported pools before making changes. If Fleet has no saved assignment, a
 client with Change pools and Manage pool configurations can select **Save to
 library** in the pool details. The device supplies URLs and usernames. Enter
-any required passwords. Saving leaves the device unchanged.
+any required passwords. Saving leaves the device unchanged. Fleet disables
+saving when the device reports disabled pools or share weights. Both host
+copy actions stop during pool configuration maintenance.
 
 Pairing and authentication are operator responsibilities, including for allocated
 hardware. Repairing authentication does not change client/subclient allocation or

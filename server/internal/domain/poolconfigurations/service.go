@@ -80,6 +80,17 @@ func NewService(conn *sql.DB, repository *Repository, authority Authority, equip
 	return &Service{conn: conn, repository: repository, authority: authority, equipment: equipment}
 }
 
+func checkWritersEnabled(ctx context.Context, q sqlc.Querier, orgID int64) error {
+	frozen, err := q.PoolConfigurationWritersFrozen(ctx, orgID)
+	if err != nil {
+		return err
+	}
+	if frozen {
+		return fleeterror.NewFailedPreconditionError("Pool configuration maintenance is in progress.")
+	}
+	return nil
+}
+
 func withAuthority[T any](ctx context.Context, s *Service, accountID string, access Access, fn func(sqlc.Querier, Principal) (T, error)) (T, error) {
 	return db.WithTransaction(ctx, s.conn, func(q sqlc.Querier) (T, error) {
 		var zero T
@@ -94,12 +105,8 @@ func withAuthority[T any](ctx context.Context, s *Service, accountID string, acc
 			return zero, fleeterror.NewInternalError("invalid configuration authority")
 		}
 		if access == Manage {
-			frozen, err := q.PoolConfigurationWritersFrozen(ctx, principal.Scope.OrganizationID)
-			if err != nil {
+			if err := checkWritersEnabled(ctx, q, principal.Scope.OrganizationID); err != nil {
 				return zero, err
-			}
-			if frozen {
-				return zero, fleeterror.NewFailedPreconditionError("Pool configuration maintenance is in progress.")
 			}
 		}
 		return fn(q, principal)

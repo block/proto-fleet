@@ -173,6 +173,9 @@ func (e miningEstate) asset(row sqlc.ListHostedAccountMiningAssetsRow) *pb.Accou
 			for _, child := range e.children {
 				if child.ID == row.ClientID {
 					a.OwnerAccountName = child.Name
+					// The module projection uses -1 for mixed board allocations.
+					a.CanSyncPools = row.SubclientID == 0 && !child.Suspended && !outside &&
+						e.hostPermissions.Has(authz.PermPoolManage, authz.ResourceContext{})
 					break
 				}
 			}
@@ -650,15 +653,10 @@ func assetFilterOptions(rows []sqlc.ListHostedAccountAssetFilterOptionsRow) *pb.
 // AssignAssets validates the exact reviewed snapshot after physical bindings and
 // container reconciliation are locked. Allocation determines pool ownership but
 // grants no user permission and dispatches no pool changes.
-func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, request *pb.AssignAccountAssetsRequest) error {
-	_, err := s.AssignAssetsWithResult(ctx, actorID, orgID, request)
-	return err
-}
-
-// AssignAssetsWithResult also reports the equipment matched by an explicit pool sync.
-func (s *Service) AssignAssetsWithResult(ctx context.Context, actorID, orgID int64, request *pb.AssignAccountAssetsRequest) (*pb.AssignAccountAssetsResponse, error) {
+func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, request *pb.AssignAccountAssetsRequest) (*pb.AssignAccountAssetsResponse, error) {
 	syncPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS
-	keepPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
+	copyPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
+	keepPools := copyPools || request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
 	assigning := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN || keepPools
 	recalling := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL
 	if len(request.Assets) == 0 || len(request.Assets) > 500 || (!assigning && !syncPools && !recalling) || (request.FromDiscrepancy && !recalling) {
@@ -687,6 +685,9 @@ func (s *Service) AssignAssetsWithResult(ctx context.Context, actorID, orgID int
 		}
 		if (keepPools || syncPools) && e.account.Depth != 0 {
 			return fleeterror.NewInvalidArgumentError("only host-to-client allocation can preserve device pools")
+		}
+		if (copyPools || syncPools) && !e.hostPermissions.Has(authz.PermPoolManage, authz.ResourceContext{}) {
+			return fleeterror.NewForbiddenError("manage pool configurations permission is required to copy saved pools")
 		}
 		if assigning || syncPools {
 			for _, a := range childPath {
@@ -770,8 +771,11 @@ func (s *Service) AssignAssetsWithResult(ctx context.Context, actorID, orgID int
 					continue
 				}
 				if syncPools {
-					if row.ClientID != child.ID || row.SubclientID != 0 || !siteAllowed(e.policy, row.SiteID) || !siteAllowed(destinationPolicy, row.SiteID) {
+					if row.ClientID != child.ID || row.SubclientID != 0 || !siteAllowed(e.policy, row.SiteID) {
 						return nil, assetConflict()
+					}
+					if !siteAllowed(destinationPolicy, row.SiteID) {
+						return nil, fleeterror.NewInvalidArgumentError("selected assets are outside the destination account's site policy")
 					}
 					continue
 				}
@@ -897,8 +901,8 @@ func (s *Service) AssignAssetsWithResult(ctx context.Context, actorID, orgID int
 			}
 		}
 		synced := 0
-		if keepPools || syncPools {
-			synced, err = copyAllocatedPools(ctx, q, e, child, allocationAssets, syncPools)
+		if copyPools || syncPools {
+			synced, err = copyAllocatedPools(ctx, q, child, allocationAssets)
 			if err != nil {
 				return err
 			}
@@ -911,7 +915,7 @@ func (s *Service) AssignAssetsWithResult(ctx context.Context, actorID, orgID int
 			"child_account_id": child.AccountID, "intent": request.Intent.String(),
 			"asset_count": len(leaves), "assets": request.Assets,
 		}
-		if keepPools || syncPools {
+		if copyPools || syncPools {
 			metadata["synced_pool_targets"] = synced
 		}
 		if syncPools {
@@ -934,29 +938,18 @@ func (s *Service) AssignAssetsWithResult(ctx context.Context, actorID, orgID int
 
 // Copy after every ownership transition has captured the client's original
 // default. The first saved copy can then become the default for later batches.
-func copyAllocatedPools(ctx context.Context, q sqlc.Querier, e miningEstate, child Account, assets json.RawMessage, explicit bool) (int, error) {
+func copyAllocatedPools(ctx context.Context, q sqlc.Querier, child Account, assets json.RawMessage) (int, error) {
 	sources, err := q.ListAllocationPoolSources(ctx, sqlc.ListAllocationPoolSourcesParams{
 		OrganizationID: child.OrganizationID, OwnerAccountID: child.ID, SelectedAssets: assets,
 	})
 	if err != nil {
 		return 0, err
 	}
-	// Clients can reuse copied passwords even though the UI hides their values.
-	if (explicit || len(sources) > 0) && !e.hostPermissions.Has(authz.PermPoolManage, authz.ResourceContext{}) {
-		return 0, fleeterror.NewForbiddenError("manage pool configurations permission is required to copy saved pools")
-	}
 	client := poolconfigurations.Principal{
 		Scope:     poolconfigurations.Scope{OrganizationID: child.OrganizationID, AccountID: child.ID},
 		AccountID: child.AccountID, AccountName: child.Name,
 	}
-	synced := 0
-	for _, source := range sources {
-		if err := poolconfigurations.AdoptAllocationPools(ctx, q, client, source); err != nil {
-			return 0, err
-		}
-		synced += len(source.DeviceIds) + len(source.InstallationIds)
-	}
-	return synced, nil
+	return poolconfigurations.AdoptAllocationPools(ctx, q, client, sources)
 }
 
 func (s *Service) withMiningAssignmentTransaction(ctx context.Context, action func(sqlc.Querier) error) error {

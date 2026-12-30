@@ -5,6 +5,10 @@ WITH barrier AS MATERIALIZED (
 INSERT INTO pool_configuration_cutover(organization_id) SELECT sqlc.arg(organization_id) FROM barrier
 ON CONFLICT(organization_id) DO NOTHING;
 
+-- name: LockPoolConfigurationWriter :exec
+-- Wait for any concurrent freeze before reading its marker in a new statement.
+SELECT pg_advisory_xact_lock_shared(hashtextextended('pool-cutover:'||(sqlc.arg(organization_id)::bigint)::text,0));
+
 -- name: PoolConfigurationWritersFrozen :one
 SELECT EXISTS(SELECT 1 FROM pool_configuration_cutover WHERE organization_id=$1 AND completed_at IS NULL);
 

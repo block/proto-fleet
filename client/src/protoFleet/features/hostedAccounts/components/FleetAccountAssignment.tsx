@@ -9,7 +9,7 @@ import { ActionModal } from "./ActionModal";
 import { AllocationPoolOption } from "./AllocationPoolOption";
 import { AssetAssignmentIntent } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import type { BulkAction } from "@/protoFleet/features/fleetManagement/components/BulkActions/types";
-import { useFleetStore } from "@/protoFleet/store";
+import { useFleetStore, usePermissions } from "@/protoFleet/store";
 import { ChevronDown, Groups } from "@/shared/assets/icons";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
 import Select from "@/shared/components/Select";
@@ -28,6 +28,7 @@ const AssignmentDialog = ({
 }) => {
   useEffect(() => () => onActionComplete(), [onActionComplete]);
   const inventory = useFleetAccountInventory(assets);
+  const canCopy = usePermissions().includes("pool:manage");
   const [target, setTarget] = useState("");
   const [intent, setIntent] = useState(AssetAssignmentIntent.ASSIGN);
   const [stale, setStale] = useState(false);
@@ -47,7 +48,8 @@ const AssignmentDialog = ({
       confirm={`Allocate ${countLabel(assets.length, "asset")}`}
       valid={
         !!inventory.root && !!inventory.data?.canManageAssignments && eligible && !stale
-          ? destinations.some((child) => child.accountId === target)
+          ? destinations.some((child) => child.accountId === target) &&
+            (intent !== AssetAssignmentIntent.ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT || canCopy)
           : false
       }
       onDismiss={onClose}
@@ -101,7 +103,7 @@ const AssignmentDialog = ({
           />
         )
       ) : null}
-      {eligible && target ? <AllocationPoolOption intent={intent} onChange={setIntent} /> : null}
+      {eligible && target ? <AllocationPoolOption canCopy={canCopy} intent={intent} onChange={setIntent} /> : null}
     </ActionModal>
   );
 };

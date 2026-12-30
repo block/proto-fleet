@@ -282,7 +282,7 @@ func (h *Handler) ReadDevicePools(ctx context.Context, req *connect.Request[pb.R
 }
 
 func checkResponse(result domain.CheckResult) *pb.CheckConfigurationResponse {
-	response := &pb.CheckConfigurationResponse{State: result.State, ResultCode: result.ResultCode, ReadbackAvailable: result.ReadbackAvailable}
+	response := &pb.CheckConfigurationResponse{State: result.State, ResultCode: result.ResultCode, ReadbackAvailable: result.ReadbackAvailable, UnsupportedPoolSettings: result.UnsupportedPoolSettings}
 	if !result.CheckedAt.IsZero() {
 		response.CheckedAt = timestamppb.New(result.CheckedAt)
 	}

@@ -77,10 +77,11 @@ func TestAccountASICSnapshotAuthorizationAndTransport(t *testing.T) {
 			require.NoError(t, err)
 			other, err := accounts.CreateChild(ctx, actor, org, root, "Other", actor, hostedaccounts.AllCapabilities)
 			require.NoError(t, err)
-			require.NoError(t, accounts.AssignAssets(ctx, actor, org, &pb.AssignAccountAssetsRequest{
+			_, assignErr := accounts.AssignAssets(ctx, actor, org, &pb.AssignAccountAssetsRequest{
 				AccountId: root, ChildAccountId: account.AccountID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN,
 				Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: board}},
-			}))
+			})
+			require.NoError(t, assignErr)
 			calls := 0
 			identityChecks := 0
 			h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {

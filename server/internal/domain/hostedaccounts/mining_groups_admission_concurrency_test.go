@@ -85,11 +85,12 @@ func TestMiningGroupDeactivationAndAllocationSerializeAdmission(t *testing.T) {
 				deactivation <- err
 			}
 			allocate := func() {
-				allocation <- f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{
+				_, assignErr := f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{
 					AccountId: f.root, ChildAccountId: client.AccountID,
 					Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN,
 					Assets: []*pb.MiningAssetSelection{asset},
 				})
+				allocation <- assignErr
 			}
 			// Observe the actual lock queue before releasing admission. The second
 			// caller must wait behind the first caller, not merely overlap in time.

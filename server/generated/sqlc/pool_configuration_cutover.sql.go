@@ -145,6 +145,16 @@ func (q *Queries) ListPoolCutoverGaps(ctx context.Context, organizationID int64)
 	return items, nil
 }
 
+const lockPoolConfigurationWriter = `-- name: LockPoolConfigurationWriter :exec
+SELECT pg_advisory_xact_lock_shared(hashtextextended('pool-cutover:'||($1::bigint)::text,0))
+`
+
+// Wait for any concurrent freeze before reading its marker in a new statement.
+func (q *Queries) LockPoolConfigurationWriter(ctx context.Context, organizationID int64) error {
+	_, err := q.exec(ctx, q.lockPoolConfigurationWriterStmt, lockPoolConfigurationWriter, organizationID)
+	return err
+}
+
 const poolConfigurationWritersFrozen = `-- name: PoolConfigurationWritersFrozen :one
 SELECT EXISTS(SELECT 1 FROM pool_configuration_cutover WHERE organization_id=$1 AND completed_at IS NULL)
 `

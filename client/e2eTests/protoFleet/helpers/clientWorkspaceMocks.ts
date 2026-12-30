@@ -346,6 +346,7 @@ export async function mockClientWorkspace(
           siteName: "A allocated site",
           available: true,
           ownerAccountId: assetId === "42" ? allocatedTo : hostAccount,
+          canSyncPools: assetId === "42" && allocatedTo !== hostAccount && options.permissions?.includes("pool:manage"),
           ownerAccountName: assetId === "42" && allocatedTo !== hostAccount ? createdName : "Host",
         }));
         return fulfill(route, {

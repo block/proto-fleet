@@ -707,9 +707,11 @@ eligible hardware and destination policy. Recall can release retained unavailabl
 allocations. Assignment records a durable pool transition in the same transaction.
 The pool worker applies the destination owner’s default. If there is no default,
 Fleet clears device pools unless the host selects
-`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT` for a client allocation.
-In that case, Fleet can copy assigned host configurations into the client library
-and associate them without a device write. Hosts can use
+one of two options for a client allocation.
+`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT` only preserves device settings.
+`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT` also copies
+assigned host configurations into the client library and associates them without
+a device write. Hosts can use
 `ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS` to recover matching configurations
 from earlier allocations that kept device pools. Both paths require `pool:manage`
 to copy credentials. Sync leaves ownership and pending pool transitions unchanged.

@@ -93,7 +93,8 @@ func TestMiningGroupDispatchDoesNotHoldOrganizationAdmission(t *testing.T) {
 	assign := func(intent pb.AssetAssignmentIntent, asset *pb.MiningAssetSelection) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
-		return f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: intent, Assets: []*pb.MiningAssetSelection{asset}})
+		_, assignErr := f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: intent, Assets: []*pb.MiningAssetSelection{asset}})
+		return assignErr
 	}
 	err = assign(pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, busyBoard, 0))
 	require.True(t, fleeterror.IsUnavailableError(err), "the dispatching container must keep its binding lock: %v", err)

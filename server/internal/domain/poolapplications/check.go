@@ -184,6 +184,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 						inheritedContainerPools = readback.Available
 					}
 					result.Reported, result.ReadbackAvailable = readback.Pools, readback.Available
+					result.UnsupportedPoolSettings = readback.UnsupportedPoolSettings
 				} else {
 					result.State, result.ResultCode, result.Reported = CheckBoardPools(observed, boards[0].MacAddress, result.Expected)
 					result.ReadbackAvailable = result.State != resultUnverified

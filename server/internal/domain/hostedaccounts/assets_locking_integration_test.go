@@ -83,11 +83,12 @@ func TestMiningReportsOverlapAndExcludeAssignments(t *testing.T) {
 			waitForMiningProjections(t, f.db, blocker, 2)
 			assignment := make(chan error, 1)
 			go func() {
-				assignment <- f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{
+				_, assignErr := f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{
 					AccountId: f.root, ChildAccountId: client.AccountID,
 					Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN,
 					Assets: []*pb.MiningAssetSelection{selected(pb.MiningAssetKind_MINING_ASSET_KIND_MINER, miner, 0)},
 				})
+				assignment <- assignErr
 			}()
 			waitForReportBlockedMutation(t, f.db, "-- name: LockHostedAccountOrganization :one%")
 			require.NoError(t, barrier.Commit())
@@ -136,11 +137,12 @@ func TestAccountMiningAssignmentRetriesBriefDeviceContention(t *testing.T) {
 	require.NoError(t, err)
 	result := make(chan error, 1)
 	go func() {
-		result <- f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{
+		_, assignErr := f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{
 			AccountId: f.root, ChildAccountId: client.AccountID,
 			Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN,
 			Assets: []*pb.MiningAssetSelection{selected(5, first, 0), selected(5, second, 0)},
 		})
+		result <- assignErr
 	}()
 	// The request must remain pending while the short physical operation runs.
 	select {

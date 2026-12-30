@@ -2,8 +2,6 @@ package hostedaccounts_test
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -146,7 +144,7 @@ func TestKeepDevicePoolsCopiesHostAssignments(t *testing.T) {
 	}
 	shared := f.hostPools(t, "Shared", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: miner, DeviceID: miner}, board(0), board(2))
 	first := f.hostPools(t, "Zebra", board(1))
-	keep := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
+	keep := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
 	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, keep, selected(7, boards[1], 0), selected(5, miner, 0), selected(7, boards[0], 0)))
 	q := sqlc.New(f.db)
 	client := poolconfigurations.Scope{OrganizationID: f.org, AccountID: f.account.ID}
@@ -247,16 +245,49 @@ func TestKeepDevicePoolsRequiresHostPoolManagementForCredentialTransfer(t *testi
 	require.NoError(t, err)
 	miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	f.hostPools(t, "Private", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: miner, DeviceID: miner})
-	keep := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
+	keep := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
 	err = f.allocate(t, manager, f.root, f.account.AccountID, keep, selected(5, miner, 0))
+	require.ErrorContains(t, err, "manage pool configurations")
+	retained := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
+	f.hostPools(t, "Retained", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: retained, DeviceID: retained})
+	require.NoError(t, f.allocate(t, manager, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT, selected(5, retained, 0)))
+	err = f.allocate(t, manager, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS, selected(5, retained, 1))
 	require.ErrorContains(t, err, "manage pool configurations")
 	require.NoError(t, f.allocate(t, manager, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(5, miner, 0)))
 	// A later keep request must not revive the assignment retired by the unchecked allocation.
 	require.NoError(t, f.allocate(t, manager, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL, selected(5, miner, 1)))
-	require.NoError(t, f.allocate(t, manager, f.root, f.account.AccountID, keep, selected(5, miner, 2)))
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, keep, selected(5, miner, 2)))
 	var copies int
 	require.NoError(t, f.db.QueryRowContext(ctx, "SELECT count(*) FROM pool_configuration WHERE organization_id=$1 AND account_id=$2", f.org, f.account.ID).Scan(&copies))
 	require.Zero(t, copies)
+}
+
+func TestPoolCopyRespectsMaintenanceFreeze(t *testing.T) {
+	for _, sync := range []bool{false, true} {
+		intent := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
+		if sync {
+			intent = hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS
+		}
+		t.Run(intent.String(), func(t *testing.T) {
+			f := newPoolStepUpFixture(t)
+			ctx := t.Context()
+			miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
+			f.hostPools(t, "Private", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: miner, DeviceID: miner})
+			var revision int64
+			if sync {
+				require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT, selected(5, miner, 0)))
+				revision = 1
+			}
+			require.NoError(t, sqlc.New(f.db).FreezePoolConfigurationWriters(ctx, f.org))
+			err := f.allocate(t, f.host, f.root, f.account.AccountID, intent, selected(5, miner, revision))
+			require.ErrorContains(t, err, "maintenance")
+			var copies, allocations int64
+			require.NoError(t, f.db.QueryRowContext(ctx, "SELECT count(*) FROM pool_configuration WHERE organization_id=$1 AND account_id=$2", f.org, f.account.ID).Scan(&copies))
+			require.Zero(t, copies)
+			require.NoError(t, f.db.QueryRowContext(ctx, "SELECT count(*) FROM hosted_account_asset WHERE organization_id=$1 AND client_id=$2", f.org, f.account.ID).Scan(&allocations))
+			require.Equal(t, revision, allocations)
+		})
+	}
 }
 
 func TestSyncAllocatedPoolsWithoutRecall(t *testing.T) {
@@ -268,23 +299,7 @@ func TestSyncAllocatedPoolsWithoutRecall(t *testing.T) {
 
 	// Reproduce the original keep workflow, which only suppressed the clear.
 	assets := []*hostedpb.MiningAssetSelection{selected(5, miner, 1), selected(5, unmanaged, 1)}
-	raw, err := json.Marshal(assets)
-	require.NoError(t, err)
-	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
-		if err := q.BeginHostedAccountAllocationChange(ctx, sqlc.BeginHostedAccountAllocationChangeParams{OrganizationID: f.org, SelectedAssets: raw}); err != nil {
-			return err
-		}
-		for _, asset := range assets {
-			_, err := q.SetHostedAccountAsset(ctx, sqlc.SetHostedAccountAssetParams{
-				OrganizationID: f.org, Kind: 5, AssetID: asset.Id, DeviceID: asset.Id,
-				MinerID: sql.NullInt64{Int64: asset.Id, Valid: true}, ClientID: sql.NullInt64{Int64: f.account.ID, Valid: true},
-			})
-			if err != nil {
-				return err
-			}
-		}
-		return q.PreserveAllocatedDevicePools(ctx, sqlc.PreserveAllocatedDevicePoolsParams{OrganizationID: f.org, OwnerAccountID: f.account.ID, SelectedAssets: raw})
-	}))
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT, selected(5, miner, 0), selected(5, unmanaged, 0)))
 
 	_, _, _, cipher, _ := poolFixture(t, f.fixture)
 	service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, nil)
@@ -295,7 +310,11 @@ func TestSyncAllocatedPoolsWithoutRecall(t *testing.T) {
 	require.True(t, existing.IsDefault)
 	request := &hostedpb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: f.account.AccountID,
 		Intent: hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS, Assets: assets}
-	result, err := f.svc.AssignAssetsWithResult(ctx, f.host, f.org, request)
+	require.NoError(t, f.svc.ConfigureSites(ctx, f.user, f.org, f.account.AccountID, true, nil))
+	_, err = f.svc.AssignAssets(ctx, f.host, f.org, request)
+	require.ErrorContains(t, err, "site policy")
+	require.NoError(t, f.svc.ConfigureSites(ctx, f.user, f.org, f.account.AccountID, false, nil))
+	result, err := f.svc.AssignAssets(ctx, f.host, f.org, request)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, result.SyncedPoolTargets)
 	require.EqualValues(t, 1, result.SkippedPoolTargets)
@@ -306,7 +325,7 @@ func TestSyncAllocatedPoolsWithoutRecall(t *testing.T) {
 	require.Len(t, activity.Activities, 1)
 	require.Equal(t, "Synced pool configurations", activity.Activities[0].Description)
 	// A retry with the same ownership revisions skips the existing association.
-	result, err = f.svc.AssignAssetsWithResult(ctx, f.host, f.org, request)
+	result, err = f.svc.AssignAssets(ctx, f.host, f.org, request)
 	require.NoError(t, err)
 	require.Zero(t, result.SyncedPoolTargets)
 	require.EqualValues(t, 2, result.SkippedPoolTargets)
@@ -327,6 +346,50 @@ func TestSyncAllocatedPoolsWithoutRecall(t *testing.T) {
 	require.Equal(t, 2, kept)
 	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_operation o JOIN pool_configuration c USING (organization_id,configuration_id) WHERE c.account_id=$1`, f.account.ID).Scan(&writes))
 	require.Zero(t, writes)
+}
+
+func TestSyncAllocatedModuleSkipsNewerBoardAssignment(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	ctx := t.Context()
+	controller, _, installations := f.poolModuleBoards(t)
+	var module int64
+	require.NoError(t, f.db.QueryRowContext(ctx, "SELECT module_id FROM hashboard_installation WHERE id=$1", installations[0]).Scan(&module))
+	board := func(i int) poolconfigurations.AssignmentTarget {
+		return poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installations[i], DeviceID: controller}
+	}
+	f.hostPools(t, "Initial", board(0), board(1))
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT, selected(6, module, 0)))
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: f.account.ID}
+	newer, err := db.WithTransaction(ctx, f.db, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		config, err := repo.Create(ctx, q, scope, poolOptions(nil))
+		if err != nil {
+			return config, err
+		}
+		retired, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{
+			OrganizationID: f.org, TargetKind: board(1).Kind, TargetID: board(1).ID,
+		})
+		if err != nil {
+			return config, err
+		}
+		_, err = repo.Assign(ctx, q, scope, f.user, config.ID, config.RevisionID, []poolconfigurations.AssignmentChange{{Target: board(1), ExpectedVersion: retired.Version, ReviewedBinding: "{}"}})
+		return config, err
+	})
+	require.NoError(t, err)
+	result, err := f.svc.AssignAssets(ctx, f.host, f.org, &hostedpb.AssignAccountAssetsRequest{
+		AccountId: f.root, ChildAccountId: f.account.AccountID, Intent: hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS,
+		Assets: []*hostedpb.MiningAssetSelection{f.moduleSelection(t, module)},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, result.SyncedPoolTargets)
+	require.EqualValues(t, 2, result.SkippedPoolTargets)
+	current, err := sqlc.New(f.db).GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{
+		OrganizationID: f.org, TargetKind: board(1).Kind, TargetID: board(1).ID,
+	})
+	require.NoError(t, err)
+	require.Equal(t, newer.ID, current.ConfigurationID)
+	require.False(t, current.AdoptedAt.Valid)
 }
 
 func TestKeepDevicePoolsOnlyAffectsReviewedAllocation(t *testing.T) {

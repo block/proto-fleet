@@ -2473,6 +2473,8 @@ type Querier interface {
 	LockPoolConfigurationImportOrganization(ctx context.Context, id int64) (int64, error)
 	// Evaluate the deadline after acquiring the row lock, including any lock wait.
 	LockPoolConfigurationReview(ctx context.Context, arg LockPoolConfigurationReviewParams) (LockPoolConfigurationReviewRow, error)
+	// Wait for any concurrent freeze before reading its marker in a new statement.
+	LockPoolConfigurationWriter(ctx context.Context, organizationID int64) error
 	// Hardware updates may overlap, while assignment/account mutations wait.
 	LockPoolEquipmentOrganization(ctx context.Context, id int64) (int64, error)
 	LockQueuedDeviceWrite(ctx context.Context, id int64) (LockQueuedDeviceWriteRow, error)

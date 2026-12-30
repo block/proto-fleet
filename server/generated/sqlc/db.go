@@ -3159,6 +3159,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.lockPoolConfigurationReviewStmt, err = db.PrepareContext(ctx, lockPoolConfigurationReview); err != nil {
 		return nil, fmt.Errorf("error preparing query LockPoolConfigurationReview: %w", err)
 	}
+	if q.lockPoolConfigurationWriterStmt, err = db.PrepareContext(ctx, lockPoolConfigurationWriter); err != nil {
+		return nil, fmt.Errorf("error preparing query LockPoolConfigurationWriter: %w", err)
+	}
 	if q.lockPoolEquipmentOrganizationStmt, err = db.PrepareContext(ctx, lockPoolEquipmentOrganization); err != nil {
 		return nil, fmt.Errorf("error preparing query LockPoolEquipmentOrganization: %w", err)
 	}
@@ -9460,6 +9463,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing lockPoolConfigurationReviewStmt: %w", cerr)
 		}
 	}
+	if q.lockPoolConfigurationWriterStmt != nil {
+		if cerr := q.lockPoolConfigurationWriterStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockPoolConfigurationWriterStmt: %w", cerr)
+		}
+	}
 	if q.lockPoolEquipmentOrganizationStmt != nil {
 		if cerr := q.lockPoolEquipmentOrganizationStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockPoolEquipmentOrganizationStmt: %w", cerr)
@@ -12329,6 +12337,7 @@ type Queries struct {
 	lockPoolConfigurationStmt                                   *sql.Stmt
 	lockPoolConfigurationImportOrganizationStmt                 *sql.Stmt
 	lockPoolConfigurationReviewStmt                             *sql.Stmt
+	lockPoolConfigurationWriterStmt                             *sql.Stmt
 	lockPoolEquipmentOrganizationStmt                           *sql.Stmt
 	lockQueuedDeviceWriteStmt                                   *sql.Stmt
 	lockRackPlacementForWriteStmt                               *sql.Stmt
@@ -13737,6 +13746,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockPoolConfigurationStmt:                                   q.lockPoolConfigurationStmt,
 		lockPoolConfigurationImportOrganizationStmt:                 q.lockPoolConfigurationImportOrganizationStmt,
 		lockPoolConfigurationReviewStmt:                             q.lockPoolConfigurationReviewStmt,
+		lockPoolConfigurationWriterStmt:                             q.lockPoolConfigurationWriterStmt,
 		lockPoolEquipmentOrganizationStmt:                           q.lockPoolEquipmentOrganizationStmt,
 		lockQueuedDeviceWriteStmt:                                   q.lockQueuedDeviceWriteStmt,
 		lockRackPlacementForWriteStmt:                               q.lockRackPlacementForWriteStmt,

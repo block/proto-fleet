@@ -11774,6 +11774,12 @@ func (q *retryingQuerier) LockPoolConfigurationReview(ctx context.Context, arg L
 	return result, err
 }
 
+func (q *retryingQuerier) LockPoolConfigurationWriter(ctx context.Context, organizationID int64) error {
+	return q.retrier.RetryQuery(ctx, "LockPoolConfigurationWriter", func() error {
+		return q.next.LockPoolConfigurationWriter(ctx, organizationID)
+	})
+}
+
 func (q *retryingQuerier) LockPoolEquipmentOrganization(ctx context.Context, id int64) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "LockPoolEquipmentOrganization", func() error {

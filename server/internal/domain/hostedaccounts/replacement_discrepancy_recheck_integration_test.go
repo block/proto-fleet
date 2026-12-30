@@ -75,13 +75,14 @@ func TestReplaceHashboardFromDiscrepancyRejectsResolvedDiscrepancy(t *testing.T)
 
 func recallFromDiscrepancy(t *testing.T, f fixture, clientAccountID string, board int64, fromDiscrepancy bool) error {
 	t.Helper()
-	return f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{
+	_, assignErr := f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{
 		AccountId:       f.root,
 		ChildAccountId:  clientAccountID,
 		Intent:          pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL,
 		FromDiscrepancy: fromDiscrepancy,
 		Assets:          []*pb.MiningAssetSelection{selected(7, board, 1)},
 	})
+	return assignErr
 }
 
 // The review dialog's revoke confirms a reviewed discrepancy. While the evidence

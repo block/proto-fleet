@@ -311,12 +311,29 @@ describe("account mining asset allocation", () => {
     );
   });
 
+  it("keeps recall available but excludes a delegated module from pool sync", async () => {
+    useFleetStore.getState().auth.setPermissions(["pool:manage"]);
+    const { scope, rerenderAccount } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...module, ownerAccountId: childId, canSyncPools: false })],
+      undefined,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+    );
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select Module One" }));
+    expect(screen.queryByRole("button", { name: "Sync pool configurations" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recall selected" })).toBeEnabled();
+    expect(screen.getByText(/All boards in a module must qualify/)).toBeVisible();
+  });
+
   it("syncs saved pools for an existing allocation without recalling the equipment", async () => {
     useFleetStore.getState().auth.setPermissions(["pool:manage"]);
     const assign = vi.fn().mockResolvedValue({ syncedPoolTargets: 1, skippedPoolTargets: 0 });
     const { scope, rerenderAccount } = mount(
       31n,
-      [create(AccountAssetSchema, { ...miner, ownerAccountId: childId })],
+      [create(AccountAssetSchema, { ...miner, ownerAccountId: childId, canSyncPools: true })],
       assign,
       "",
       "inventory",

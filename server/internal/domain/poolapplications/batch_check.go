@@ -360,7 +360,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 					if !reading.Available {
 						continue
 					}
-					results[i] = poolconfigurations.CheckResult{ReadbackAvailable: true, Reported: reading.Pools, CheckedAt: checkedAt, ResultCode: write.forTarget(targets[i])}
+					results[i] = poolconfigurations.CheckResult{ReadbackAvailable: true, UnsupportedPoolSettings: reading.UnsupportedPoolSettings, Reported: reading.Pools, CheckedAt: checkedAt, ResultCode: write.forTarget(targets[i])}
 					if targets[i].Kind == poolconfigurations.TargetInstallation && wholeContainerPoolMode(observed) {
 						results[i].State = stateContainerConfiguration
 					} else if len(reading.Pools) > 0 {

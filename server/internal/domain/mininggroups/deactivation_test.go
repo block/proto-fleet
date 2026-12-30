@@ -204,7 +204,7 @@ func TestDeactivationRejectsAllocatedBoardsAndWaitsAfterFinalRecall(t *testing.T
 	require.ErrorContains(t, err, "Recall all allocated hashboards")
 	i, err := session.GetInfo(ctx)
 	require.NoError(t, err)
-	err = hostedaccounts.NewService(f.conn, nil).AssignAssets(ctx, i.UserID, i.OrganizationID, &pb.AssignAccountAssetsRequest{AccountId: rootID, ChildAccountId: childID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL, Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: boards[0], ExpectedRevision: 1}}})
+	_, err = hostedaccounts.NewService(f.conn, nil).AssignAssets(ctx, i.UserID, i.OrganizationID, &pb.AssignAccountAssetsRequest{AccountId: rootID, ChildAccountId: childID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL, Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: boards[0], ExpectedRevision: 1}}})
 	require.NoError(t, err)
 	_, err = f.service.Deactivate(ctx, f.target.DeviceIdentifier, uuid.NewString())
 	require.ErrorContains(t, err, "ownership cleanup")

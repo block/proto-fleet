@@ -97,10 +97,19 @@ func TestReadDevicePoolsObservesControllerOnceFor150Boards(t *testing.T) {
 
 	// A subsequent refresh must obtain new evidence rather than reuse a cache.
 	device.result.Groups[0].Pools[0].Username = "changed.worker"
+	device.result.Groups[0].Pools[0].Enabled = false
 	results, err = service.ReadDevicePools(ctx, f.account.AccountID, targets)
 	require.NoError(t, err)
 	require.Equal(t, 2, device.observations)
 	require.Equal(t, "changed.worker", results[0].Reported[0].Username)
+	require.True(t, results[0].UnsupportedPoolSettings)
+	device.result.Groups[0].Pools[0].Enabled = true
+	device.result.Groups[0].Pools[0].ShareWeight = new(float64)
+	manual, err := service.CheckConfiguration(ctx, f.account.AccountID, "", targets[0])
+	require.NoError(t, err)
+	require.True(t, manual.UnsupportedPoolSettings)
+	require.Equal(t, results[0].Reported, manual.Reported)
+	device.result.Groups[0].Pools[0].ShareWeight = nil
 	var assignments, operations int
 	require.NoError(t, f.db.QueryRowContext(context.Background(), `SELECT (SELECT count(*) FROM pool_configuration_assignment), (SELECT count(*) FROM pool_configuration_operation)`).Scan(&assignments, &operations))
 	require.Zero(t, assignments)

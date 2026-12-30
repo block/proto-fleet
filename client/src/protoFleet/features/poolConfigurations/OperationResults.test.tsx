@@ -353,22 +353,42 @@ it("requires client library permission and copies only the selected board's pool
       reading: create(CheckConfigurationResponseSchema, {
         state: "device_configuration",
         readbackAvailable: true,
+        unsupportedPoolSettings: installationId === 101n,
         reported: [{ url: "stratum+tcp://pool.example", username: `client.${installationId}` }],
       }),
     })),
   });
-  const results = () => <OperationResults assignments={assignments} onOperationChange={vi.fn()} onDismiss={vi.fn()} />;
+  const results = (unavailable = false) => (
+    <OperationResults
+      unavailable={unavailable}
+      assignments={assignments}
+      onOperationChange={vi.fn()}
+      onDismiss={vi.fn()}
+    />
+  );
   const view = render(results());
   expect(await screen.findByText("client.102")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save to library" })).not.toBeInTheDocument();
   mocks.manage = true;
   view.rerender(results());
+  const unsupported = within(screen.getByRole("region", { name: "Board 101" }));
+  expect(unsupported.getByText("client.101")).toBeVisible();
+  expect(unsupported.getByText(/cannot save disabled pools or share weights/)).toBeVisible();
+  expect(unsupported.getByRole("button", { name: "Save to library" })).toBeDisabled();
   const board = within(screen.getByRole("region", { name: "Board 102" }));
   const user = userEvent.setup();
   await user.click(board.getByRole("button", { name: "Save to library" }));
   expect(screen.getByLabelText("Username")).toHaveValue("client.102");
   expect(screen.getByLabelText("Pool password (optional)")).toHaveValue("");
   expect(screen.getByText(/default for future allocations/)).toBeVisible();
+  await user.type(screen.getByLabelText("Name"), "My copy");
+  view.rerender(results(true));
+  expect(screen.getByRole("alert")).toHaveTextContent(/could not refresh the assignment/);
+  expect(screen.getByLabelText("Name")).toHaveValue("My copy");
+  expect(screen.getByRole("button", { name: "Save configuration" })).toBeDisabled();
+  view.rerender(results());
+  expect(screen.getByRole("button", { name: "Save configuration" })).toBeEnabled();
+  expect(screen.getByLabelText("Name")).toHaveValue("My copy");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(await screen.findByText("client.101")).toBeVisible();
 });

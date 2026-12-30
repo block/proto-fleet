@@ -58,7 +58,7 @@ func (h *Handler) AssignAccountAssets(ctx context.Context, request *connect.Requ
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.accounts.AssignAssetsWithResult(ctx, info.UserID, info.OrganizationID, request.Msg)
+	result, err := h.accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, request.Msg)
 	if err != nil {
 		return nil, err
 	}
