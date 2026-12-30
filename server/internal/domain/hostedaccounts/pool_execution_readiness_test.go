@@ -14,14 +14,18 @@ import (
 )
 
 func TestPoolContainerChecksModeWithinWriteAdmissionBeforeClaim(t *testing.T) {
-	for _, scenario := range []string{"ready", "mode changed", "controller busy", "unsupported", "read timeout", "read unavailable", "claim commit canceled", "permission revoked", "lost write response"} {
+	for _, scenario := range []string{"ready", "preserved pools", "mode changed", "controller busy", "unsupported", "read timeout", "read unavailable", "claim commit canceled", "permission revoked", "lost write response"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newPoolStepUpFixture(t)
 			_, _, _, cipher, _ := poolFixture(t, f.fixture)
 			ctx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), f.account.AccountID)
 			require.NoError(t, err)
 			module, controller := f.miningModule(t)
-			require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(6, module, 0)))
+			intent := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN
+			if scenario == "preserved pools" {
+				intent = hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
+			}
+			require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, intent, selected(6, module, 0)))
 			device := &poolContainer{result: sdk.MiningGroupResult{Supported: true}}
 			getter := poolMinerGetter{device}
 			reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
@@ -89,7 +93,7 @@ func TestPoolContainerChecksModeWithinWriteAdmissionBeforeClaim(t *testing.T) {
 			require.NoError(t, err)
 			wantState, wantCode, writes := "failed", "rejected", 0
 			switch scenario {
-			case "ready":
+			case "ready", "preserved pools":
 				wantState, wantCode, writes = "verified", "", 1
 			case "read timeout", "read unavailable", "claim commit canceled":
 				wantState, wantCode = "pending", ""

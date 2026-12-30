@@ -41,19 +41,6 @@ func (c *Checker) lifecycleRemovalBinding(ctx context.Context, q sqlc.Querier, p
 	if device.State != "host" {
 		return binding, fleeterror.NewFailedPreconditionError("equipment is reserved for another operation")
 	}
-	// This binding is checked at preparation and again before dispatch. If
-	// groups were disabled after allocation, a board clear could hit siblings.
-	if target.Kind == poolconfigurations.TargetDevice && commonpb.DeviceClass(device.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
-		preserved, err := q.ContainerHasPreservedBoardPools(ctx, sqlc.ContainerHasPreservedBoardPoolsParams{
-			OrganizationID: p.Scope.OrganizationID, DeviceID: target.DeviceID,
-		})
-		if err != nil {
-			return binding, err
-		}
-		if preserved {
-			return binding, fleeterror.NewFailedPreconditionError("enable mining groups to clear pools without clearing preserved hashboards")
-		}
-	}
 	caps := c.reviewer.capabilities.GetRawCapabilitiesForDevice(ctx, device.DriverName, device.Manufacturer, device.Model)
 	if target.Kind == poolconfigurations.TargetDevice && !caps[sdk.CapabilityPoolClear] || target.Kind == poolconfigurations.TargetInstallation && !caps[sdk.CapabilityMiningGroupPoolClear] {
 		return binding, fleeterror.NewUnimplementedError("device does not support pool clearing")

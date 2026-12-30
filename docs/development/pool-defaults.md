@@ -61,11 +61,14 @@ preparation uses the newest valid captured policy and supersedes only older
 unclaimed requests. Later library default changes do not alter that capture,
 and accepted writes retain their normal execution and recovery protections.
 If boards have different owners, Fleet waits for mining groups to be enabled.
-Even with a single owner, Fleet blocks an automatic container clear if the
-current allocation keeps pools on any installed board. When groups are enabled
-again, Fleet can clear only the boards that need it. Fleet does not enable
-groups automatically. Unknown mode, incomplete inventory, group capacity limits, custom
-group policies, and unresolved writes also prevent unsafe dispatch.
+Even with a single owner, Fleet waits if any installed board kept its pools
+during its current allocation. This prevents an automatic clear or a new
+default for other boards from changing the preserved pools. When mining groups
+are enabled again, Fleet targets only the boards with pending requests.
+An authorized user can still apply a pool configuration manually.
+Fleet does not enable groups automatically. Unknown mode, incomplete inventory,
+group capacity limits, custom group policies, and unresolved writes also
+prevent unsafe dispatch.
 
 Clearing removes both stored and runtime settings where the driver supports
 verified clearing. A board in the default mining group can be moved into a

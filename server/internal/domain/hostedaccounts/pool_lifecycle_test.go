@@ -161,22 +161,68 @@ func (r *recordedBoardClear) BeginBoardRemoval(_ context.Context, _ poolconfigur
 	return nil
 }
 
+func (f poolStepUpFixture) poolModuleBoards(t *testing.T) (controller int64, boards, installations [3]int64) {
+	t.Helper()
+	module, controller := f.miningModule(t)
+	_, err := f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET metadata=jsonb_build_object('macAddress','02:00:00:00:00:0'||position) WHERE device_id=$1`, controller)
+	require.NoError(t, err)
+	for i := range boards {
+		require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT hashboard_id,id FROM hashboard_installation WHERE module_id=$1 AND position=$2`, module, i+1).Scan(&boards[i], &installations[i]))
+	}
+	return controller, boards, installations
+}
+
+func TestKeepDevicePoolsBlocksWholeContainerDefaultUntilGroupsReturn(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	ctx := t.Context()
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	controller, boards, installations := f.poolModuleBoards(t)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: f.account.ID}
+	// The first allocation keeps its pools. Only the next two boards capture the new default.
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT, selected(7, boards[0], 0)))
+	config, err := db.WithTransaction(ctx, f.db, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{Name: "Client default", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://client.example", Username: "client"}}})
+	})
+	require.NoError(t, err)
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, boards[1], 0), selected(7, boards[2], 0)))
+	var id uuid.UUID
+	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND asset_id=$2 AND reason='ownership' AND state='pending'`, controller, boards[1]).Scan(&id))
+
+	device := &poolContainer{result: sdk.MiningGroupResult{Supported: true}}
+	reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
+	worker := poolapplications.NewWorker(f.db, repo, reviewer, poolMinerGetter{device}, cipher)
+	require.ErrorContains(t, worker.ProcessLifecycle(ctx, id), "preserved hashboards")
+	var pending int
+	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM pool_lifecycle_transition WHERE device_id=$1 AND configuration_id=$2 AND state='pending' AND operation_id IS NULL`, controller, config.ID).Scan(&pending))
+	require.Equal(t, 2, pending, "both boards must retain their work while groups are disabled")
+
+	// The dispatch check must also reject a previously prepared whole-container write.
+	automatic := poolconfigurations.WithLifecycleTransition(ctx, id)
+	err = db.WithTransactionNoResult(automatic, f.db, func(q sqlc.Querier) error {
+		target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: controller, DeviceID: controller}
+		_, err := reviewer.ReviewBindings(automatic, q, scope, 0, []poolconfigurations.AssignmentTarget{target}, []poolconfigurations.Endpoint{{URL: "stratum+tcp://client.example", Username: "client"}})
+		return err
+	})
+	require.ErrorContains(t, err, "preserved hashboards")
+
+	device.result.Enabled = true
+	device.result.Revision = 2
+	require.NoError(t, worker.ProcessLifecycle(ctx, id))
+	row, err := sqlc.New(f.db).GetPoolLifecycleTransition(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, poolconfigurations.TargetInstallation, row.TargetKind)
+	require.Equal(t, installations[1], row.TargetID)
+	require.Equal(t, config.ID, row.ConfigurationID.String)
+	require.True(t, row.OperationID.Valid)
+	require.Zero(t, device.writes)
+}
+
 func TestKeepDevicePoolsBlocksWholeContainerClearUntilGroupsReturn(t *testing.T) {
 	f := newPoolStepUpFixture(t)
 	ctx := t.Context()
 	_, _, _, cipher, _ := poolFixture(t, f.fixture)
-	module, controller := f.miningModule(t)
-	_, err := f.db.ExecContext(ctx, `UPDATE hashboard_installation SET metadata=jsonb_build_object('macAddress','02:00:00:00:00:0'||position) WHERE device_id=$1`, controller)
-	require.NoError(t, err)
-	var boards [3]int64
-	var firstInstallation int64
-	for i := range boards {
-		var installation int64
-		require.NoError(t, f.db.QueryRowContext(ctx, `SELECT hashboard_id,id FROM hashboard_installation WHERE module_id=$1 AND position=$2`, module, i+1).Scan(&boards[i], &installation))
-		if i == 0 {
-			firstInstallation = installation
-		}
-	}
+	controller, boards, installations := f.poolModuleBoards(t)
 
 	// Allocate while groups are enabled. Only the first board needs a clear.
 	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, boards[0], 0)))
@@ -201,7 +247,7 @@ func TestKeepDevicePoolsBlocksWholeContainerClearUntilGroupsReturn(t *testing.T)
 	device.result.Enabled = true
 	device.result.Revision = 2
 	require.NoError(t, worker.ProcessLifecycle(ctx, id))
-	require.Equal(t, []int64{firstInstallation}, clears.targets)
+	require.Equal(t, []int64{installations[0]}, clears.targets)
 	require.Zero(t, device.writes)
 }
 
