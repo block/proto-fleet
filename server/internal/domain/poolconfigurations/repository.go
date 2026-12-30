@@ -81,7 +81,7 @@ func (r *Repository) Create(ctx context.Context, q sqlc.Querier, scope Scope, op
 	if err != nil {
 		return Configuration{}, err
 	}
-	return insertConfiguration(ctx, q, scope, options.Name, slots)
+	return insertConfiguration(ctx, q, scope, options.Name, slots, sql.NullString{})
 }
 
 // AllocationPoolCopy records only identifiers for the host audit log.
@@ -96,9 +96,8 @@ type AllocationPoolCopies struct {
 	Copies []AllocationPoolCopy
 }
 
-// AdoptAllocationPools runs after all ownership transitions have captured the
-// client's original default. Each distinct host revision gets one independent
-// copy. Keep passwords encrypted and discard host slot and operation identities.
+// AdoptAllocationPools reuses only an unchanged copy of the exact host revision
+// in this client's library. It never sets a default or writes to equipment.
 func AdoptAllocationPools(ctx context.Context, q sqlc.Querier, client Principal, sources []sqlc.ListAllocationPoolSourcesRow) (AllocationPoolCopies, error) {
 	if client.Scope.AccountID <= 0 {
 		return AllocationPoolCopies{}, fleeterror.NewInvalidArgumentError("pool allocation requires a client account")
@@ -127,7 +126,7 @@ func AdoptAllocationPools(ctx context.Context, q sqlc.Querier, client Principal,
 	return result, nil
 }
 
-func adoptAllocationRevision(ctx context.Context, q sqlc.Querier, client Principal, source sqlc.ListAllocationPoolSourcesRow) (string, error) {
+func createAllocationCopy(ctx context.Context, q sqlc.Querier, client Principal, source sqlc.ListAllocationPoolSourcesRow) (string, error) {
 	slots, err := DecodeSlots(source.Slots)
 	if err != nil {
 		return "", err
@@ -139,13 +138,25 @@ func adoptAllocationRevision(ctx context.Context, q sqlc.Querier, client Princip
 	if err != nil {
 		return "", fleeterror.NewInternalError("encode allocated pool slots failed")
 	}
-	config, err := insertConfiguration(ctx, q, client.Scope, source.Name, encoded)
+	config, err := insertConfiguration(ctx, q, client.Scope, source.Name, encoded, sql.NullString{String: source.RevisionID, Valid: true})
 	if err != nil {
 		return "", err
 	}
+	return config.ID, configurationAudit(ctx, q, client, EventCreate, config.ID, config.RevisionID)
+}
+
+func adoptAllocationRevision(ctx context.Context, q sqlc.Querier, client Principal, source sqlc.ListAllocationPoolSourcesRow) (string, error) {
+	copyID := source.CopyID
+	if copyID == "" {
+		var err error
+		copyID, err = createAllocationCopy(ctx, q, client, source)
+		if err != nil {
+			return "", err
+		}
+	}
 	count, err := q.AdoptAllocatedPoolCopy(ctx, sqlc.AdoptAllocatedPoolCopyParams{
 		OrganizationID: client.Scope.OrganizationID, OwnerAccountID: client.Scope.AccountID,
-		SourceID: source.ConfigurationID, SourceRevision: source.RevisionID, CopyID: config.ID,
+		SourceID: source.ConfigurationID, SourceRevision: source.RevisionID, CopyID: copyID,
 		DeviceIds: source.DeviceIds, InstallationIds: source.InstallationIds,
 	})
 	if err != nil {
@@ -154,12 +165,13 @@ func adoptAllocationRevision(ctx context.Context, q sqlc.Querier, client Princip
 	if count != int64(len(source.DeviceIds)+len(source.InstallationIds)) {
 		return "", fleeterror.NewFailedPreconditionError("pool assignments changed; review the allocation again")
 	}
-	return config.ID, configurationAudit(ctx, q, client, EventCreate, config.ID, config.RevisionID)
+	return copyID, nil
 }
 
-func insertConfiguration(ctx context.Context, q sqlc.Querier, scope Scope, name string, slots []byte) (Configuration, error) {
+func insertConfiguration(ctx context.Context, q sqlc.Querier, scope Scope, name string, slots []byte, sourceRevision sql.NullString) (Configuration, error) {
 	config, err := q.CreatePoolConfiguration(ctx, sqlc.CreatePoolConfigurationParams{
 		ConfigurationID: uuid.NewString(), OrganizationID: scope.OrganizationID, AccountID: scope.account(), Name: name,
+		AllocationSourceRevisionID: sourceRevision,
 	})
 	if err != nil {
 		return Configuration{}, storageError(err)

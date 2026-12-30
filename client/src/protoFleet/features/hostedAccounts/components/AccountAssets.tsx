@@ -1104,8 +1104,8 @@ const AccountAssets = ({
                 Fleet skips assets without a matching saved configuration or with a newer assignment.
               </p>
               <p>
-                Fleet does not recall assets or change device settings. The client can reuse saved passwords. The first
-                copy becomes the default if the library is empty.
+                Fleet does not recall assets or change device settings. The client can reuse saved passwords. Fleet
+                reuses unchanged copies and leaves the client’s default unchanged.
               </p>
             </>
           ) : reviewingAssignment ? (

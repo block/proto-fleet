@@ -190,12 +190,12 @@ const (
 	// Host allocation only. A client default still wins. Otherwise, keep device
 	// settings without copying any saved configuration or credential.
 	AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT AssetAssignmentIntent = 3
-	// Copy saved host configurations retained at an earlier allocation. Does
-	// not change ownership, apply a default or dispatch equipment commands.
+	// Link saved host configurations retained at an earlier allocation.
+	// Reuse unchanged client copies. Leave ownership, defaults and devices unchanged.
 	AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS AssetAssignmentIntent = 4
 	// Host allocation with explicit permission to copy reusable passwords.
 	// A client default takes priority. Otherwise, preserve device settings and
-	// link copies of assigned configurations. The first copy becomes the default.
+	// link new or unchanged client copies without setting a default.
 	AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT AssetAssignmentIntent = 5
 )
 

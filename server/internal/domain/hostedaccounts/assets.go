@@ -938,8 +938,8 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 	return result, nil
 }
 
-// Copy after every ownership transition has captured the client's original
-// default. The first saved copy can then become the default for later batches.
+// Only retained assignments are eligible. A client default takes priority
+// during allocation, and later syncs leave that default unchanged.
 func copyAllocatedPools(ctx context.Context, q sqlc.Querier, actor sqlc.User, child Account, assets json.RawMessage) (poolconfigurations.AllocationPoolCopies, error) {
 	sources, err := q.ListAllocationPoolSources(ctx, sqlc.ListAllocationPoolSourcesParams{
 		OrganizationID: child.OrganizationID, OwnerAccountID: child.ID, SelectedAssets: assets,

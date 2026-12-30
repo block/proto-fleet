@@ -3471,8 +3471,8 @@ export enum AssetAssignmentIntent {
   ASSIGN_KEEP_POOLS_IF_NO_DEFAULT = 3,
 
   /**
-   * Copy saved host configurations retained at an earlier allocation. Does
-   * not change ownership, apply a default or dispatch equipment commands.
+   * Link saved host configurations retained at an earlier allocation.
+   * Reuse unchanged client copies. Leave ownership, defaults and devices unchanged.
    *
    * @generated from enum value: ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS = 4;
    */
@@ -3481,7 +3481,7 @@ export enum AssetAssignmentIntent {
   /**
    * Host allocation with explicit permission to copy reusable passwords.
    * A client default takes priority. Otherwise, preserve device settings and
-   * link copies of assigned configurations. The first copy becomes the default.
+   * link new or unchanged client copies without setting a default.
    *
    * @generated from enum value: ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT = 5;
    */

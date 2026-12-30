@@ -63,7 +63,7 @@ export const AllocationPoolOption = ({
         canCopy ? (
           <PoolOption
             label="Copy saved configurations and passwords to the client’s library"
-            description="This requires Manage pool configurations. If the client has no default, the first copy becomes the default for future allocations. The client can reuse saved passwords on other equipment."
+            description="This requires Manage pool configurations. Fleet reuses unchanged copies and leaves the default unset. The client can reuse saved passwords on other equipment."
             checked={copy}
             onChange={(checked) =>
               onChange(

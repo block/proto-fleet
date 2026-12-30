@@ -171,7 +171,8 @@ func TestKeepDevicePoolsCopiesHostAssignments(t *testing.T) {
 	require.Len(t, page.Configurations, 2)
 	for _, config := range page.Configurations {
 		source, count := shared, 2
-		if config.IsDefault {
+		require.False(t, config.IsDefault)
+		if config.Name == first.Name {
 			source, count = first, 1
 		}
 		require.Equal(t, source.Name, config.Name)
@@ -220,17 +221,154 @@ func TestKeepDevicePoolsCopiesHostAssignments(t *testing.T) {
  WHERE organization_id=$1 AND event_type='account_assets_assigned' AND metadata->>'child_account_id'=$2`, f.org, f.account.AccountID).Scan(&intent))
 	require.Equal(t, keep.String(), intent)
 
-	// The first selected configuration is now the default for later batches.
+	// A client rename detaches the copy even when its slot revision is unchanged.
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, keep, selected(7, boards[2], 0)))
+	assigned, err = service.GetBoardAssignments(clientCtx, f.account.AccountID, poolconfigurations.BoardSelection{HashboardIDs: boards[2:]})
+	require.NoError(t, err)
+	require.Len(t, assigned.Assignments, 1)
+	require.NotEqual(t, copied.ID, assigned.Assignments[0].ConfigurationID)
+	require.Equal(t, shared.Name, assigned.Assignments[0].Name)
+
+	// Only a client-selected default takes priority on a later allocation.
+	require.NoError(t, service.SetDefault(clientCtx, f.account.AccountID, copied.ID, saved.Configuration.Version))
 	next := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	f.hostPools(t, "Later", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: next, DeviceID: next})
 	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, keep, selected(5, next, 0)))
 	var queued string
 	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT c.name FROM pool_lifecycle_transition l JOIN pool_configuration c USING (organization_id, configuration_id)
  WHERE l.device_id=$1 AND l.state='pending' AND c.account_id=$2`, next, f.account.ID).Scan(&queued))
-	require.Equal(t, "Zebra", queued)
+	require.Equal(t, rename.Name, queued)
 	page, err = repo.List(ctx, q, client, "", 10, false)
 	require.NoError(t, err)
+	require.Len(t, page.Configurations, 3)
+}
+
+func TestAllocationCopiesPreserveSeparateBatchesWithoutSettingDefault(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	ctx := t.Context()
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: f.account.ID}
+	q := sqlc.New(f.db)
+	keep := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
+	for _, name := range []string{"A", "B", "C"} {
+		miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
+		f.hostPools(t, name, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: miner, DeviceID: miner})
+		require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, keep, selected(5, miner, 0)))
+		current, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: f.org, TargetKind: poolconfigurations.TargetDevice, TargetID: miner})
+		require.NoError(t, err)
+		require.True(t, current.AdoptedAt.Valid)
+		require.False(t, current.OperationID.Valid)
+		copy, err := repo.Get(ctx, q, scope, current.ConfigurationID)
+		require.NoError(t, err)
+		require.Equal(t, name, copy.Name)
+		require.False(t, copy.IsDefault)
+	}
+	page, err := repo.List(ctx, q, scope, "", 10, false)
+	require.NoError(t, err)
+	require.Len(t, page.Configurations, 3)
+	var pending int
+	require.NoError(t, f.db.QueryRowContext(ctx, "SELECT count(*) FROM pool_lifecycle_transition WHERE owner_account_id=$1 AND state IN ('pending','deferred')", f.account.ID).Scan(&pending))
+	require.Zero(t, pending)
+}
+
+func TestSyncAllocatedPoolsReusesOnlyUnchangedClientCopies(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	ctx := t.Context()
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	repo := poolconfigurations.NewRepository(cipher)
+	q := sqlc.New(f.db)
+	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: f.account.ID}
+	newMiner := func() poolconfigurations.AssignmentTarget {
+		id := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
+		return poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: id, DeviceID: id}
+	}
+	first, second, third, fourth, otherClient, otherSource := newMiner(), newMiner(), newMiner(), newMiner(), newMiner(), newMiner()
+	f.hostPools(t, "Shared", first, second, third, fourth, otherClient)
+	f.hostPools(t, "Shared", otherSource)
+	allocate := func(target poolconfigurations.AssignmentTarget, account string, sync bool) sqlc.GetPoolConfigurationAssignmentRow {
+		t.Helper()
+		intent := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
+		if sync {
+			intent = hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
+		}
+		require.NoError(t, f.allocate(t, f.host, f.root, account, intent, selected(5, target.ID, 0)))
+		if sync {
+			require.NoError(t, f.allocate(t, f.host, f.root, account, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS, selected(5, target.ID, 1)))
+		}
+		row, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: f.org, TargetKind: target.Kind, TargetID: target.ID})
+		require.NoError(t, err)
+		require.True(t, row.AdoptedAt.Valid)
+		require.False(t, row.RetiredAt.Valid)
+		require.False(t, row.OperationID.Valid)
+		return row
+	}
+	id := f.account.AccountID
+	initial := allocate(first, id, true)
+	require.Equal(t, initial.ConfigurationID, allocate(second, id, true).ConfigurationID)
+	require.Equal(t, initial.ConfigurationID, allocate(third, id, false).ConfigurationID)
+	page, err := repo.List(ctx, q, scope, "", 10, false)
+	require.NoError(t, err)
+	require.Len(t, page.Configurations, 1)
+	original := page.Configurations[0]
+	require.False(t, original.IsDefault)
+	require.EqualValues(t, 3, original.AssignedCount)
+	var events int
+	require.NoError(t, f.db.QueryRowContext(ctx, "SELECT count(*) FROM activity_log WHERE organization_id=$1 AND event_type='create_pool_configuration' AND metadata->>'account_id'=$2", f.org, id).Scan(&events))
+	require.Equal(t, 1, events)
+	other := f.client(t, "Other", f.user, hostedaccounts.AllCapabilities)
+	require.NotEqual(t, initial.ConfigurationID, allocate(otherClient, other.AccountID, true).ConfigurationID)
+	require.NotEqual(t, initial.ConfigurationID, allocate(otherSource, id, true).ConfigurationID)
+
+	// Editing a password creates independent settings, even with the same name.
+	password := "client-only"
+	options := poolOptions(&password)
+	options.Name, options.Slots[0].Username = original.Name, original.Name
+	for i, slot := range original.Slots {
+		options.Slots[i].ID = slot.ID
+	}
+	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
+		_, err := repo.Revise(ctx, q, scope, original.ID, original.Version, options)
+		return err
+	}))
+	require.NotEqual(t, original.ID, allocate(fourth, id, true).ConfigurationID)
+}
+
+func TestArchivedAllocationCopyDoesNotSetDefaultOrGetReused(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	ctx := t.Context()
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: f.account.ID}
+	q := sqlc.New(f.db)
+	first := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
+	second := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: first, DeviceID: first}
+	f.hostPools(t, "Shared", target, poolconfigurations.AssignmentTarget{Kind: target.Kind, ID: second, DeviceID: second})
+	keep := hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, keep, selected(5, first, 0)))
+	row, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: f.org, TargetKind: target.Kind, TargetID: first})
+	require.NoError(t, err)
+	copied, err := repo.Get(ctx, q, scope, row.ConfigurationID)
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
+		if _, err := repo.Duplicate(ctx, q, scope, copied.ID, "Separate"); err != nil {
+			return err
+		}
+		if err := repo.RetireAssignment(ctx, q, scope, target, row.Version); err != nil {
+			return err
+		}
+		return repo.Archive(ctx, q, scope, copied.ID, copied.Version)
+	}))
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, keep, selected(5, second, 0)))
+	page, err := repo.List(ctx, q, scope, "", 10, false)
+	require.NoError(t, err)
 	require.Len(t, page.Configurations, 2)
+	for _, config := range page.Configurations {
+		require.False(t, config.IsDefault)
+		require.NotEqual(t, copied.ID, config.ID)
+		require.Equal(t, config.Name == "Shared", config.AssignedCount == 1)
+	}
 }
 
 func TestKeepDevicePoolsRequiresHostPoolManagementForCredentialTransfer(t *testing.T) {

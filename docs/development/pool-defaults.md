@@ -1,14 +1,16 @@
 # Default pool configurations
 
-Each operator organization and client/subclient library has one default while it
-contains active configurations. The first configuration becomes the default.
+Each library can have one default. When a user creates a configuration in an
+empty library, Fleet makes it the default. A host can copy configurations to
+a client library without setting a default. In that case, the client can use
+**Set as default** to choose one.
 Migration 1078 chooses the oldest active configuration for existing libraries,
 with configuration ID as the tie breaker. Library managers can select another
 default. Deleting a default promotes the oldest remaining configuration; deleting
 the last leaves no default. Pending transitions prevent deletion of a configuration
 they reference. Changing the default does not reconfigure existing assignments.
 
-| Event | Destination has a default | Destination has no configuration |
+| Event | Destination has a default | Destination has no default |
 | --- | --- | --- |
 | Initial pairing or deliberate re-pairing | Apply the current owner's captured default | Preserve device settings |
 | Authentication or endpoint recovery | Preserve existing assignment and device settings | Preserve device settings |
@@ -36,10 +38,16 @@ worker templates and encrypted passwords. The client can reuse the passwords
 on other equipment. Fleet hides the password values. Clients can edit their
 copies independently.
 
-Fleet creates one copy per distinct assigned revision in the batch. It captures
-the allocation policy for the entire batch before creating copies. The first
-eligible configuration in selection order becomes the default for an empty
-library. That default applies to later allocations.
+Allocation and sync leave the client’s default unchanged. For example, if the
+client has no default, the host can keep and copy A, B and C in separate
+batches. Each batch keeps its own pools. If the client then sets B as the
+default, Fleet applies B to later allocations.
+
+For the same client and host revision, Fleet reuses an unchanged copy across
+batches. If the client edits, renames or deletes the copy, Fleet creates a
+new copy for the next batch. A different host revision also gets a new copy.
+Fleet never combines configurations by name or visible pool settings.
+Deleting a configuration that is not the default leaves the default unchanged.
 
 ### Sync an existing allocation
 
@@ -167,6 +175,11 @@ operator policy. Repeated inventory reports do not enqueue more work. Claimed or
 uncertain writes keep their existing recovery workflow and write-fence protection.
 
 ## Upgrade and rollback
+
+Migration 1132 records the source revision for new host copies. It leaves
+existing configurations, assignments and defaults unchanged. Fleet cannot
+reuse an earlier copy without that source record. Rolling back this migration
+removes the source records and keeps the client configurations.
 
 Stop Fleet API replicas, pool workers, telemetry/inventory writers, Fleet Node
 writers, and scheduled database writers before applying migration 1078. Take a

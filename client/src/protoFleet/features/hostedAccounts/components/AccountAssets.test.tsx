@@ -350,7 +350,7 @@ describe("account mining asset allocation", () => {
     expect(dialog.getByText(/does not recall assets or change device settings/)).toHaveTextContent(
       "reuse saved passwords",
     );
-    expect(dialog.queryByText(/will be applied automatically/)).not.toBeInTheDocument();
+    expect(dialog.getByText(/reuses unchanged copies/)).toHaveTextContent("leaves the client’s default unchanged");
     await user.click(dialog.getByRole("button", { name: "Sync pools for 1 asset" }));
     await waitFor(() => expect(pushToast).toHaveBeenCalledWith(expect.objectContaining({ message })));
     expect(assign).toHaveBeenCalledTimes(1);

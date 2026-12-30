@@ -3083,17 +3083,18 @@ type Pool struct {
 }
 
 type PoolConfiguration struct {
-	ConfigurationID   string
-	OrganizationID    int64
-	AccountID         sql.NullInt64
-	Name              string
-	Archived          bool
-	Version           int64
-	AssignmentVersion int64
-	CurrentRevisionID sql.NullString
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	IsDefault         bool
+	ConfigurationID            string
+	OrganizationID             int64
+	AccountID                  sql.NullInt64
+	Name                       string
+	Archived                   bool
+	Version                    int64
+	AssignmentVersion          int64
+	CurrentRevisionID          sql.NullString
+	CreatedAt                  time.Time
+	UpdatedAt                  time.Time
+	IsDefault                  bool
+	AllocationSourceRevisionID sql.NullString
 }
 
 type PoolConfigurationAssignment struct {

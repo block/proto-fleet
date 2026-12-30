@@ -199,7 +199,7 @@ describe("customer allocation picker", () => {
     const copy = review.getByRole("checkbox", { name: /Copy saved configurations and passwords/ });
     expect(copy).not.toBeChecked();
     expect(copy).toHaveAccessibleDescription(
-      /Manage pool configurations.*first copy becomes the default.*reuse saved passwords/,
+      /Manage pool configurations.*reuses unchanged copies.*leaves the default unset.*reuse saved passwords/,
     );
     await user.click(copy);
     await user.click(review.getByRole("button", { name: "Allocate 1 asset" }));

@@ -323,6 +323,7 @@ SELECT EXISTS (
 -- Match the same transaction and the exact kept allocation, including for
 -- earlier allocations. An older tombstone or a later reassignment cannot match.
 SELECT a.configuration_id, a.revision_id, c.name, r.slots,
+ COALESCE(existing.configuration_id,'')::text AS copy_id,
  array_agg(a.target_id) FILTER (WHERE a.target_kind='device')::bigint[] AS device_ids,
  array_agg(a.target_id) FILTER (WHERE a.target_kind='hashboard_installation')::bigint[] AS installation_ids
 FROM jsonb_array_elements(sqlc.arg(selected_assets)::jsonb) WITH ORDINALITY AS s(asset, position)
@@ -341,6 +342,9 @@ JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configura
  AND c.account_id IS NULL AND NOT c.archived
 JOIN pool_configuration_revision r ON r.organization_id=a.organization_id AND r.configuration_id=a.configuration_id
  AND r.revision_id=a.revision_id
+-- Allocation and library edits hold the same organization lock.
+LEFT JOIN pool_configuration existing ON existing.organization_id=h.organization_id AND existing.account_id=h.client_id
+ AND existing.allocation_source_revision_id=a.revision_id AND NOT existing.archived
 -- A whole-container assignment can replace board settings without changing the retired board rows.
 -- Removing that assignment with Keep device settings does not restore the old pools.
 WHERE NOT EXISTS (
@@ -348,7 +352,7 @@ WHERE NOT EXISTS (
  WHERE other.organization_id=a.organization_id AND other.device_id=a.device_id
   AND other.target_kind<>a.target_kind AND (other.retired_at IS NULL OR other.updated_at>h.updated_at)
 )
-GROUP BY a.configuration_id, a.revision_id, c.name, r.slots
+GROUP BY a.configuration_id, a.revision_id, c.name, r.slots, existing.configuration_id
 ORDER BY min(s.position);
 
 -- name: AdoptAllocatedPoolCopy :one
@@ -365,6 +369,7 @@ WITH adopted AS (
   AND ((a.target_kind='device' AND a.target_id=ANY(sqlc.arg(device_ids)::bigint[]))
     OR (a.target_kind='hashboard_installation' AND a.target_id=ANY(sqlc.arg(installation_ids)::bigint[])))
   AND c.organization_id=a.organization_id AND c.configuration_id=sqlc.arg(copy_id)
+  AND c.allocation_source_revision_id=sqlc.arg(source_revision)
   AND c.account_id=sqlc.arg(owner_account_id)::bigint AND NOT c.archived
  RETURNING a.organization_id, a.target_kind, a.target_id
 ), discarded AS (
