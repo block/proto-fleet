@@ -51,6 +51,10 @@ func (f *FakeStratumService) Handle(ctx context.Context, c *jsonrpc2.Conn, req *
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch req.Method {
+	case "mining.subscribe":
+		if err := c.Reply(ctx, req.ID, []any{[]any{}, "abcd", 4}); err != nil {
+			slog.Error("Unable to send subscription", "error", err)
+		}
 	case authorizeMethod:
 		var authReq authorizeRequest
 		if err := authReq.UnmarshalParams(req.Params); err != nil {

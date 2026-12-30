@@ -25,11 +25,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type rpcPoolProbe struct{ calls int }
+type rpcPoolProbe struct {
+	calls int
+	err   error
+}
 
 func (p *rpcPoolProbe) ValidateConnection(context.Context, string, string, *secrets.Text, *time.Duration) (bool, error) {
 	p.calls++
-	return true, nil
+	return p.err == nil, p.err
 }
 
 func TestSharedPoolRPCConnectionTestValidatesSelectionAndAuthority(t *testing.T) {
@@ -43,6 +46,17 @@ func TestSharedPoolRPCConnectionTestValidatesSelectionAndAuthority(t *testing.T)
 			tested, err := f.configurations.TestConnection(t.Context(), rpcRequest(request, f.cookie, accountID))
 			require.NoError(t, err)
 			require.True(t, tested.Msg.Connected)
+			require.Zero(t, tested.Msg.Failure)
+			probe.err = context.DeadlineExceeded
+			failed, err := f.configurations.TestConnection(t.Context(), rpcRequest(request, f.cookie, accountID))
+			probe.err = nil
+			require.NoError(t, err)
+			require.False(t, failed.Msg.Connected)
+			if accountID == "" {
+				require.Equal(t, pb.PoolConnectionFailure_POOL_CONNECTION_FAILURE_TIMEOUT, failed.Msg.Failure)
+			} else {
+				require.Zero(t, failed.Msg.Failure)
+			}
 			calls := probe.calls
 			request.ExpectedVersion = 1
 			_, err = f.configurations.TestConnection(t.Context(), rpcRequest(request, f.cookie, accountID))
@@ -418,9 +432,13 @@ func TestSharedPoolRPCConnectionTestRestrictsOnlyCustomerDestinations(t *testing
 				return
 			}
 			_ = conn.SetDeadline(time.Now().Add(time.Second))
+			decoder := json.NewDecoder(conn)
 			var request json.RawMessage
-			if json.NewDecoder(conn).Decode(&request) == nil {
-				_, _ = conn.Write([]byte("{\"id\":1,\"result\":true}\n"))
+			if decoder.Decode(&request) == nil {
+				_, _ = conn.Write([]byte("{\"id\":1,\"result\":[[],\"abcd\",4]}\n"))
+				if decoder.Decode(&request) == nil {
+					_, _ = conn.Write([]byte("{\"id\":2,\"result\":true}\n"))
+				}
 			}
 			_ = conn.Close()
 		}

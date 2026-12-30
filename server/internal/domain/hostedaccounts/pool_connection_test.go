@@ -37,9 +37,9 @@ func TestSharedPoolConnectionUsesOnlyAuthorizedMatchingSlotCredentials(t *testin
 	config, err := service.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{Name: "Production", Slots: []poolconfigurations.SlotOptions{slot}})
 	require.NoError(t, err)
 	slot.ID, slot.Password = config.Slots[0].ID, nil
-	ok, err := service.TestConnection(ctx, f.account.AccountID, config.ID, config.Version, slot)
+	result, err := service.TestConnection(ctx, f.account.AccountID, config.ID, config.Version, slot)
 	require.NoError(t, err)
-	require.True(t, ok)
+	require.True(t, result.Connected)
 	require.Equal(t, password, probe.password)
 	require.Equal(t, "payout.Miner-123", probe.username)
 
@@ -66,15 +66,16 @@ func TestSharedPoolConnectionUsesOnlyAuthorizedMatchingSlotCredentials(t *testin
 	}
 	emptyPassword := ""
 	slot.Password = &emptyPassword
-	ok, err = service.TestConnection(ctx, f.account.AccountID, config.ID, config.Version, slot)
+	result, err = service.TestConnection(ctx, f.account.AccountID, config.ID, config.Version, slot)
 	require.NoError(t, err)
-	require.True(t, ok)
+	require.True(t, result.Connected)
 	require.Empty(t, probe.password)
 	slot.Password = nil
 	probe.err = errors.New("driver echoed " + password)
-	ok, err = service.TestConnection(ctx, f.account.AccountID, config.ID, config.Version, slot)
-	require.NoError(t, err, "probe failures return a boolean, never raw credential-bearing errors")
-	require.False(t, ok)
+	result, err = service.TestConnection(ctx, f.account.AccountID, config.ID, config.Version, slot)
+	require.NoError(t, err, "probe failures must not expose raw errors")
+	require.False(t, result.Connected)
+	require.Zero(t, result.Failure)
 
 	require.NoError(t, f.svc.ConfigureChild(t.Context(), f.host, f.org, f.account.AccountID, hostedaccounts.AllCapabilities&^hostedaccounts.ManagePools, false))
 	calls := probe.calls

@@ -2,11 +2,31 @@ import { useState } from "react";
 
 import { usePoolConfigurationClient, usePoolConfigurationPermissions } from "./api";
 import { type PoolDraft, poolInput } from "./draft";
-import type { Configuration } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
+import {
+  type Configuration,
+  PoolConnectionFailure,
+} from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 import { Alert, Success } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import Button from "@/shared/components/Button";
 import { DismissibleCalloutWrapper, intents } from "@/shared/components/Callout";
+
+function failureMessage(failure: PoolConnectionFailure) {
+  switch (failure) {
+    case PoolConnectionFailure.DNS:
+      return "Fleet couldn't resolve the pool hostname. Check the pool URL and DNS settings.";
+    case PoolConnectionFailure.TIMEOUT:
+      return "The pool connection timed out. Check that Fleet can reach the pool on this port.";
+    case PoolConnectionFailure.REFUSED:
+      return "The pool refused the connection. Check the pool address and port.";
+    case PoolConnectionFailure.AUTHORIZATION:
+      return "The pool rejected the worker. Check the username and pool password.";
+    case PoolConnectionFailure.PROTOCOL:
+      return "Fleet couldn't complete the Stratum handshake. Check the pool protocol and port.";
+    default:
+      return "We couldn't connect with your pool. Review your pool details and try again.";
+  }
+}
 
 export const PoolConnectionTest = ({
   pool,
@@ -48,9 +68,7 @@ export const PoolConnectionTest = ({
               pool: poolInput(pool),
             });
             connected = result.connected;
-            message = connected
-              ? "Pool connection successful"
-              : "We couldn't connect with your pool. Review your pool details and try again.";
+            message = connected ? "Pool connection successful" : failureMessage(result.failure);
           } catch {
             message = "Connection test unavailable. Refresh and try again.";
           }

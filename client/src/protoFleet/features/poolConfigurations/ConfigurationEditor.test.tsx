@@ -13,6 +13,7 @@ import {
   ConfigurationSchema,
   EquipmentAssignmentSchema,
   GetOperationResponseSchema,
+  PoolConnectionFailure,
   ReviewAssignmentResponseSchema,
 } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 import { useFleetStore } from "@/protoFleet/store";
@@ -229,6 +230,23 @@ describe("shared pool configuration flows", () => {
       await primary.findByText("We couldn't connect with your pool. Review your pool details and try again."),
     ).toBeVisible();
     expect(mocks.client.testConnection.mock.calls[1][0].pool.password).toBe("");
+  });
+
+  it.each([
+    [PoolConnectionFailure.DNS, "resolve the pool hostname"],
+    [PoolConnectionFailure.TIMEOUT, "connection timed out"],
+    [PoolConnectionFailure.REFUSED, "refused the connection"],
+    [PoolConnectionFailure.AUTHORIZATION, "rejected the worker"],
+    [PoolConnectionFailure.PROTOCOL, "complete the Stratum handshake"],
+    [999, "We couldn't connect with your pool"],
+  ] as const)("explains pool test failure %s", async (failure, message) => {
+    mocks.accountId = "";
+    mocks.client.testConnection.mockResolvedValue({ connected: false, failure });
+    const user = userEvent.setup();
+    render(<ConfigurationEditor original={configuration} onSaved={vi.fn()} onDismiss={vi.fn()} />);
+    const primary = within(screen.getByRole("group", { name: "Primary pool" }));
+    await user.click(primary.getByRole("button", { name: "Test connection" }));
+    await waitFor(() => expect(primary.getByRole("status")).toHaveTextContent(message));
   });
 
   it("ignores an older connection response and keeps backup results separate", async () => {
