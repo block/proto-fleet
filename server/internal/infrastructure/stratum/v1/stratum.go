@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	netUrl "net/url"
 	"os"
@@ -62,8 +63,7 @@ func Authenticate(ctx context.Context, url string, username string, password *se
 	if err != nil {
 		return false, err
 	}
-	// The response contains the subscriptions, extranonce1 and extranonce2 size.
-	if result, ok := sub.Result.([]any); sub.Error != nil || !ok || len(result) < 3 {
+	if sub.Error != nil || !validSubscription(sub.Result) {
 		return false, ErrProtocol
 	}
 
@@ -81,6 +81,18 @@ func Authenticate(ctx context.Context, url string, username string, password *se
 		return false, ErrProtocol
 	}
 	return authorized, nil
+}
+
+func validSubscription(result any) bool {
+	fields, ok := result.([]any)
+	if !ok || len(fields) < 3 {
+		return false
+	}
+	_, subscriptionsOK := fields[0].([]any)
+	_, extranonce1OK := fields[1].(string)
+	extranonce2Size, sizeOK := fields[2].(float64)
+	return subscriptionsOK && extranonce1OK && sizeOK &&
+		extranonce2Size >= 0 && math.Trunc(extranonce2Size) == extranonce2Size
 }
 
 func call(encoder *json.Encoder, decoder *json.Decoder, request rpcRequest) (rpcResponse, error) {
