@@ -9,6 +9,7 @@ use asic_rs_core::data::command::MinerCommand;
 use asic_rs_core::data::message::{MessageSeverity, MinerComponent, MinerMessage};
 use asic_rs_core::data::miner::{MinerData, MiningMode, TuningTarget};
 use asic_rs_core::data::pool::PoolURL;
+use asic_rs_core::errors::RPCError;
 use asic_rs_core::traits::miner::{APIClient, Miner, MinerAuth, SetFaultLight};
 use futures::FutureExt;
 use proto_fleet_plugin::capabilities::*;
@@ -342,7 +343,8 @@ impl AsicRsDevice {
             miner.supports_set_fault_light(),
         ) {
             WriteAccessProbeStrategy::Led => {
-                probe_recovery_led(miner.as_ref(), data.light_flashing).await?
+                probe_recovery_led(miner.as_ref(), &data.device_info.make, data.light_flashing)
+                    .await?
             }
             WriteAccessProbeStrategy::Hostname => {
                 probe_hostname(miner.as_ref(), Some(&data)).await?
@@ -999,15 +1001,19 @@ pub async fn validate_write_access(
         "write-access probe: starting"
     );
     match strategy {
-        WriteAccessProbeStrategy::Led => {
-            if probe_led(miner, true).await? {
-                let _ = probe_led(miner, false).await;
-            }
-            Ok(())
-        }
+        WriteAccessProbeStrategy::Led => probe_pairing_led(miner).await,
         WriteAccessProbeStrategy::Hostname => probe_hostname(miner, cached_data).await,
         WriteAccessProbeStrategy::None => Ok(()),
     }
+}
+
+/// Probe write access during pairing by toggling the fault light on and back off.
+/// Skips the follow-up toggle when the miner reports the LED option as unsupported.
+async fn probe_pairing_led(miner: &(impl SetFaultLight + Sync + ?Sized)) -> anyhow::Result<()> {
+    if probe_led(miner, true).await? {
+        let _ = probe_led(miner, false).await;
+    }
+    Ok(())
 }
 
 /// Match LuxOS's control-session acquisition without writing its LED mode.
@@ -1050,23 +1056,40 @@ async fn probe_recovery_luxos_session(miner: &(impl APIClient + ?Sized)) -> anyh
 
 /// Recovery replays the observed state only for firmware with a boolean LED
 /// mode. LuxOS must use the separate session probe above.
+/// Avalon firmware (e.g. Nano3S) may report `LED` in a format `asic-rs` 0.5.4
+/// does not parse into `light_flashing`, yielding `None`; fall back to `false`
+/// for Avalon miners so the probe can still reach unsupported-LED handling
+/// while preserving the safety check for other miners.
 async fn probe_recovery_led(
     miner: &(impl SetFaultLight + Sync + ?Sized),
+    make: &str,
     light_flashing: Option<bool>,
 ) -> anyhow::Result<()> {
-    let light_flashing = light_flashing.ok_or_else(|| {
-        anyhow::anyhow!(
-            "[unavailable] fault-light state is unknown, cannot safely probe write access"
-        )
-    })?;
+    let light_flashing = match light_flashing {
+        Some(flashing) => flashing,
+        None if crate::capabilities::make_to_family(make)
+            == Some(crate::capabilities::FAMILY_AVALONMINER) =>
+        {
+            false
+        }
+        None => {
+            return Err(anyhow::anyhow!(
+                "[unavailable] fault-light state is unknown, cannot safely probe write access"
+            ));
+        }
+    };
     probe_led(miner, light_flashing).await?;
     Ok(())
 }
 
 fn is_unsupported_led_probe_error(err: &anyhow::Error) -> bool {
-    err.to_string()
-        .to_ascii_lowercase()
-        .contains("unknown option")
+    err.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<RPCError>(),
+            Some(RPCError::StatusCheckFailed(msg))
+                if msg.to_ascii_lowercase().contains("unknown option: led")
+        )
+    })
 }
 
 /// Probe write access by setting the fault light to the requested state.
@@ -1589,16 +1612,28 @@ mod tests {
         }
     }
 
+    enum ProbeLightResult {
+        Ok(bool),
+        Err(&'static str),
+        RpcStatusError(&'static str),
+    }
+
     struct ProbeLight {
         calls: std::sync::Mutex<Vec<bool>>,
-        result: Result<bool, &'static str>,
+        result: ProbeLightResult,
     }
 
     #[tonic::async_trait]
     impl SetFaultLight for ProbeLight {
         async fn set_fault_light(&self, flashing: bool) -> anyhow::Result<bool> {
             self.calls.lock().unwrap().push(flashing);
-            self.result.map_err(|err| anyhow::anyhow!(err))
+            match self.result {
+                ProbeLightResult::Ok(val) => Ok(val),
+                ProbeLightResult::Err(err) => Err(anyhow::anyhow!(err)),
+                ProbeLightResult::RpcStatusError(msg) => {
+                    Err(RPCError::StatusCheckFailed(msg.to_string()).into())
+                }
+            }
         }
 
         fn supports_set_fault_light(&self) -> bool {
@@ -1611,10 +1646,12 @@ mod tests {
         for flashing in [true, false] {
             let miner = ProbeLight {
                 calls: Default::default(),
-                result: Ok(true),
+                result: ProbeLightResult::Ok(true),
             };
 
-            probe_recovery_led(&miner, Some(flashing)).await.unwrap();
+            probe_recovery_led(&miner, "AntMiner", Some(flashing))
+                .await
+                .unwrap();
 
             assert_eq!(*miner.calls.lock().unwrap(), vec![flashing]);
         }
@@ -1624,10 +1661,12 @@ mod tests {
     async fn recovery_led_does_not_write_when_state_is_unknown() {
         let miner = ProbeLight {
             calls: Default::default(),
-            result: Ok(true),
+            result: ProbeLightResult::Ok(true),
         };
 
-        let err = probe_recovery_led(&miner, None).await.unwrap_err();
+        let err = probe_recovery_led(&miner, "AntMiner", None)
+            .await
+            .unwrap_err();
 
         assert!(err.to_string().contains("[unavailable]"));
         assert!(miner.calls.lock().unwrap().is_empty());
@@ -1635,13 +1674,18 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_led_requires_command_success_without_cleanup_write() {
-        for result in [Ok(false), Err("authentication rejected")] {
+        for result in [
+            ProbeLightResult::Ok(false),
+            ProbeLightResult::Err("authentication rejected"),
+        ] {
             let miner = ProbeLight {
                 calls: Default::default(),
                 result,
             };
 
-            let err = probe_recovery_led(&miner, Some(true)).await.unwrap_err();
+            let err = probe_recovery_led(&miner, "AntMiner", Some(true))
+                .await
+                .unwrap_err();
 
             assert!(err.to_string().contains("[unauthenticated]"));
             assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
@@ -1652,20 +1696,18 @@ mod tests {
     async fn probe_led_skips_when_command_is_unsupported() {
         let miner = ProbeLight {
             calls: Default::default(),
-            result: Err(
-                "Command returned with error status: ASC 0 set failed: Unknown option: led",
-            ),
+            result: ProbeLightResult::RpcStatusError("ASC 0 set failed: Unknown option: led"),
         };
 
-        assert!(probe_led(&miner, true).await.is_ok());
+        assert_eq!(probe_led(&miner, true).await.unwrap(), false);
         assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
     }
 
     #[tokio::test]
-    async fn probe_led_still_rejects_authentication_errors() {
+    async fn probe_led_rejects_unrelated_unknown_option() {
         let miner = ProbeLight {
             calls: Default::default(),
-            result: Err("authentication rejected"),
+            result: ProbeLightResult::RpcStatusError("ASC 0 set failed: Unknown option: fan"),
         };
 
         let err = probe_led(&miner, true).await.unwrap_err();
@@ -1675,16 +1717,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn probe_led_still_rejects_authentication_errors() {
+        let miner = ProbeLight {
+            calls: Default::default(),
+            result: ProbeLightResult::Err("authentication rejected"),
+        };
+
+        let err = probe_led(&miner, true).await.unwrap_err();
+
+        assert!(err.to_string().contains("[unauthenticated]"));
+        assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
+    }
+
+    #[tokio::test]
+    async fn probe_pairing_led_sends_single_command_when_unsupported() {
+        let miner = ProbeLight {
+            calls: Default::default(),
+            result: ProbeLightResult::RpcStatusError("ASC 0 set failed: Unknown option: led"),
+        };
+
+        probe_pairing_led(&miner).await.unwrap();
+        assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
+    }
+
+    #[tokio::test]
+    async fn probe_pairing_led_toggles_twice_when_supported() {
+        let miner = ProbeLight {
+            calls: Default::default(),
+            result: ProbeLightResult::Ok(true),
+        };
+
+        probe_pairing_led(&miner).await.unwrap();
+        assert_eq!(*miner.calls.lock().unwrap(), vec![true, false]);
+    }
+
+    #[tokio::test]
     async fn recovery_led_skips_when_command_is_unsupported() {
         let miner = ProbeLight {
             calls: Default::default(),
-            result: Err(
-                "Command returned with error status: ASC 0 set failed: Unknown option: led",
-            ),
+            result: ProbeLightResult::RpcStatusError("ASC 0 set failed: Unknown option: led"),
         };
 
-        probe_recovery_led(&miner, Some(true)).await.unwrap();
+        probe_recovery_led(&miner, "AvalonMiner", Some(true))
+            .await
+            .unwrap();
         assert_eq!(*miner.calls.lock().unwrap(), vec![true]);
+    }
+
+    #[tokio::test]
+    async fn recovery_led_skips_avalon_when_state_is_unknown_and_led_unsupported() {
+        let miner = ProbeLight {
+            calls: Default::default(),
+            result: ProbeLightResult::RpcStatusError("ASC 0 set failed: Unknown option: led"),
+        };
+
+        probe_recovery_led(&miner, "AvalonMiner", None)
+            .await
+            .unwrap();
+        assert_eq!(*miner.calls.lock().unwrap(), vec![false]);
     }
 
     #[test]
