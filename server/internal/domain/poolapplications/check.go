@@ -5,7 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/netip"
+	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
@@ -239,7 +243,7 @@ type boardPoolReadback struct {
 	UnsupportedPoolSettings bool
 }
 
-// A shortened endpoint cannot prove either a URL match or a mismatch.
+// A visible mismatch is definitive. A shortened URL can never prove a match.
 func (r boardPoolReadback) compare(expected []poolconfigurations.PoolReading) (string, string) {
 	if r.UnsupportedPoolSettings || len(r.Pools) != len(expected) {
 		return resultDifferent, codeSettingsDiffer
@@ -247,15 +251,70 @@ func (r boardPoolReadback) compare(expected []poolconfigurations.PoolReading) (s
 	redacted := false
 	for i, pool := range r.Pools {
 		want := expected[i]
-		if pool.Priority != want.Priority || pool.Username != want.Username || !pool.URLRedacted && pool.URL != want.URL {
+		if pool.Priority != want.Priority || pool.Username != want.Username {
 			return resultDifferent, codeSettingsDiffer
 		}
-		redacted = redacted || pool.URLRedacted
+		if pool.URLRedacted {
+			redacted = true
+			if visiblePoolEndpointDiffers(pool.URL, want.URL) {
+				return resultDifferent, codeSettingsDiffer
+			}
+		} else if pool.URL != want.URL {
+			return resultDifferent, codeSettingsDiffer
+		}
 	}
 	if redacted {
 		return resultUnverified, codeReadbackUnavailable
 	}
 	return resultVerified, ""
+}
+
+// CT1 can omit the scheme or port. Compare only components present on both sides.
+func visiblePoolEndpointDiffers(reported, expected string) bool {
+	got, ok := parsePoolEndpoint(reported)
+	if !ok {
+		return false
+	}
+	want, ok := parsePoolEndpoint(expected)
+	if !ok {
+		return false
+	}
+	return got.host != want.host ||
+		(got.scheme != "" && want.scheme != "" && got.scheme != want.scheme) ||
+		(got.port != 0 && want.port != 0 && got.port != want.port)
+}
+
+type poolEndpoint struct {
+	scheme, host string
+	port         uint64
+}
+
+func parsePoolEndpoint(raw string) (poolEndpoint, bool) {
+	if !strings.Contains(raw, "://") {
+		raw = "//" + raw // Parse host:port without assuming a protocol.
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return poolEndpoint{}, false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if strings.HasPrefix(u.Host, "[") {
+		addr, err := netip.ParseAddr(u.Hostname())
+		if err != nil || !addr.Is6() {
+			return poolEndpoint{}, false
+		}
+		host = addr.String()
+	} else if host == "" || strings.Contains(host, ":") {
+		return poolEndpoint{}, false
+	}
+	endpoint := poolEndpoint{scheme: u.Scheme, host: host}
+	if port := u.Port(); port != "" {
+		endpoint.port, err = strconv.ParseUint(port, 10, 16)
+		if err != nil || endpoint.port == 0 {
+			return poolEndpoint{}, false
+		}
+	}
+	return endpoint, true
 }
 
 func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolReadback {

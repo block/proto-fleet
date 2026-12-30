@@ -88,3 +88,65 @@ func TestCheckBoardPoolsPreservesReadablePolicyMismatches(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckBoardPoolsRedactedEndpoints(t *testing.T) {
+	const endpoint = "stratum+tcp://pool.example:3333"
+	for _, tc := range []struct {
+		name, expected, reported string
+		different                bool
+	}{
+		{"different host", endpoint, "stratum+tcp://other.example:3333", true},
+		{"different scheme", endpoint, "stratum+ssl://pool.example:3333", true},
+		{"different port", endpoint, "stratum+tcp://pool.example:4444", true},
+		{"shorthand with different host", endpoint, "other.example:3333", true},
+		{"different host without port", endpoint, "stratum+tcp://other.example", true},
+		{"different IPv6 address", "stratum+tcp://[2001:db8::1]:3333", "[2001:db8::2]:3333", true},
+		{"same IPv6 address", "stratum+tcp://[2001:db8::1]:3333", "[2001:0db8:0:0:0:0:0:1]:3333", false},
+		{"same endpoint", endpoint, endpoint, false},
+		{"same host and port", endpoint, "STRATUM+TCP://POOL.example:03333", false},
+		{"unknown scheme", "stratum+ssl://pool.example:3333", "pool.example:3333", false},
+		{"unknown port", endpoint, "stratum+tcp://pool.example", false},
+		{"unspecified expected port", "stratum+tcp://pool.example", endpoint, false},
+		{"hidden path", "stratum2+tcp://pool.example:3333/key", "stratum2+tcp://pool.example:3333", false},
+		{"empty", endpoint, "", false},
+		{"missing host", endpoint, "stratum+ssl://:4444", false},
+		{"malformed", endpoint, "stratum+tcp://[bad", false},
+		{"invalid port", endpoint, "pool.example:70000", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expected := []poolconfigurations.PoolReading{{URL: tc.expected, Username: "worker"}}
+			observed := sdk.MiningGroupResult{Supported: true, Enabled: true, Groups: []sdk.MiningGroup{{
+				ID: "default", MACs: []string{"board"}, Pools: []sdk.MiningGroupPool{{
+					URL: tc.reported, URLRedacted: true, Username: "worker", Enabled: true,
+				}},
+			}}}
+			state, code, reported := CheckBoardPools(observed, "board", expected)
+			if tc.different {
+				require.Equal(t, resultDifferent, state)
+				require.Equal(t, codeSettingsDiffer, code)
+			} else {
+				require.Equal(t, resultUnverified, state)
+				require.Equal(t, codeReadbackUnavailable, code)
+			}
+			require.Len(t, reported, 1)
+			require.True(t, reported[0].URLRedacted)
+			require.Equal(t, tc.reported, reported[0].URL)
+		})
+	}
+}
+
+func TestCheckBoardPoolsRedactedPrimaryDoesNotHideBackupMismatch(t *testing.T) {
+	expected := []poolconfigurations.PoolReading{
+		{URL: "stratum+tcp://primary.example", Username: "worker"},
+		{Priority: 1, URL: "stratum+tcp://backup.example", Username: "worker"},
+	}
+	observed := sdk.MiningGroupResult{Supported: true, Enabled: true, Groups: []sdk.MiningGroup{{
+		ID: "default", MACs: []string{"board"}, Pools: []sdk.MiningGroupPool{
+			{URL: expected[0].URL, URLRedacted: true, Username: "worker", Enabled: true},
+			{Priority: 1, URL: "stratum+tcp://other.example", URLRedacted: true, Username: "worker", Enabled: true},
+		},
+	}}}
+	state, code, _ := CheckBoardPools(observed, "board", expected)
+	require.Equal(t, resultDifferent, state)
+	require.Equal(t, codeSettingsDiffer, code)
+}

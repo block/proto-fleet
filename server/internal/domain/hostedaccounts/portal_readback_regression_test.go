@@ -403,3 +403,43 @@ func TestPortalReadbackDiscardsReadWhenNewerEvidenceWasPublished(t *testing.T) {
 	require.Len(t, statuses[0].Reported, 1)
 	require.Equal(t, "newer-payout", statuses[0].Reported[0].Username)
 }
+
+func TestPortalReadbackReportsDifferentHostDespiteURLRedaction(t *testing.T) {
+	f := newPortalReadbackRegressionFixture(t, false)
+	ctx := f.accountContext(t)
+	_, err := f.db.ExecContext(ctx, "UPDATE pool_lifecycle_transition SET state='superseded' WHERE organization_id=$1", f.org)
+	require.NoError(t, err)
+	config, err := f.service.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{
+		Name: "Assigned", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://assigned.example", Username: "worker"}},
+	})
+	require.NoError(t, err)
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: f.boards[0].InstallationID, DeviceID: f.controller}
+	_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment
+ (organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at)
+ VALUES($1,'hashboard_installation',$2,$3,$4,$5,1,now())`, f.org, target.ID, target.DeviceID, config.ID, config.RevisionID)
+	require.NoError(t, err)
+	group := &f.device.result.Groups[0]
+	group.ID = "default"
+	group.Pools[0] = sdk.MiningGroupPool{URL: "stratum+tcp://other.example", URLRedacted: true, Username: "worker", Enabled: true}
+
+	require.NoError(t, f.checker.CheckControllerPools(t.Context(), f.controller))
+	periodic, err := sqlc.New(f.db).GetPoolConfigurationObservation(ctx, sqlc.GetPoolConfigurationObservationParams{
+		OrganizationID: f.org, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: 1,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "different", periodic.State)
+	require.Equal(t, "settings_differ", periodic.ResultCode)
+
+	manual, err := f.service.CheckConfiguration(ctx, f.account.AccountID, config.ID, target)
+	require.NoError(t, err)
+	batch, err := f.service.ReadDevicePools(ctx, f.account.AccountID, []poolconfigurations.AssignmentTarget{target})
+	require.NoError(t, err)
+	require.Len(t, batch, 1)
+	for _, result := range []poolconfigurations.CheckResult{manual, batch[0]} {
+		require.Equal(t, "different", result.State)
+		require.Equal(t, "settings_differ", result.ResultCode)
+		require.Len(t, result.Reported, 1)
+		require.True(t, result.Reported[0].URLRedacted)
+	}
+	require.Zero(t, f.device.writes)
+}
