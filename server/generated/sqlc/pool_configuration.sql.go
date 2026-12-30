@@ -68,18 +68,18 @@ func (q *Queries) CountOperatorPoolConfigurations(ctx context.Context, organizat
 }
 
 const createPoolConfiguration = `-- name: CreatePoolConfiguration :one
-INSERT INTO pool_configuration(configuration_id, organization_id, account_id, name, allocation_source_revision_id, is_default)
+INSERT INTO pool_configuration(configuration_id, organization_id, account_id, name, is_default)
 VALUES ($1, $2, $3, $4,
- $5, $5::varchar IS NULL AND NOT EXISTS (SELECT 1 FROM pool_configuration c WHERE c.organization_id=$2
-  AND c.account_id IS NOT DISTINCT FROM $3::bigint AND NOT c.archived)) RETURNING configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default, allocation_source_revision_id
+ NOT $5::boolean AND NOT EXISTS (SELECT 1 FROM pool_configuration c WHERE c.organization_id=$2
+  AND c.account_id IS NOT DISTINCT FROM $3::bigint AND NOT c.archived)) RETURNING configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default
 `
 
 type CreatePoolConfigurationParams struct {
-	ConfigurationID            string
-	OrganizationID             int64
-	AccountID                  sql.NullInt64
-	Name                       string
-	AllocationSourceRevisionID sql.NullString
+	ConfigurationID string
+	OrganizationID  int64
+	AccountID       sql.NullInt64
+	Name            string
+	SkipDefault     bool
 }
 
 func (q *Queries) CreatePoolConfiguration(ctx context.Context, arg CreatePoolConfigurationParams) (PoolConfiguration, error) {
@@ -88,7 +88,7 @@ func (q *Queries) CreatePoolConfiguration(ctx context.Context, arg CreatePoolCon
 		arg.OrganizationID,
 		arg.AccountID,
 		arg.Name,
-		arg.AllocationSourceRevisionID,
+		arg.SkipDefault,
 	)
 	var i PoolConfiguration
 	err := row.Scan(
@@ -103,7 +103,6 @@ func (q *Queries) CreatePoolConfiguration(ctx context.Context, arg CreatePoolCon
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IsDefault,
-		&i.AllocationSourceRevisionID,
 	)
 	return i, err
 }
@@ -141,6 +140,26 @@ func (q *Queries) CreatePoolConfigurationRevision(ctx context.Context, arg Creat
 	return i, err
 }
 
+const detachAllocationPoolCopy = `-- name: DetachAllocationPoolCopy :exec
+DELETE FROM pool_configuration_import
+WHERE organization_id=$1 AND source_kind='hosted_revision'
+ AND source_id='allocation:' || $2::bigint::text
+ AND configuration_id=$3
+`
+
+type DetachAllocationPoolCopyParams struct {
+	OrganizationID  int64
+	AccountID       int64
+	ConfigurationID string
+}
+
+// Editing (including a rename) or archiving a copy ends reuse for later syncs.
+// Legacy hosted revisions use UUID source IDs and retain their import history.
+func (q *Queries) DetachAllocationPoolCopy(ctx context.Context, arg DetachAllocationPoolCopyParams) error {
+	_, err := q.exec(ctx, q.detachAllocationPoolCopyStmt, detachAllocationPoolCopy, arg.OrganizationID, arg.AccountID, arg.ConfigurationID)
+	return err
+}
+
 const ensurePoolConfigurationDefault = `-- name: EnsurePoolConfigurationDefault :exec
 UPDATE pool_configuration SET is_default=TRUE, version=version+1, updated_at=CURRENT_TIMESTAMP
 WHERE configuration_id=(SELECT c.configuration_id FROM pool_configuration c
@@ -162,7 +181,7 @@ func (q *Queries) EnsurePoolConfigurationDefault(ctx context.Context, arg Ensure
 }
 
 const getDefaultPoolConfiguration = `-- name: GetDefaultPoolConfiguration :one
-SELECT configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default, allocation_source_revision_id FROM pool_configuration WHERE organization_id=$1
+SELECT configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default FROM pool_configuration WHERE organization_id=$1
  AND account_id IS NOT DISTINCT FROM $2::bigint AND is_default AND NOT archived
 `
 
@@ -186,13 +205,12 @@ func (q *Queries) GetDefaultPoolConfiguration(ctx context.Context, arg GetDefaul
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IsDefault,
-		&i.AllocationSourceRevisionID,
 	)
 	return i, err
 }
 
 const getPoolConfiguration = `-- name: GetPoolConfiguration :one
-SELECT c.configuration_id, c.organization_id, c.account_id, c.name, c.archived, c.version, c.assignment_version, c.current_revision_id, c.created_at, c.updated_at, c.is_default, c.allocation_source_revision_id, r.slots,
+SELECT c.configuration_id, c.organization_id, c.account_id, c.name, c.archived, c.version, c.assignment_version, c.current_revision_id, c.created_at, c.updated_at, c.is_default, r.slots,
  (SELECT count(*) FROM pool_configuration_assignment a WHERE a.organization_id=c.organization_id AND a.configuration_id=c.configuration_id AND a.retired_at IS NULL)::bigint AS assigned_count
 FROM pool_configuration c
 JOIN pool_configuration_revision r ON r.organization_id=c.organization_id AND r.configuration_id=c.configuration_id AND r.revision_id=c.current_revision_id
@@ -207,20 +225,19 @@ type GetPoolConfigurationParams struct {
 }
 
 type GetPoolConfigurationRow struct {
-	ConfigurationID            string
-	OrganizationID             int64
-	AccountID                  sql.NullInt64
-	Name                       string
-	Archived                   bool
-	Version                    int64
-	AssignmentVersion          int64
-	CurrentRevisionID          sql.NullString
-	CreatedAt                  time.Time
-	UpdatedAt                  time.Time
-	IsDefault                  bool
-	AllocationSourceRevisionID sql.NullString
-	Slots                      json.RawMessage
-	AssignedCount              int64
+	ConfigurationID   string
+	OrganizationID    int64
+	AccountID         sql.NullInt64
+	Name              string
+	Archived          bool
+	Version           int64
+	AssignmentVersion int64
+	CurrentRevisionID sql.NullString
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	IsDefault         bool
+	Slots             json.RawMessage
+	AssignedCount     int64
 }
 
 func (q *Queries) GetPoolConfiguration(ctx context.Context, arg GetPoolConfigurationParams) (GetPoolConfigurationRow, error) {
@@ -238,7 +255,6 @@ func (q *Queries) GetPoolConfiguration(ctx context.Context, arg GetPoolConfigura
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IsDefault,
-		&i.AllocationSourceRevisionID,
 		&i.Slots,
 		&i.AssignedCount,
 	)
@@ -326,7 +342,8 @@ WHERE c.organization_id = $1
  AND c.account_id IS NOT DISTINCT FROM $2::bigint
  AND NOT c.archived
  AND EXISTS (SELECT 1 FROM pool_configuration_import i
-             WHERE i.organization_id = c.organization_id AND i.configuration_id = c.configuration_id)
+             WHERE i.organization_id = c.organization_id AND i.configuration_id = c.configuration_id
+               AND NOT (i.source_kind='hosted_revision' AND i.source_id LIKE 'allocation:%'))
 ORDER BY c.configuration_id
 `
 
@@ -372,7 +389,7 @@ func (q *Queries) ListImportedPoolConfigurations(ctx context.Context, arg ListIm
 }
 
 const listPoolConfigurations = `-- name: ListPoolConfigurations :many
-SELECT c.configuration_id, c.organization_id, c.account_id, c.name, c.archived, c.version, c.assignment_version, c.current_revision_id, c.created_at, c.updated_at, c.is_default, c.allocation_source_revision_id, r.slots, r.number AS revision_number,
+SELECT c.configuration_id, c.organization_id, c.account_id, c.name, c.archived, c.version, c.assignment_version, c.current_revision_id, c.created_at, c.updated_at, c.is_default, r.slots, r.number AS revision_number,
  (SELECT count(*) FROM pool_configuration_assignment a WHERE a.organization_id=c.organization_id AND a.configuration_id=c.configuration_id AND a.retired_at IS NULL)::bigint AS assigned_count
 FROM pool_configuration c
 JOIN pool_configuration_revision r ON r.organization_id = c.organization_id
@@ -393,21 +410,20 @@ type ListPoolConfigurationsParams struct {
 }
 
 type ListPoolConfigurationsRow struct {
-	ConfigurationID            string
-	OrganizationID             int64
-	AccountID                  sql.NullInt64
-	Name                       string
-	Archived                   bool
-	Version                    int64
-	AssignmentVersion          int64
-	CurrentRevisionID          sql.NullString
-	CreatedAt                  time.Time
-	UpdatedAt                  time.Time
-	IsDefault                  bool
-	AllocationSourceRevisionID sql.NullString
-	Slots                      json.RawMessage
-	RevisionNumber             int64
-	AssignedCount              int64
+	ConfigurationID   string
+	OrganizationID    int64
+	AccountID         sql.NullInt64
+	Name              string
+	Archived          bool
+	Version           int64
+	AssignmentVersion int64
+	CurrentRevisionID sql.NullString
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	IsDefault         bool
+	Slots             json.RawMessage
+	RevisionNumber    int64
+	AssignedCount     int64
 }
 
 func (q *Queries) ListPoolConfigurations(ctx context.Context, arg ListPoolConfigurationsParams) ([]ListPoolConfigurationsRow, error) {
@@ -437,7 +453,6 @@ func (q *Queries) ListPoolConfigurations(ctx context.Context, arg ListPoolConfig
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.IsDefault,
-			&i.AllocationSourceRevisionID,
 			&i.Slots,
 			&i.RevisionNumber,
 			&i.AssignedCount,
@@ -456,7 +471,7 @@ func (q *Queries) ListPoolConfigurations(ctx context.Context, arg ListPoolConfig
 }
 
 const lockPoolConfiguration = `-- name: LockPoolConfiguration :one
-SELECT configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default, allocation_source_revision_id FROM pool_configuration
+SELECT configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default FROM pool_configuration
 WHERE organization_id = $1 AND configuration_id = $2
  AND account_id IS NOT DISTINCT FROM $3::bigint
 FOR UPDATE
@@ -483,7 +498,6 @@ func (q *Queries) LockPoolConfiguration(ctx context.Context, arg LockPoolConfigu
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IsDefault,
-		&i.AllocationSourceRevisionID,
 	)
 	return i, err
 }
@@ -527,12 +541,11 @@ func (q *Queries) RecordPoolConfigurationImport(ctx context.Context, arg RecordP
 
 const setPoolConfigurationCurrentRevision = `-- name: SetPoolConfigurationCurrentRevision :one
 UPDATE pool_configuration SET current_revision_id = $1, name = $2,
- allocation_source_revision_id = CASE WHEN current_revision_id IS NULL THEN allocation_source_revision_id END,
  version = version + 1, updated_at = CURRENT_TIMESTAMP
 WHERE organization_id = $3 AND configuration_id = $4
  AND account_id IS NOT DISTINCT FROM $5::bigint
  AND version = $6 AND NOT archived
-RETURNING configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default, allocation_source_revision_id
+RETURNING configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default
 `
 
 type SetPoolConfigurationCurrentRevisionParams struct {
@@ -544,8 +557,6 @@ type SetPoolConfigurationCurrentRevisionParams struct {
 	ExpectedVersion int64
 }
 
-// Keep the source only when installing the initial revision. A later edit,
-// including a rename, makes this copy ineligible for automatic reuse.
 func (q *Queries) SetPoolConfigurationCurrentRevision(ctx context.Context, arg SetPoolConfigurationCurrentRevisionParams) (PoolConfiguration, error) {
 	row := q.queryRow(ctx, q.setPoolConfigurationCurrentRevisionStmt, setPoolConfigurationCurrentRevision,
 		arg.RevisionID,
@@ -568,7 +579,6 @@ func (q *Queries) SetPoolConfigurationCurrentRevision(ctx context.Context, arg S
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IsDefault,
-		&i.AllocationSourceRevisionID,
 	)
 	return i, err
 }

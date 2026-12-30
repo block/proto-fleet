@@ -659,6 +659,9 @@ type Querier interface {
 	// any dispatched mutation, including a rejected direct mutation admission.
 	// Keep queue, deletion-permit and unresolved evidence.
 	DeleteUndispatchedDirectAttempt(ctx context.Context, arg DeleteUndispatchedDirectAttemptParams) error
+	// Editing (including a rename) or archiving a copy ends reuse for later syncs.
+	// Legacy hosted revisions use UUID source IDs and retain their import history.
+	DetachAllocationPoolCopy(ctx context.Context, arg DetachAllocationPoolCopyParams) error
 	// True when the device is cloud-dialed: paired-like and not bound to any fleet node.
 	// A device paired to a fleet node is also paired-like (so it reads as paired in
 	// the UI), but the node dials it, so it is excluded here. Fleet-node pairing
@@ -1563,7 +1566,8 @@ type Querier interface {
 	// SetHostedAccountAsset and the retirement trigger both use CURRENT_TIMESTAMP.
 	// Match the same transaction and the exact kept allocation, including for
 	// earlier allocations. An older tombstone or a later reassignment cannot match.
-	// Allocation and library edits hold the same organization lock.
+	// Each client imports a host revision once. Sync and library edits share
+	// the organization lock. An edited or archived copy loses its mapping.
 	// A whole-container assignment can replace board settings without changing the retired board rows.
 	// Removing that assignment with Keep device settings does not restore the old pools.
 	ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error)
@@ -2981,8 +2985,6 @@ type Querier interface {
 	// Explicitly returning retired equipment must not resurrect its former intent
 	// while the new reviewed operation is pending or if admission later fails.
 	SetPoolConfigurationAssignment(ctx context.Context, arg SetPoolConfigurationAssignmentParams) (PoolConfigurationAssignment, error)
-	// Keep the source only when installing the initial revision. A later edit,
-	// including a rename, makes this copy ineligible for automatic reuse.
 	SetPoolConfigurationCurrentRevision(ctx context.Context, arg SetPoolConfigurationCurrentRevisionParams) (PoolConfiguration, error)
 	SetPoolConfigurationDefault(ctx context.Context, arg SetPoolConfigurationDefaultParams) error
 	// Writes the rack's grid placement (aisle_index, position_in_aisle).

@@ -397,10 +397,6 @@ enum AssetAssignmentIntent {
   // Link saved host configurations retained at an earlier allocation.
   // Reuse unchanged client copies. Leave ownership, defaults and devices unchanged.
   ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS = 4;
-  // Host allocation with explicit permission to copy reusable passwords.
-  // A client default takes priority. Otherwise, preserve device settings and
-  // link new or unchanged client copies without setting a default.
-  ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT = 5;
 }
 message MiningSummary {
   int64 asset_count = 1;

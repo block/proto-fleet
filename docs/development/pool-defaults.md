@@ -1,7 +1,7 @@
 # Default pool configurations
 
 Each library can have one default. When a user creates a configuration in an
-empty library, Fleet makes it the default. A host can copy configurations to
+empty library, Fleet makes it the default. A host can sync configurations to
 a client library without setting a default. In that case, the client can use
 **Set as default** to choose one.
 Migration 1078 chooses the oldest active configuration for existing libraries,
@@ -26,34 +26,26 @@ clear for each selected miner and hashboard.
 This keeps the existing pool and payout settings on each device. Verify the
 payout accounts before allocation.
 
-Fleet retires the host assignment. Keeping pools alone leaves the client
-library unchanged. To also link each eligible miner or installed hashboard
-to a client copy, select **Copy saved configurations and passwords to the
-client’s library**. This separate option starts unchecked and requires
-`pool:manage`. It sends
-`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT`.
-A client default still takes priority. If there is no default, the copy
-includes the assigned revision's ordered pools,
-worker templates and encrypted passwords. The client can reuse the passwords
-on other equipment. Fleet hides the password values. Clients can edit their
-copies independently.
-
-Allocation and sync leave the client’s default unchanged. For example, if the
-client has no default, the host can keep and copy A, B and C in separate
-batches. Each batch keeps its own pools. If the client then sets B as the
-default, Fleet applies B to later allocations.
-
-For the same client and host revision, Fleet reuses an unchanged copy across
-batches. If the client edits, renames or deletes the copy, Fleet creates a
-new copy for the next batch. A different host revision also gets a new copy.
-Fleet never combines configurations by name or visible pool settings.
-Deleting a configuration that is not the default leaves the default unchanged.
+Fleet retires the host assignment. Allocation does not copy configurations
+or credentials to the client library.
 
 ### Sync an existing allocation
 
 In the client's **Mining assets** tab, select the equipment and choose
 **Sync pool configurations**. Leave the equipment allocated. Recall can
 apply the host default or clear the pools.
+
+Sync requires `pool:manage`. It links each eligible miner or installed
+hashboard to a client copy of the host configuration. The copy includes the
+assigned revision's ordered pools, worker templates and encrypted passwords.
+The client can reuse the passwords on other equipment. Fleet hides the
+password values. Clients can edit their copies independently.
+
+For the same client and host revision, Fleet reuses an unchanged copy across
+sync batches. If the client edits, renames or deletes the copy, Fleet creates a
+new copy for the next batch. A different host revision also gets a new copy.
+Fleet never combines configurations by name or visible pool settings.
+Deleting a configuration that is not the default leaves the default unchanged.
 
 Fleet checks the current direct allocation, the recorded decision to keep
 device pools, and the host assignment retired by that allocation. It skips
@@ -62,6 +54,11 @@ to the whole container and then removes it, sync still skips the old board
 assignments. A second sync skips assets that already have a link.
 Fleet keeps any current client default. Sync does not send commands,
 change allocation revisions or mark the settings as verified.
+
+Sync all selected equipment before you delete a temporary host configuration.
+Check skipped assets and confirm the names in the client's **Pool configuration**
+column. Deleting the host configuration after sync leaves client copies and
+assignments intact.
 
 The assigned revision can differ from the settings on the device. Check the
 reported pools before making changes. If Fleet has no saved assignment, a
@@ -72,10 +69,10 @@ saving if a URL is incomplete or the device reports disabled pools or share
 weights. For a CT1 container, Fleet also checks that the active pool list
 matches the stored list before it enables saving.
 
-During pool configuration maintenance, retry either copy action after
-maintenance ends. Fleet keeps the selection. For each copy, the host audit
-log records the user, the source configuration and revision IDs, and the
-client configuration ID. It excludes pool settings and passwords.
+If pool configuration maintenance blocks sync, retry after maintenance ends.
+Fleet keeps the selection. For each copy, the host audit log records the user,
+the source configuration and revision IDs, and the client configuration ID.
+It excludes pool settings and passwords.
 
 Pairing and authentication are operator responsibilities, including for allocated
 hardware. Repairing authentication does not change client/subclient allocation or
@@ -175,11 +172,6 @@ operator policy. Repeated inventory reports do not enqueue more work. Claimed or
 uncertain writes keep their existing recovery workflow and write-fence protection.
 
 ## Upgrade and rollback
-
-Migration 1132 records the source revision for new host copies. It leaves
-existing configurations, assignments and defaults unchanged. Fleet cannot
-reuse an earlier copy without that source record. Rolling back this migration
-removes the source records and keeps the client configurations.
 
 Stop Fleet API replicas, pool workers, telemetry/inventory writers, Fleet Node
 writers, and scheduled database writers before applying migration 1078. Take a

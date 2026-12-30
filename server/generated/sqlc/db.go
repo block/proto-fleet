@@ -819,6 +819,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteUndispatchedDirectAttemptStmt, err = db.PrepareContext(ctx, deleteUndispatchedDirectAttempt); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteUndispatchedDirectAttempt: %w", err)
 	}
+	if q.detachAllocationPoolCopyStmt, err = db.PrepareContext(ctx, detachAllocationPoolCopy); err != nil {
+		return nil, fmt.Errorf("error preparing query DetachAllocationPoolCopy: %w", err)
+	}
 	if q.deviceHasActiveCloudPairingStmt, err = db.PrepareContext(ctx, deviceHasActiveCloudPairing); err != nil {
 		return nil, fmt.Errorf("error preparing query DeviceHasActiveCloudPairing: %w", err)
 	}
@@ -5561,6 +5564,11 @@ func (q *Queries) Close() error {
 	if q.deleteUndispatchedDirectAttemptStmt != nil {
 		if cerr := q.deleteUndispatchedDirectAttemptStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteUndispatchedDirectAttemptStmt: %w", cerr)
+		}
+	}
+	if q.detachAllocationPoolCopyStmt != nil {
+		if cerr := q.detachAllocationPoolCopyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing detachAllocationPoolCopyStmt: %w", cerr)
 		}
 	}
 	if q.deviceHasActiveCloudPairingStmt != nil {
@@ -11557,6 +11565,7 @@ type Queries struct {
 	deleteScheduleTargetsStmt                                   *sql.Stmt
 	deleteUnappliedHashboardPoolIntentsStmt                     *sql.Stmt
 	deleteUndispatchedDirectAttemptStmt                         *sql.Stmt
+	detachAllocationPoolCopyStmt                                *sql.Stmt
 	deviceHasActiveCloudPairingStmt                             *sql.Stmt
 	deviceHasActivePairingStmt                                  *sql.Stmt
 	deviceHasRevokedFleetNodeStatusStmt                         *sql.Stmt
@@ -12966,6 +12975,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteScheduleTargetsStmt:                                   q.deleteScheduleTargetsStmt,
 		deleteUnappliedHashboardPoolIntentsStmt:                     q.deleteUnappliedHashboardPoolIntentsStmt,
 		deleteUndispatchedDirectAttemptStmt:                         q.deleteUndispatchedDirectAttemptStmt,
+		detachAllocationPoolCopyStmt:                                q.detachAllocationPoolCopyStmt,
 		deviceHasActiveCloudPairingStmt:                             q.deviceHasActiveCloudPairingStmt,
 		deviceHasActivePairingStmt:                                  q.deviceHasActivePairingStmt,
 		deviceHasRevokedFleetNodeStatusStmt:                         q.deviceHasRevokedFleetNodeStatusStmt,

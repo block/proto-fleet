@@ -11,7 +11,7 @@ const meta = {
     const [intent, setIntent] = useState(AssetAssignmentIntent.ASSIGN);
     return (
       <div className="min-h-screen bg-surface-base p-6">
-        <AllocationPoolOption canCopy intent={intent} onChange={setIntent} />
+        <AllocationPoolOption intent={intent} onChange={setIntent} />
       </div>
     );
   },

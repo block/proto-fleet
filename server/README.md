@@ -707,15 +707,20 @@ eligible hardware and destination policy. Recall can release retained unavailabl
 allocations. Assignment records a durable pool transition in the same transaction.
 The pool worker applies the destination owner’s default. If there is no default,
 Fleet clears device pools unless the host selects
-one of two options for a client allocation.
-`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT` only preserves device settings.
-`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT` also copies
-assigned host configurations into the client library and associates them without
-a device write. Hosts can use
-`ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS` to recover matching configurations
-from earlier allocations that kept device pools. Both paths require `pool:manage`
-to copy credentials. Sync leaves ownership and pending pool transitions unchanged.
+`ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT` for a client allocation.
+This option preserves device settings and leaves the client library unchanged.
 Device writes happen after commit using normal physical fencing and readback.
+
+Hosts with `pool:manage` can use `ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS`
+to copy saved configurations and credentials after allocation. Sync links
+eligible assets to the client copies. It leaves ownership, defaults, pending
+pool transitions and device settings unchanged.
+
+Sync uses the existing `pool_configuration_import` table. For a hosted revision,
+the source ID `allocation:<client ID>` separates sync from legacy imports that
+use UUIDs. The source version is the host revision ID. The target is the
+client copy and its initial revision. Edits and archival remove only the
+sync mapping. The host audit log retains the original IDs.
 See [pool defaults](../docs/development/pool-defaults.md).
 
 `GetAccountDashboard` supplies the shared client/preview dashboard, with current

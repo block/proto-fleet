@@ -365,11 +365,11 @@ const AccountAssets = ({
   const canAllocate =
     assigning && selectedAssets.length > 0 && selectedAssets.every(isAssetAssignable) && hasAssignmentTarget;
   const canRecall = !assigning && recallable;
-  const canCopy = account.depth === 0 && permissions.includes("pool:manage");
-  const canSync = canRecall && canCopy && selectedAssets.every((asset) => asset.canSyncPools);
+  const canManagePools = account.depth === 0 && permissions.includes("pool:manage");
+  const canSync = canRecall && canManagePools && selectedAssets.every((asset) => asset.canSyncPools);
   const childLabel = account.depth === 0 ? "client" : "subclient";
   let selectionHint =
-    canRecall && canCopy && !canSync
+    canRecall && canManagePools && !canSync
       ? "To sync pools, select equipment held directly by one active client. All boards in a module must qualify."
       : "";
   if (editable && selected.length > 0 && !canAllocate && !canRecall) {
@@ -435,15 +435,13 @@ const AccountAssets = ({
     setReview({ intent: AssetAssignmentIntent.ASSIGN, childId: child?.accountId ?? "", assets: selectedAssets });
   const reviewingAssignment =
     review?.intent === AssetAssignmentIntent.ASSIGN ||
-    review?.intent === AssetAssignmentIntent.ASSIGN_KEEP_POOLS_IF_NO_DEFAULT ||
-    review?.intent === AssetAssignmentIntent.ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT;
+    review?.intent === AssetAssignmentIntent.ASSIGN_KEEP_POOLS_IF_NO_DEFAULT;
   const syncingPools = review?.intent === AssetAssignmentIntent.SYNC_ALLOCATED_POOLS;
   const validReview =
     !!review &&
     !!reviewTarget &&
     (review.intent === AssetAssignmentIntent.RECALL || !reviewTarget.suspended) &&
-    (!syncingPools || canSync) &&
-    (review.intent !== AssetAssignmentIntent.ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT || canCopy);
+    (!syncingPools || canSync);
   const reviewAction = reviewingAssignment ? "Allocate" : syncingPools ? "Sync pools for" : "Recall";
   const configurableColumns = useMemo(
     () => columnPreferences.columns.filter((column) => column.id !== "assignedAccount" || showAssignment),
@@ -1143,11 +1141,7 @@ const AccountAssets = ({
           ) : null}
           {syncingPools ? null : reviewingAssignment && account.depth === 0 ? (
             review.childId ? (
-              <AllocationPoolOption
-                canCopy={canCopy}
-                intent={review.intent}
-                onChange={(intent) => setReview({ ...review, intent })}
-              />
+              <AllocationPoolOption intent={review.intent} onChange={(intent) => setReview({ ...review, intent })} />
             ) : null
           ) : (
             <p className="text-200 text-text-primary-50">

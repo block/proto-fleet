@@ -1,1 +1,0 @@
-ALTER TABLE pool_configuration DROP COLUMN allocation_source_revision_id;

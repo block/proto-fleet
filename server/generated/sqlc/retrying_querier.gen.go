@@ -2780,6 +2780,12 @@ func (q *retryingQuerier) DeleteUndispatchedDirectAttempt(ctx context.Context, a
 	})
 }
 
+func (q *retryingQuerier) DetachAllocationPoolCopy(ctx context.Context, arg DetachAllocationPoolCopyParams) error {
+	return q.retrier.RetryQuery(ctx, "DetachAllocationPoolCopy", func() error {
+		return q.next.DetachAllocationPoolCopy(ctx, arg)
+	})
+}
+
 func (q *retryingQuerier) DeviceHasActiveCloudPairing(ctx context.Context, arg DeviceHasActiveCloudPairingParams) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "DeviceHasActiveCloudPairing", func() error {

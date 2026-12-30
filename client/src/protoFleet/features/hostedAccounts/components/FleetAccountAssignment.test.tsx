@@ -161,8 +161,6 @@ describe("Fleet account assignment", () => {
     expect(keepPools()).not.toBeChecked();
     await user.click(keepPools());
     expect(keepPools()).toBeChecked();
-    expect(dialog.getByText(/You need Manage pool configurations/)).toBeVisible();
-    expect(dialog.queryByRole("checkbox", { name: /Copy saved configurations/ })).not.toBeInTheDocument();
     await chooseCustomer(user);
     expect(keepPools()).toBeChecked();
     await user.click(dialog.getByRole("button", { name: "Allocate to client" }));

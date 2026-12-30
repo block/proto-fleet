@@ -111,6 +111,9 @@ func (r *Repository) Archive(ctx context.Context, q sqlc.Querier, scope Scope, i
 	if n != 1 {
 		return fleeterror.NewFailedPreconditionError("configuration changed or is still assigned; refresh and reassign equipment before deleting")
 	}
+	if err := detachAllocationCopy(ctx, q, scope, id); err != nil {
+		return storageError(err)
+	}
 	if !config.IsDefault {
 		return nil
 	}

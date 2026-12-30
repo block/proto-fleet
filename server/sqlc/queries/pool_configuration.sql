@@ -1,7 +1,7 @@
 -- name: CreatePoolConfiguration :one
-INSERT INTO pool_configuration(configuration_id, organization_id, account_id, name, allocation_source_revision_id, is_default)
+INSERT INTO pool_configuration(configuration_id, organization_id, account_id, name, is_default)
 VALUES (sqlc.arg(configuration_id), sqlc.arg(organization_id), sqlc.narg(account_id), sqlc.arg(name),
- sqlc.narg(allocation_source_revision_id), sqlc.narg(allocation_source_revision_id)::varchar IS NULL AND NOT EXISTS (SELECT 1 FROM pool_configuration c WHERE c.organization_id=sqlc.arg(organization_id)
+ NOT sqlc.arg(skip_default)::boolean AND NOT EXISTS (SELECT 1 FROM pool_configuration c WHERE c.organization_id=sqlc.arg(organization_id)
   AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint AND NOT c.archived)) RETURNING *;
 
 -- name: CreatePoolConfigurationRevision :one
@@ -22,10 +22,7 @@ WHERE c.organization_id = sqlc.arg(organization_id) AND c.configuration_id = sql
  AND r.revision_id = sqlc.arg(revision_id);
 
 -- name: SetPoolConfigurationCurrentRevision :one
--- Keep the source only when installing the initial revision. A later edit,
--- including a rename, makes this copy ineligible for automatic reuse.
 UPDATE pool_configuration SET current_revision_id = sqlc.arg(revision_id), name = sqlc.arg(name),
- allocation_source_revision_id = CASE WHEN current_revision_id IS NULL THEN allocation_source_revision_id END,
  version = version + 1, updated_at = CURRENT_TIMESTAMP
 WHERE organization_id = sqlc.arg(organization_id) AND configuration_id = sqlc.arg(configuration_id)
  AND account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint
@@ -73,7 +70,8 @@ WHERE c.organization_id = sqlc.arg(organization_id)
  AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint
  AND NOT c.archived
  AND EXISTS (SELECT 1 FROM pool_configuration_import i
-             WHERE i.organization_id = c.organization_id AND i.configuration_id = c.configuration_id)
+             WHERE i.organization_id = c.organization_id AND i.configuration_id = c.configuration_id
+               AND NOT (i.source_kind='hosted_revision' AND i.source_id LIKE 'allocation:%'))
 ORDER BY c.configuration_id;
 
 -- name: CountOperatorPoolConfigurations :one
@@ -90,6 +88,14 @@ WHERE i.organization_id = sqlc.arg(organization_id)
 -- name: RecordPoolConfigurationImport :exec
 INSERT INTO pool_configuration_import(organization_id, source_kind, source_id, source_version, configuration_id, revision_id)
 VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: DetachAllocationPoolCopy :exec
+-- Editing (including a rename) or archiving a copy ends reuse for later syncs.
+-- Legacy hosted revisions use UUID source IDs and retain their import history.
+DELETE FROM pool_configuration_import
+WHERE organization_id=sqlc.arg(organization_id) AND source_kind='hosted_revision'
+ AND source_id='allocation:' || sqlc.arg(account_id)::bigint::text
+ AND configuration_id=sqlc.arg(configuration_id);
 
 -- name: ClearPoolConfigurationDefault :exec
 UPDATE pool_configuration SET is_default=FALSE, version=version+1, updated_at=CURRENT_TIMESTAMP

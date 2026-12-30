@@ -655,8 +655,7 @@ func assetFilterOptions(rows []sqlc.ListHostedAccountAssetFilterOptionsRow) *pb.
 // grants no user permission and dispatches no pool changes.
 func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, request *pb.AssignAccountAssetsRequest) (*pb.AssignAccountAssetsResponse, error) {
 	syncPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS
-	copyPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_AND_COPY_POOLS_IF_NO_DEFAULT
-	keepPools := copyPools || request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
+	keepPools := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT
 	assigning := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN || keepPools
 	recalling := request.Intent == pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL
 	if len(request.Assets) == 0 || len(request.Assets) > 500 || (!assigning && !syncPools && !recalling) || (request.FromDiscrepancy && !recalling) {
@@ -686,7 +685,7 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		if (keepPools || syncPools) && e.account.Depth != 0 {
 			return fleeterror.NewInvalidArgumentError("only host-to-client allocation can preserve device pools")
 		}
-		if (copyPools || syncPools) && !e.hostPermissions.Has(authz.PermPoolManage, authz.ResourceContext{}) {
+		if syncPools && !e.hostPermissions.Has(authz.PermPoolManage, authz.ResourceContext{}) {
 			return fleeterror.NewForbiddenError("manage pool configurations permission is required to copy saved pools")
 		}
 		if assigning || syncPools {
@@ -908,19 +907,16 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 			"child_account_id": child.AccountID, "intent": request.Intent.String(),
 			"asset_count": len(leaves), "assets": request.Assets,
 		}
-		synced := 0
-		if copyPools || syncPools {
+		if syncPools {
 			copied, err := copyAllocatedPools(ctx, q, actor, child, allocationAssets)
 			if err != nil {
 				return err
 			}
-			synced = copied.Synced
+			synced := copied.Synced
 			metadata["synced_pool_targets"] = synced
 			if len(copied.Copies) > 0 {
 				metadata["pool_copies"] = copied.Copies
 			}
-		}
-		if syncPools {
 			// Each of the 500 selections can expand to at most three boards.
 			total := len(leaves)
 			if total > 1500 || synced < 0 || synced > total || synced > 1500 {

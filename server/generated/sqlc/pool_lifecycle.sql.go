@@ -22,12 +22,15 @@ WITH adopted AS (
   operation_id=NULL, adopted_at=clock_timestamp(), version=a.version+1,
   retired_at=NULL, updated_at=clock_timestamp()
  FROM pool_configuration c
+ JOIN pool_configuration_import m ON m.organization_id=c.organization_id AND m.source_kind='hosted_revision'
+  AND m.source_id='allocation:' || c.account_id::text AND m.configuration_id=c.configuration_id
+  AND m.revision_id=c.current_revision_id
  WHERE a.organization_id=$1 AND a.retired_at IS NOT NULL
   AND a.configuration_id=$2 AND a.revision_id=$3
   AND ((a.target_kind='device' AND a.target_id=ANY($4::bigint[]))
     OR (a.target_kind='hashboard_installation' AND a.target_id=ANY($5::bigint[])))
   AND c.organization_id=a.organization_id AND c.configuration_id=$6
-  AND c.allocation_source_revision_id=$3
+  AND m.source_version=a.revision_id
   AND c.account_id=$7::bigint AND NOT c.archived
  RETURNING a.organization_id, a.target_kind, a.target_id
 ), discarded AS (
@@ -430,8 +433,10 @@ JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configura
  AND c.account_id IS NULL AND NOT c.archived
 JOIN pool_configuration_revision r ON r.organization_id=a.organization_id AND r.configuration_id=a.configuration_id
  AND r.revision_id=a.revision_id
+LEFT JOIN pool_configuration_import m ON m.organization_id=h.organization_id AND m.source_kind='hosted_revision'
+ AND m.source_id='allocation:' || h.client_id::text AND m.source_version=a.revision_id
 LEFT JOIN pool_configuration existing ON existing.organization_id=h.organization_id AND existing.account_id=h.client_id
- AND existing.allocation_source_revision_id=a.revision_id AND NOT existing.archived
+ AND existing.configuration_id=m.configuration_id AND existing.current_revision_id=m.revision_id AND NOT existing.archived
 WHERE NOT EXISTS (
  SELECT 1 FROM pool_configuration_assignment other
  WHERE other.organization_id=a.organization_id AND other.device_id=a.device_id
@@ -460,7 +465,8 @@ type ListAllocationPoolSourcesRow struct {
 // SetHostedAccountAsset and the retirement trigger both use CURRENT_TIMESTAMP.
 // Match the same transaction and the exact kept allocation, including for
 // earlier allocations. An older tombstone or a later reassignment cannot match.
-// Allocation and library edits hold the same organization lock.
+// Each client imports a host revision once. Sync and library edits share
+// the organization lock. An edited or archived copy loses its mapping.
 // A whole-container assignment can replace board settings without changing the retired board rows.
 // Removing that assignment with Keep device settings does not restore the old pools.
 func (q *Queries) ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error) {

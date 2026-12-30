@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -81,7 +82,7 @@ func (r *Repository) Create(ctx context.Context, q sqlc.Querier, scope Scope, op
 	if err != nil {
 		return Configuration{}, err
 	}
-	return insertConfiguration(ctx, q, scope, options.Name, slots, sql.NullString{})
+	return insertConfiguration(ctx, q, scope, options.Name, slots, false)
 }
 
 // AllocationPoolCopy records only identifiers for the host audit log.
@@ -102,7 +103,7 @@ func AdoptAllocationPools(ctx context.Context, q sqlc.Querier, client Principal,
 	if client.Scope.AccountID <= 0 {
 		return AllocationPoolCopies{}, fleeterror.NewInvalidArgumentError("pool allocation requires a client account")
 	}
-	// An allocation can queue a client default even when there is nothing to copy.
+	// Check maintenance even when the selection has no eligible assignments.
 	if err := q.LockPoolConfigurationWriter(ctx, client.Scope.OrganizationID); err != nil {
 		return AllocationPoolCopies{}, err
 	}
@@ -138,11 +139,29 @@ func createAllocationCopy(ctx context.Context, q sqlc.Querier, client Principal,
 	if err != nil {
 		return "", fleeterror.NewInternalError("encode allocated pool slots failed")
 	}
-	config, err := insertConfiguration(ctx, q, client.Scope, source.Name, encoded, sql.NullString{String: source.RevisionID, Valid: true})
+	config, err := insertConfiguration(ctx, q, client.Scope, source.Name, encoded, true)
 	if err != nil {
 		return "", err
 	}
+	// Legacy hosted revisions have UUID source IDs. Scope sync imports to
+	// the receiving client so the same host revision can serve multiple clients.
+	if err := q.RecordPoolConfigurationImport(ctx, sqlc.RecordPoolConfigurationImportParams{
+		OrganizationID: client.Scope.OrganizationID, SourceKind: "hosted_revision",
+		SourceID: "allocation:" + strconv.FormatInt(client.Scope.AccountID, 10), SourceVersion: source.RevisionID,
+		ConfigurationID: config.ID, RevisionID: config.RevisionID,
+	}); err != nil {
+		return "", storageError(err)
+	}
 	return config.ID, configurationAudit(ctx, q, client, EventCreate, config.ID, config.RevisionID)
+}
+
+func detachAllocationCopy(ctx context.Context, q sqlc.Querier, scope Scope, id string) error {
+	if scope.AccountID == 0 {
+		return nil
+	}
+	return q.DetachAllocationPoolCopy(ctx, sqlc.DetachAllocationPoolCopyParams{
+		OrganizationID: scope.OrganizationID, AccountID: scope.AccountID, ConfigurationID: id,
+	})
 }
 
 func adoptAllocationRevision(ctx context.Context, q sqlc.Querier, client Principal, source sqlc.ListAllocationPoolSourcesRow) (string, error) {
@@ -168,10 +187,10 @@ func adoptAllocationRevision(ctx context.Context, q sqlc.Querier, client Princip
 	return copyID, nil
 }
 
-func insertConfiguration(ctx context.Context, q sqlc.Querier, scope Scope, name string, slots []byte, sourceRevision sql.NullString) (Configuration, error) {
+func insertConfiguration(ctx context.Context, q sqlc.Querier, scope Scope, name string, slots []byte, skipDefault bool) (Configuration, error) {
 	config, err := q.CreatePoolConfiguration(ctx, sqlc.CreatePoolConfigurationParams{
 		ConfigurationID: uuid.NewString(), OrganizationID: scope.OrganizationID, AccountID: scope.account(), Name: name,
-		AllocationSourceRevisionID: sourceRevision,
+		SkipDefault: skipDefault,
 	})
 	if err != nil {
 		return Configuration{}, storageError(err)
@@ -258,6 +277,9 @@ func (r *Repository) Revise(ctx context.Context, q sqlc.Querier, scope Scope, id
 		RevisionID: sql.NullString{String: revisionID, Valid: true}, ExpectedVersion: expectedVersion, Name: options.Name,
 	})
 	if err != nil {
+		return SaveResult{}, storageError(err)
+	}
+	if err := detachAllocationCopy(ctx, q, scope, id); err != nil {
 		return SaveResult{}, storageError(err)
 	}
 	public, err := publicConfiguration(config, encoded)
