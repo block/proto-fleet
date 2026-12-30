@@ -11,6 +11,7 @@ import { BoardPoolConfigurationCell } from "./BoardPoolConfigurationCell";
 import { OperationResults } from "./OperationResults";
 import { PoolAssignmentFeedback } from "./PoolAssignmentFeedback";
 import { PoolConfigurationCell } from "./PoolConfigurationCell";
+import { PoolStatus } from "./PoolStatus";
 import {
   CheckConfigurationResponseSchema,
   ConfigurationSchema,
@@ -341,6 +342,15 @@ it.each([
   expect(mocks.reviewRetry).not.toHaveBeenCalled();
 });
 
+it.each(["tcp://", "ssl://", "datum://", "stratum+tcp://", ""])(
+  "shows the pool address for a %s endpoint",
+  (scheme) => {
+    const endpoint = scheme + "pool.example:3333";
+    render(<PoolStatus status="Device configuration" primaryPoolUrl={endpoint} onDetails={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "pool.example:3333" })).toHaveAttribute("title", endpoint);
+  },
+);
+
 it("blocks saving an incomplete URL from both device readings and manual checks", async () => {
   mocks.accountId = "client";
   const assignment = create(EquipmentAssignmentSchema, { deviceId: 38n });
@@ -381,6 +391,7 @@ it("requires client library permission and copies only the selected board's pool
         state: "device_configuration",
         readbackAvailable: true,
         unsupportedPoolSettings: installationId === 101n,
+        reportedUrlRedacted: installationId === 101n,
         reported: [{ url: "stratum+tcp://pool.example", username: `client.${installationId}` }],
       }),
     })),
@@ -396,11 +407,13 @@ it("requires client library permission and copies only the selected board's pool
   const view = render(results());
   expect(await screen.findByText("client.102")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save to library" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/cannot save disabled pools/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Fleet hid part/)).not.toBeInTheDocument();
   mocks.manage = true;
   view.rerender(results());
   const unsupported = within(screen.getByRole("region", { name: "Board 101" }));
   expect(unsupported.getByText("client.101")).toBeVisible();
-  expect(unsupported.getByText(/cannot save disabled pools or share weights/)).toBeVisible();
+  expect(unsupported.getByText(/cannot save disabled pools, share weights/)).toBeVisible();
   expect(unsupported.getByRole("button", { name: "Save to library" })).toBeDisabled();
   const board = within(screen.getByRole("region", { name: "Board 102" }));
   const user = userEvent.setup();

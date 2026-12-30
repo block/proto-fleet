@@ -339,14 +339,14 @@ export const OperationResults = ({
                     reported={check.reported}
                     assigned={!!row.configurationId}
                   />
-                  {check.reportedUrlRedacted ? (
+                  {copyablePools && check.reportedUrlRedacted ? (
                     <p className="text-200 text-text-primary-70">
                       Fleet hid part of a pool URL. You cannot save an incomplete configuration to the library.
                     </p>
                   ) : null}
-                  {check.unsupportedPoolSettings ? (
+                  {copyablePools && check.unsupportedPoolSettings ? (
                     <p className="text-200 text-text-primary-70">
-                      Fleet cannot save disabled pools or share weights to the library.
+                      Fleet cannot save disabled pools, share weights, or incomplete pool settings to the library.
                     </p>
                   ) : null}
                   {check.checkedAt ? (

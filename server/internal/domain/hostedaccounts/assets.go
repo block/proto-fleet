@@ -900,13 +900,6 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 				}
 			}
 		}
-		synced := 0
-		if copyPools || syncPools {
-			synced, err = copyAllocatedPools(ctx, q, child, allocationAssets)
-			if err != nil {
-				return err
-			}
-		}
 		actor, err := q.LockActiveHostedAccountUser(ctx, sqlc.LockActiveHostedAccountUserParams{ID: actorID, OrganizationID: orgID})
 		if err != nil {
 			return err
@@ -915,8 +908,17 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 			"child_account_id": child.AccountID, "intent": request.Intent.String(),
 			"asset_count": len(leaves), "assets": request.Assets,
 		}
+		synced := 0
 		if copyPools || syncPools {
+			copied, err := copyAllocatedPools(ctx, q, actor, child, allocationAssets)
+			if err != nil {
+				return err
+			}
+			synced = copied.Synced
 			metadata["synced_pool_targets"] = synced
+			if len(copied.Copies) > 0 {
+				metadata["pool_copies"] = copied.Copies
+			}
 		}
 		if syncPools {
 			// Each of the 500 selections can expand to at most three boards.
@@ -938,14 +940,15 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 
 // Copy after every ownership transition has captured the client's original
 // default. The first saved copy can then become the default for later batches.
-func copyAllocatedPools(ctx context.Context, q sqlc.Querier, child Account, assets json.RawMessage) (int, error) {
+func copyAllocatedPools(ctx context.Context, q sqlc.Querier, actor sqlc.User, child Account, assets json.RawMessage) (poolconfigurations.AllocationPoolCopies, error) {
 	sources, err := q.ListAllocationPoolSources(ctx, sqlc.ListAllocationPoolSourcesParams{
 		OrganizationID: child.OrganizationID, OwnerAccountID: child.ID, SelectedAssets: assets,
 	})
 	if err != nil {
-		return 0, err
+		return poolconfigurations.AllocationPoolCopies{}, err
 	}
 	client := poolconfigurations.Principal{
+		ActorID: actor.ID, UserID: actor.UserID, Username: actor.Username,
 		Scope:     poolconfigurations.Scope{OrganizationID: child.OrganizationID, AccountID: child.ID},
 		AccountID: child.AccountID, AccountName: child.Name,
 	}

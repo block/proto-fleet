@@ -231,7 +231,10 @@ func TestDefaultPoolEndpointsRemovePrivateURLComponents(t *testing.T) {
 		"datum://pool.example:23334":                                           "datum://pool.example:23334",
 		"invalid://user:secret@pool.example:3333":                              "invalid://pool.example:3333",
 	} {
-		require.Equal(t, want, publicDefaultPoolURL(raw))
+		group, err := defaultGroupWithPools(&mdk.MiningGroupRecord{Id: "default", Revision: 1}, []*mdk.Pool{{Id: 1, Url: raw}})
+		require.NoError(t, err)
+		require.Equal(t, want, group.Pools[0].URL)
+		require.Equal(t, want != raw, group.Pools[0].URLRedacted)
 	}
 }
 

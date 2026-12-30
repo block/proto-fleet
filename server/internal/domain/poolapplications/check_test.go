@@ -21,6 +21,13 @@ func TestCheckBoardPoolsRequiresUnambiguousSettledMatchingSettings(t *testing.T)
 			r.Groups[0].Pools[0].Username = "changed"
 		}},
 		{"matching", "verified", func(*sdk.MiningGroupResult) {}},
+		{"redacted endpoint", "applied_unverified", func(r *sdk.MiningGroupResult) {
+			r.Groups[0].Pools[0].URLRedacted = true
+		}},
+		{"redacted endpoint with different worker", "different", func(r *sdk.MiningGroupResult) {
+			r.Groups[0].Pools[0].URLRedacted = true
+			r.Groups[0].Pools[0].Username = "changed"
+		}},
 		{"manual edit", "different", func(r *sdk.MiningGroupResult) { r.Groups[0].Pools[0].Username = "changed" }},
 		{"pending", "applied_unverified", func(r *sdk.MiningGroupResult) { r.Pending = true }},
 		{"disabled", "applied_unverified", func(r *sdk.MiningGroupResult) { r.Enabled = false }},

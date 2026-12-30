@@ -281,22 +281,10 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 				// Hashboards without groups inherit the one whole-container stack.
 				// Keep that observation shared across the authorized board selection.
 				var whole boardPoolReadback
-				var wholeErr error
 				wholeRead := false
 				readWhole := func() boardPoolReadback {
 					if !wholeRead {
-						pools, err := miner.GetMiningPools(ctx)
-						wholeErr = err
-						if err != nil {
-							slog.WarnContext(ctx, "device pools unavailable for readback", "device_id", targets[0].DeviceID, "error_type", fmt.Sprintf("%T", err))
-						}
-						if err == nil {
-							whole.Available = true
-							for _, pool := range pools {
-								whole.Pools = append(whole.Pools, poolconfigurations.PoolReading{Priority: pool.Priority, URL: pool.URL, Username: pool.Username})
-							}
-							slices.SortFunc(whole.Pools, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
-						}
+						whole = readCurrentPoolStack(ctx, miner, targets[0].DeviceID, wholeContainerPoolMode(observed))
 						wholeRead = true
 					}
 					return whole
@@ -354,9 +342,6 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 						}
 						reading = readWhole()
 					}
-					if wholeErr != nil {
-						continue
-					}
 					if !reading.Available {
 						continue
 					}
@@ -407,9 +392,10 @@ func wholeContainerPoolMode(observed sdk.MiningGroupResult) bool {
 	return observed.Supported && !observed.Enabled && !observed.Pending && !observed.Suspended
 }
 
-func readCurrentPoolStack(ctx context.Context, miner interfaces.Miner) boardPoolReadback {
+func readCurrentPoolStack(ctx context.Context, miner interfaces.Miner, deviceID int64, checkStored bool) boardPoolReadback {
 	pools, err := miner.GetMiningPools(ctx)
 	if err != nil {
+		slog.WarnContext(ctx, "device pools unavailable for readback", "device_id", deviceID, "error_type", fmt.Sprintf("%T", err))
 		return boardPoolReadback{}
 	}
 	reading := boardPoolReadback{Available: true}
@@ -417,5 +403,28 @@ func readCurrentPoolStack(ctx context.Context, miner interfaces.Miner) boardPool
 		reading.Pools = append(reading.Pools, poolconfigurations.PoolReading{Priority: pool.Priority, URL: pool.URL, Username: pool.Username})
 	}
 	slices.SortFunc(reading.Pools, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
+	// CT1 omits disabled slots from runtime. Only offer to save a container
+	// stack if the stored configuration confirms all its public settings.
+	if checkStored && len(reading.Pools) > 0 {
+		reading.UnsupportedPoolSettings = !storedStackMatches(ctx, miner, reading.Pools)
+	}
 	return reading
+}
+
+func storedStackMatches(ctx context.Context, miner interfaces.Miner, active []poolconfigurations.PoolReading) bool {
+	reader, ok := miner.(interfaces.StoredMiningPoolReader)
+	if !ok {
+		return false
+	}
+	stored, err := reader.GetStoredMiningPools(ctx)
+	if err != nil || len(stored) != len(active) {
+		return false
+	}
+	slices.SortFunc(stored, func(a, b interfaces.MinerStoredPool) int { return int(a.Priority) - int(b.Priority) })
+	for i, pool := range stored {
+		if pool.Priority != active[i].Priority || pool.URL != active[i].URL || pool.Username != active[i].Username {
+			return false
+		}
+	}
+	return true
 }

@@ -49,8 +49,10 @@ apply the host default or clear the pools.
 
 Fleet checks the current direct allocation, the recorded decision to keep
 device pools, and the host assignment retired by that allocation. It skips
-missing, archived or replaced assignments. A second sync skips assets already
-linked. Fleet keeps any current client default. Sync does not send commands,
+missing, archived or replaced assignments. If a client applies a configuration
+to the whole container and then removes it, sync still skips the old board
+assignments. A second sync skips assets that already have a link.
+Fleet keeps any current client default. Sync does not send commands,
 change allocation revisions or mark the settings as verified.
 
 The assigned revision can differ from the settings on the device. Check the
@@ -58,8 +60,14 @@ reported pools before making changes. If Fleet has no saved assignment, a
 client with Change pools and Manage pool configurations can select **Save to
 library** in the pool details. The device supplies URLs and usernames. Enter
 any required passwords. Saving leaves the device unchanged. Fleet disables
-saving when the device reports disabled pools or share weights. Both host
-copy actions stop during pool configuration maintenance.
+saving if a URL is incomplete or the device reports disabled pools or share
+weights. For a CT1 container, Fleet also checks that the active pool list
+matches the stored list before it enables saving.
+
+During pool configuration maintenance, retry either copy action after
+maintenance ends. Fleet keeps the selection. For each copy, the host audit
+log records the user, the source configuration and revision IDs, and the
+client configuration ID. It excludes pool settings and passwords.
 
 Pairing and authentication are operator responsibilities, including for allocated
 hardware. Repairing authentication does not change client/subclient allocation or

@@ -1564,6 +1564,7 @@ type Querier interface {
 	// Match the same transaction and the exact kept allocation, including for
 	// earlier allocations. An older tombstone or a later reassignment cannot match.
 	// A whole-container assignment can replace board settings without changing the retired board rows.
+	// Removing that assignment with Keep device settings does not restore the old pools.
 	ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error)
 	ListApiKeysByOrganization(ctx context.Context, organizationID int64) ([]ListApiKeysByOrganizationRow, error)
 	// The role-delete handler uses this to refuse deletion while

@@ -183,6 +183,7 @@ func DecodeMiningGroupRequest(data []byte) (MiningGroupRequest, error) {
 
 // Observations never contain passwords, including encrypted passwords.
 type MiningGroupPool struct {
+	URLRedacted bool     `json:"url_redacted,omitempty"`
 	ID          int32    `json:"id"`
 	Name        string   `json:"name"`
 	URL         string   `json:"url"`

@@ -30,9 +30,7 @@ export const PoolStatus = ({
         aria-haspopup="dialog"
         onClick={onDetails}
       >
-        {reportedUrl
-          ? reportedUrl.replace(/^stratum2?\+(tcp|ssl|ws):\/\//i, "").split("/")[0]
-          : assignmentName || status}
+        {reportedUrl ? reportedUrl.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split("/")[0] : assignmentName || status}
       </button>
     );
   return (

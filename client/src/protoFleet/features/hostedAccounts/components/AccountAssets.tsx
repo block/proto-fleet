@@ -1068,7 +1068,7 @@ const AccountAssets = ({
                 pushToast({
                   message: synced
                     ? `Pool sync complete. Synced ${synced}. Skipped ${skipped}.`
-                    : "No eligible saved configurations found. Check the device settings in the client’s Fleet view.",
+                    : "No new configurations to sync. The assets are already linked or have no matching saved configuration.",
                   status: STATUSES.success,
                 });
                 setConflictNotice("");

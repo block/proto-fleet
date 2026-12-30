@@ -175,7 +175,7 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 				return group, err
 			}, macs...)
 			if wholeContainerPoolMode(observed) {
-				whole = readCurrentPoolStack(ctx, miner)
+				whole = readCurrentPoolStack(ctx, miner, deviceID, false)
 				if wholeConfiguration != "" {
 					result := poolconfigurations.CheckResult{}
 					result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
@@ -327,9 +327,9 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 			state = stateContainerConfiguration
 		}
 		if assigned {
-			state = resultVerified
-			if !readback.matches(expected) {
-				state, code = resultDifferent, codeSettingsDiffer
+			state, code = readback.compare(expected)
+			if code == codeReadbackUnavailable {
+				code = removalReadbackUnavailable
 			}
 		}
 	}

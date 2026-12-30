@@ -260,7 +260,8 @@ func defaultGroupWithPools(group *mdk.MiningGroupRecord, pools []*mdk.Pool) (sdk
 		if p.Id <= 0 || p.Id > math.MaxInt32 {
 			return sdk.MiningGroup{}, fmt.Errorf("invalid Default pool ID")
 		}
-		converted.Pools = append(converted.Pools, sdk.MiningGroupPool{ID: int32(p.Id), Name: p.Name, URL: publicDefaultPoolURL(p.Url), Username: p.Username, Priority: p.Priority, Enabled: p.Enabled, ShareWeight: p.ShareWeight})
+		publicURL := publicDefaultPoolURL(p.Url)
+		converted.Pools = append(converted.Pools, sdk.MiningGroupPool{ID: int32(p.Id), Name: p.Name, URL: publicURL, URLRedacted: publicURL != p.Url, Username: p.Username, Priority: p.Priority, Enabled: p.Enabled, ShareWeight: p.ShareWeight})
 	}
 	return converted, nil
 }

@@ -90,7 +90,7 @@ SELECT 'unresolved_board_execution',a.target_id::text,a.device_id,
  'Attempted board settings differ from retained effective state; explicitly verify or retire the assignment before maintenance.'
 FROM pool_configuration_assignment a
 JOIN LATERAL (
- SELECT t.group_snapshot_id FROM pool_configuration_operation_target t
+ SELECT t.group_snapshot_id,t.state,t.operation_id,t.assignment_version FROM pool_configuration_operation_target t
  WHERE t.organization_id=a.organization_id AND t.target_kind=a.target_kind AND t.target_id=a.target_id
   AND t.group_snapshot_id IS NOT NULL AND t.physical_attempt_id IS NOT NULL
  ORDER BY t.assignment_version DESC LIMIT 1
@@ -98,6 +98,16 @@ JOIN LATERAL (
 LEFT JOIN pool_configuration_board_intent p ON p.organization_id=a.organization_id AND p.installation_id=a.target_id
 WHERE a.organization_id=$1 AND a.target_kind='hashboard_installation' AND a.retired_at IS NULL
  AND p.group_snapshot_id IS DISTINCT FROM attempted.group_snapshot_id
+ -- A kept allocation discards the previous owner's intent. Only a verified
+ -- host attempt can explain a missing snapshot on the adopted client board.
+ AND NOT (p.installation_id IS NULL AND a.adopted_at IS NOT NULL AND a.operation_id IS NULL
+  AND attempted.state='verified' AND attempted.assignment_version<a.version AND EXISTS (
+   SELECT 1 FROM pool_configuration_operation o
+   JOIN pool_configuration src ON src.organization_id=o.organization_id AND src.configuration_id=o.configuration_id
+   JOIN pool_configuration dst ON dst.organization_id=a.organization_id AND dst.configuration_id=a.configuration_id
+   WHERE o.organization_id=a.organization_id AND o.operation_id=attempted.operation_id
+    AND src.account_id IS NULL AND dst.account_id IS NOT NULL
+  ))
 UNION ALL
 SELECT 'legacy_library',p.id::text,0::bigint,'Operator library source has not been imported at its current version.'
 FROM pool p WHERE p.org_id=$1 AND p.deleted_at IS NULL AND NOT EXISTS(

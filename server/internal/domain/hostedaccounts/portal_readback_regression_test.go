@@ -177,8 +177,13 @@ func TestPoolReadResponsesFlagRedactedBackupURL(t *testing.T) {
 	const backup = "stratum+tcp://backup.example:3333"
 	group := &f.device.result.Groups[0]
 	group.Pools = append(group.Pools, sdk.MiningGroupPool{Priority: 1, Enabled: true, URL: backup, Username: "backup"})
-	for _, suffix := range []string{"", "/private", "?token=secret"} {
-		group.Pools[1].URL = backup + suffix
+	group.ID = "default"
+	for _, tc := range []struct {
+		suffix         string
+		driverRedacted bool
+	}{{}, {suffix: "/private"}, {suffix: "?token=secret"}, {driverRedacted: true}} {
+		group.Pools[1].URL = backup + tc.suffix
+		group.Pools[1].URLRedacted = tc.driverRedacted
 		batch, err := handler.ReadDevicePools(ctx, connect.NewRequest(&poolpb.ReadDevicePoolsRequest{
 			AccountId: f.account.AccountID, Targets: []*poolpb.RetryTarget{target},
 		}))
@@ -191,7 +196,7 @@ func TestPoolReadResponsesFlagRedactedBackupURL(t *testing.T) {
 		for _, result := range []*poolpb.CheckConfigurationResponse{batch.Msg.Readings[0].Reading, manual.Msg} {
 			require.Len(t, result.Reported, 2)
 			require.Equal(t, backup, result.Reported[1].Url)
-			require.Equal(t, suffix != "", result.ReportedUrlRedacted)
+			require.Equal(t, tc.driverRedacted || tc.suffix != "", result.ReportedUrlRedacted)
 			require.False(t, result.UnsupportedPoolSettings)
 		}
 	}
