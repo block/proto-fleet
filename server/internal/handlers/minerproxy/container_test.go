@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
@@ -63,7 +64,8 @@ func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 }
 
 // The lock that refuses operator commands also covers the embedded ProtoOS view.
-// Without it, one request could start a container that an event stopped.
+// Without it, one request could start a container that an event stopped. Here, the
+// event starts while Fleet reads the body of the first request.
 func TestContainerProxyRefusesMiningChangesDuringCurtailment(t *testing.T) {
 	database, orgID, _, h, original := proxyFenceFixture(t)
 	require.NoError(t, sqlc.New(database.DB).UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{DeviceIdentifier: original.deviceIdentifier, OrgID: orgID, SerialNumber: "controller-b"}))
@@ -80,27 +82,31 @@ func TestContainerProxyRefusesMiningChangesDuringCurtailment(t *testing.T) {
 		}
 		return transport.RoundTrip(r)
 	})}
+	var userID, eventID int64
+	require.NoError(t, database.DB.QueryRowContext(t.Context(), `SELECT user_id FROM user_organization WHERE organization_id=$1 LIMIT 1`, orgID).Scan(&userID))
+	actor := "proxy-test"
+	startEvent := sync.OnceFunc(func() {
+		event, err := sqlstores.NewSQLCurtailmentStore(database.DB).InsertEventWithTargets(t.Context(), models.InsertEventParams{
+			EventUUID: uuid.New(), OrgID: orgID, State: models.EventStateActive, Mode: models.ModeFullFleet, Strategy: models.StrategyLeastEfficientFirst,
+			Level: models.LevelFull, Priority: models.PriorityNormal, LoopType: models.LoopTypeOpen, ScopeType: models.ScopeTypeWholeOrg, ScopeJSON: []byte(`{}`), ModeParamsJSON: []byte(`{}`),
+			DecisionSnapshotJSON: []byte(`{}`), RestoreBatchSize: 10, EffectiveBatchSize: 10, SourceActorType: models.SourceActorUser, SourceActorID: &actor, Reason: actor, CreatedByUserID: userID,
+		}, []models.InsertTargetParams{{DeviceIdentifier: original.deviceIdentifier, TargetType: "miner", State: models.TargetStateConfirmed, DesiredState: models.DesiredStateCurtailed}})
+		require.NoError(t, err)
+		eventID = event.ID
+	})
 	send := func(method, path string) *nodeProxyRecorder {
 		request := authenticatedProxyRequest(t, database, h, original)
 		request.Method = method
 		request.SetPathValue("rest", path)
 		request.Header.Set("Origin", "http://fleet.test")
 		if method != http.MethodGet {
-			request.Body = io.NopCloser(strings.NewReader(`{"watts":100000}`))
+			late := proxyReaderFunc(func([]byte) (int, error) { startEvent(); return 0, io.EOF })
+			request.Body = io.NopCloser(io.MultiReader(late, strings.NewReader(`{"watts":100000}`)))
 		}
 		response := &nodeProxyRecorder{newDeadlineProxyRecorder()}
 		h.ServeHTTP(response, request)
 		return response
 	}
-	var userID int64
-	require.NoError(t, database.DB.QueryRowContext(t.Context(), `SELECT user_id FROM user_organization WHERE organization_id=$1 LIMIT 1`, orgID).Scan(&userID))
-	actor := "proxy-test"
-	event, err := sqlstores.NewSQLCurtailmentStore(database.DB).InsertEventWithTargets(t.Context(), models.InsertEventParams{
-		EventUUID: uuid.New(), OrgID: orgID, State: models.EventStateActive, Mode: models.ModeFullFleet, Strategy: models.StrategyLeastEfficientFirst,
-		Level: models.LevelFull, Priority: models.PriorityNormal, LoopType: models.LoopTypeOpen, ScopeType: models.ScopeTypeWholeOrg, ScopeJSON: []byte(`{}`), ModeParamsJSON: []byte(`{}`),
-		DecisionSnapshotJSON: []byte(`{}`), RestoreBatchSize: 10, EffectiveBatchSize: 10, SourceActorType: models.SourceActorUser, SourceActorID: &actor, Reason: actor, CreatedByUserID: userID,
-	}, []models.InsertTargetParams{{DeviceIdentifier: original.deviceIdentifier, TargetType: "miner", State: models.TargetStateConfirmed, DesiredState: models.DesiredStateCurtailed}})
-	require.NoError(t, err)
 
 	refused := 0
 	for _, endpoint := range v2AllowlistedEndpoints {
@@ -117,7 +123,7 @@ func TestContainerProxyRefusesMiningChangesDuringCurtailment(t *testing.T) {
 	require.Equal(t, http.StatusOK, send(http.MethodGet, "mining/status").Code)
 	require.Equal(t, http.StatusOK, send(http.MethodPut, "mining/target-power").Code)
 
-	_, err = database.DB.ExecContext(t.Context(), `UPDATE curtailment_target SET state='resolved' WHERE curtailment_event_id=$1`, event.ID)
+	_, err = database.DB.ExecContext(t.Context(), `UPDATE curtailment_target SET state='resolved' WHERE curtailment_event_id=$1`, eventID)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, send(http.MethodPost, "mining/start").Code)
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	containerspb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
+	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -139,19 +140,23 @@ func v2EndpointPermissions(method, proxyPath string) ([]string, bool) {
 	return endpoint.permissions, true
 }
 
-// checkCurtailment applies the lock that also refuses operator commands. While
-// mining groups are disabled, the controller accepts a start during an event.
-func (h *Handler) checkCurtailment(ctx context.Context, target proxyTarget, method, proxyPath string) error {
+// changesMining reports a request that can start or stop boards of a container.
+func changesMining(method, proxyPath string) bool {
 	rest, _ := strings.CutPrefix(proxyPath, "/api/v2/")
 	endpoint, ok := lookupV2Endpoint(method, rest)
-	if !ok || endpoint.capability != capMining && endpoint.capability != capRunIn {
-		return nil
-	}
-	curtailed, err := h.queries.ListActiveCurtailedDevicesByOrg(ctx, target.binding.OrgID)
+	return ok && (endpoint.capability == capMining || endpoint.capability == capRunIn)
+}
+
+// refuseCurtailed applies the lock that also refuses operator commands. While
+// mining groups are disabled, the controller accepts a start during an event. This
+// check needs the binding locks, because the stop command of the event waits for
+// them too. Thus a request that waited cannot start the container after that stop.
+func refuseCurtailed(ctx context.Context, q sqlc.Querier, binding sqlc.GetProtoMinerProxyTargetRow) error {
+	curtailed, err := q.ListActiveCurtailedDevicesByOrg(ctx, binding.OrgID)
 	if err != nil {
 		return fleeterror.NewInternalErrorf("failed to list curtailed devices: %v", err)
 	}
-	if slices.Contains(curtailed, target.deviceIdentifier) {
+	if slices.Contains(curtailed, binding.DeviceIdentifier) {
 		return fleeterror.NewFailedPreconditionError("this container is part of an active curtailment event")
 	}
 	return nil
