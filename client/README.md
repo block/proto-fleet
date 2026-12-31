@@ -1230,8 +1230,9 @@ On **Mining assets**, host administrators with the `pool:read` permission
 can see the saved configuration name for allocated equipment at sites they can view.
 Expand a module with **Mixed configurations** to see each hashboard's assignment.
 **No saved assignment** means Fleet has no current assignment for the equipment.
-The miner can still have pool settings. This column does not verify the device settings
-or show pool addresses, usernames or passwords to the host.
+The miner can still have pool settings. **Unavailable** can mean that Fleet
+cannot confirm which boards are in a container. This column does not verify
+the device settings or show pool addresses, usernames or passwords to the host.
 
 For equipment already allocated with **Keep current pools**, open the client's **Mining
 assets** tab. Select the miners, modules or hashboards and choose **Sync pool
