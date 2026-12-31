@@ -2,6 +2,7 @@ package device
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -951,6 +952,54 @@ func TestDetectTemperatureErrorsFromStats_InvalidTemps(t *testing.T) {
 	errors := detectTemperatureErrorsFromStats(chains, testDeviceIDForErrors, now)
 
 	assert.Empty(t, errors, "Should not detect errors when all temps are invalid")
+}
+
+// Test: Stats API temperature detection - Under-temperature
+func TestDetectTemperatureErrorsFromStats_Under(t *testing.T) {
+	now := time.Now()
+	chains := []web.ChainStats{
+		createTestChainStats(0, []float64{-5.0, -4.0, -6.0, -3.0}, 14000.0, 0.1, 10),
+	}
+
+	errors := detectTemperatureErrorsFromStats(chains, testDeviceIDForErrors, now)
+
+	require.Len(t, errors, 1)
+	assert.Equal(t, sdkerrors.HashboardASICUnderTemperature, errors[0].MinerError)
+	assert.Equal(t, sdkerrors.SeverityMinor, errors[0].Severity)
+	assert.Contains(t, errors[0].Summary, "-3.0°C")
+	assert.Equal(t, "0", errors[0].VendorAttributes["chain_index"])
+	assert.Equal(t, "SN-CHAIN-0", errors[0].VendorAttributes["serial_number"])
+}
+
+// Test: Stats API temperature detection - Under-temperature with invalid sensor reading
+func TestDetectTemperatureErrorsFromStats_UnderWithInvalidSensor(t *testing.T) {
+	now := time.Now()
+	chains := []web.ChainStats{
+		createTestChainStats(1, []float64{-300.0, -5.0, -6.0}, 14000.0, 0.1, 10),
+	}
+
+	errors := detectTemperatureErrorsFromStats(chains, testDeviceIDForErrors, now)
+
+	require.Len(t, errors, 1)
+	assert.Equal(t, sdkerrors.HashboardASICUnderTemperature, errors[0].MinerError)
+	assert.Equal(t, sdkerrors.SeverityMinor, errors[0].Severity)
+	assert.Contains(t, errors[0].Summary, "-5.0°C")
+	assert.Equal(t, "1", errors[0].VendorAttributes["chain_index"])
+}
+
+// Test: Stats API temperature detection - Boundary, non-finite, zero, and mixed temperatures
+func TestDetectTemperatureErrorsFromStats_NonFiniteAndBoundaryTemps(t *testing.T) {
+	now := time.Now()
+	chains := []web.ChainStats{
+		createTestChainStats(0, []float64{-273.15, math.NaN(), math.Inf(1), math.Inf(-1)}, 14000.0, 0.1, 10),
+		createTestChainStats(1, []float64{0.0, 0.0}, 14000.0, 0.1, 10),
+		createTestChainStats(2, []float64{-5.0, 25.0}, 14000.0, 0.1, 10),
+		createTestChainStats(3, []float64{math.Inf(1), 70.0}, 14000.0, 0.1, 10),
+	}
+
+	errors := detectTemperatureErrorsFromStats(chains, testDeviceIDForErrors, now)
+
+	assert.Empty(t, errors, "Should ignore invalid/non-finite readings and not alert on zero or normal max temps")
 }
 
 // Test: Stats API hashboard status - Not hashing

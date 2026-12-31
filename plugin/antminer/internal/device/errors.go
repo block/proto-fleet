@@ -8,6 +8,7 @@ package device
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ const (
 	tempOverheatCriticalCelsius = 95.0
 	tempOverheatMajorCelsius    = 85.0
 	tempUnderheatMinorCelsius   = 0.0
+	// Readings at or below absolute zero are invalid sensor values.
+	minValidTempCelsius = -273.15
 )
 
 // Hardware error thresholds
@@ -725,10 +728,19 @@ func detectTemperatureErrorsFromStats(chains []web.ChainStats, deviceID string, 
 		}
 
 		var maxTemp float64
+		validTempFound := false
 		for _, temp := range chain.TempChip {
-			if temp > maxTemp {
-				maxTemp = temp
+			if math.IsNaN(temp) || math.IsInf(temp, 0) || temp <= minValidTempCelsius {
+				continue
 			}
+			if !validTempFound || temp > maxTemp {
+				maxTemp = temp
+				validTempFound = true
+			}
+		}
+
+		if !validTempFound {
+			continue
 		}
 
 		chainID := strconv.Itoa(chain.Index)
