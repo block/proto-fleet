@@ -431,9 +431,9 @@ func (r *Reconciler) curtailBatchIntervalElapsed(ev *models.Event) bool {
 
 const (
 	// containerMiningThresholdFactor limits the load of a container in which boards
-	// can still mine, also isolated boards. Half of the baseline fits a miner, which is on or off, but
-	// half of a container is about 0.5 MW. Zero does not fit: one board that does
-	// not stop must not fail the whole container.
+	// can still mine, also isolated boards. Half of the baseline fits a miner, which
+	// is on or off, but half of a container is about 0.5 MW. Zero does not fit: one
+	// board that does not stop must not fail the whole container.
 	containerMiningThresholdFactor = 0.1
 	// isolatedBoardsStopAttempts ends a stop that only isolated boards hold open.
 	// It gives a board reading, which can be two minutes old, time to expire.

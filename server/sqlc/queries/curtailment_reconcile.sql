@@ -60,9 +60,10 @@ WHERE t.curtailment_event_id = e.id AND t.desired_state = 'curtailed'
 -- A container can refuse a Curtail command after Fleet enqueues it, for example
 -- because an operator already stopped it. If it refused each Curtail command of this
 -- event before a write began, the event did not stop it. Clear the dispatch
--- evidence, so that no restore starts it. Without a stored answer, assume a stop. A
--- dispatching target can be sending a new command now, so it keeps its restore. The
--- caller resets the live targets in the same transaction.
+-- evidence, so that no restore starts it. Without a final answer, assume a stop: the
+-- queue sends a command again if only a read failed. A dispatching target can be
+-- sending a new command now, so it keeps its restore. The caller resets the live
+-- targets in the same transaction.
 UPDATE curtailment_target target
 SET last_dispatched_at = NULL,
     curtail_dispatched_at = NULL,
@@ -79,7 +80,7 @@ WHERE event.id = sqlc.arg('curtailment_event_id')
   AND NOT target.curtail_possibly_sent
   AND target.restore_started_at IS NULL
   AND (
-      SELECT COALESCE(bool_and(COALESCE(attempt.write_outcome->>'outcome' = sqlc.arg('not_dispatched')::TEXT, FALSE)), FALSE)
+      SELECT COALESCE(bool_and(message.status = 'FAILED' AND COALESCE(attempt.write_outcome->>'outcome' = sqlc.arg('not_dispatched')::TEXT, FALSE)), FALSE)
       FROM queue_message message
       LEFT JOIN device_write_attempt attempt ON attempt.queue_message_id = message.id
       WHERE message.device_id = device.id AND message.command_type = 'Curtail' AND message.created_at >= target.added_at

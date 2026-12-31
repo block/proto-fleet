@@ -371,9 +371,10 @@ type Querier interface {
 	// A container can refuse a Curtail command after Fleet enqueues it, for example
 	// because an operator already stopped it. If it refused each Curtail command of this
 	// event before a write began, the event did not stop it. Clear the dispatch
-	// evidence, so that no restore starts it. Without a stored answer, assume a stop. A
-	// dispatching target can be sending a new command now, so it keeps its restore. The
-	// caller resets the live targets in the same transaction.
+	// evidence, so that no restore starts it. Without a final answer, assume a stop: the
+	// queue sends a command again if only a read failed. A dispatching target can be
+	// sending a new command now, so it keeps its restore. The caller resets the live
+	// targets in the same transaction.
 	ClearRefusedContainerCurtails(ctx context.Context, arg ClearRefusedContainerCurtailsParams) error
 	// Clears an assigned pair, advancing its generation; the row stays so the
 	// generation survives. Returns nothing when the pair was not assigned.

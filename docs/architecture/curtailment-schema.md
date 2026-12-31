@@ -105,8 +105,8 @@ isolated boards. Fleet still restores this container at the end of the event. Un
 then, operator mining commands for it stay locked.
 
 A container can refuse a curtail command before a write begins, for example because an
-operator already stopped it. If it refused each curtail command of an event, that
-event did not stop it. Fleet then releases the target without a restore.
+operator already stopped it. If each curtail command of an event ended with such a
+refusal, that event did not stop it. Fleet then releases the target without a restore.
 
 See [container curtailment](../development/ct1-grpc.md#container-curtailment) for the
 controls and the necessary versions.

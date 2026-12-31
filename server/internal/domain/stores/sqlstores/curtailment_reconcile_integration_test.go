@@ -482,6 +482,7 @@ func TestSQLCurtailmentStore_OnlyRefusedStopsCancelTheRestoreOfAContainer(t *tes
 	unanswered := errors.New("no stored answer")
 	cases := map[string]struct {
 		answers                []error // nil is an accepted stop
+		runsAgain              bool    // the queue sends the last command again
 		state                  models.TargetState
 		possiblySent, restored bool
 		cleared                bool
@@ -493,6 +494,7 @@ func TestSQLCurtailmentStore_OnlyRefusedStopsCancelTheRestoreOfAContainer(t *tes
 		"stopped, then refused":           {answers: []error{nil, refused}},
 		"lost reply, then refused":        {answers: []error{fleeterror.NewUnavailableErrorf("connection lost"), refused}},
 		"no answer yet":                   {answers: []error{refused, unanswered}},
+		"refused, but it runs again":      {answers: []error{refused}, runsAgain: true},
 		"no command":                      {},
 		"a new command can be on its way": {answers: []error{refused}, state: models.TargetStateDispatching},
 		"possibly sent":                   {answers: []error{refused}, possiblySent: true},
@@ -533,6 +535,14 @@ func TestSQLCurtailmentStore_OnlyRefusedStopsCancelTheRestoreOfAContainer(t *tes
 				require.NoError(t, err)
 				_ = devicewrite.Dispatch(attempt.Context(ctx), func(context.Context) error { return answer })
 				require.NoError(t, attempt.Finish(ctx, answer))
+				status := sqlc.QueueStatusEnumFAILED
+				if answer == nil {
+					status = sqlc.QueueStatusEnumSUCCESS
+				} else if tc.runsAgain {
+					status = sqlc.QueueStatusEnumPENDING
+				}
+				_, err = q.UpdateMessageStatus(ctx, sqlc.UpdateMessageStatusParams{ID: message.ID, Status: status})
+				require.NoError(t, err)
 			}
 			_, err = fixture.DB.ExecContext(ctx, `
 				UPDATE curtailment_target
