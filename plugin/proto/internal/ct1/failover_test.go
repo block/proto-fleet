@@ -28,6 +28,7 @@ type haServer struct {
 	mdk.UnimplementedMiningServiceServer
 	mdk.UnimplementedMiningGroupServiceServer
 	id, peer       string
+	version        string
 	peerOverride   atomic.Pointer[string]
 	primary        atomic.Bool
 	writes         atomic.Int32
@@ -95,7 +96,11 @@ func restartHAController(t *testing.T, s *haServer) {
 func (s *haServer) GetSystemInfo(context.Context, *mdk.GetSystemInfoRequest) (*mdk.GetSystemInfoResponse, error) {
 	s.infoReads.Add(1)
 
-	return &mdk.GetSystemInfoResponse{Info: &mdk.SystemInfo{Id: s.id, Product: "Frigate", Model: "CT1", Version: "v1-" + s.id}}, nil
+	version := "v1-" + s.id
+	if s.version != "" {
+		version = s.version
+	}
+	return &mdk.GetSystemInfoResponse{Info: &mdk.SystemInfo{Id: s.id, Product: "Frigate", Model: "CT1", Version: version}}, nil
 }
 
 const testClusterID = "7900e1a3-5be9-4a6b-b640-eaf3d959333b"

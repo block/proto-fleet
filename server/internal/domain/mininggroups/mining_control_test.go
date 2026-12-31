@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,12 +102,19 @@ func TestCurtailmentHoldsMiningGroupChangesUntilTheTargetSettles(t *testing.T) {
 			require.NoError(t, err)
 			end := f.curtail(t, claimed)
 			firmware.calls = nil
+			// The event suspends the container. If someone aborts the event, the
+			// container menu needs this state to offer the resume action.
+			firmware.snapshot.Suspended = true
 			for range 2 {
 				f.reconcile(t, ctx)
 				require.Equal(t, "blocked", f.state(t).Status)
 				require.Equal(t, curtailmentHoldMessage, f.state(t).Message)
 			}
-			require.Empty(t, firmware.calls)
+			var observed sdk.MiningGroupResult
+			require.NoError(t, decode(f.state(t).Observed, &observed))
+			require.True(t, observed.Suspended)
+			require.False(t, slices.ContainsFunc(firmware.calls, func(r sdk.MiningGroupRequest) bool { return !r.ReadOnly() }))
+			firmware.snapshot.Suspended = false
 			end(models.TargetStateResolved)
 			f.reconcile(t, ctx)
 			require.Equal(t, "complete", f.state(t).Status)
@@ -118,26 +126,39 @@ func TestCurtailmentHoldsMiningGroupChangesUntilTheTargetSettles(t *testing.T) {
 		_, err := f.service.Activate(ctx, f.target.DeviceIdentifier, uuid.NewString())
 		require.NoError(t, err)
 		end := f.curtail(t, true)
-		f.miner.calls = nil
+		f.miner.wait = true
+		started := time.Now()
+		f.reconcile(t, ctx)
+		require.Equal(t, curtailmentHoldMessage, f.state(t).Message, "a failed read must not end the hold")
+		require.Less(t, time.Since(started), reconciliationTimeout/2, "the stop command waits for the locks of this pass")
+		f.miner.wait = false
 		f.reconcile(t, ctx)
 		require.Equal(t, curtailmentHoldMessage, f.state(t).Message)
-		require.Empty(t, f.miner.calls)
 		// A failed restore hands the container back to the operator.
 		end(models.TargetStateRestoreFailed)
 		f.reconcile(t, ctx)
-		require.NotEmpty(t, f.miner.calls)
+		require.NotEqual(t, "blocked", f.state(t).Status)
 	})
-	t.Run("enable mining groups in a long event", func(t *testing.T) {
-		ctx, f := newIdleRetryFixture(t)
-		_, err := f.service.Activate(ctx, f.target.DeviceIdentifier, uuid.NewString())
-		require.NoError(t, err)
-		f.curtail(t, true)
-		f.reconcile(t, ctx)
-		expireActivationDeadline(t, f)
-		f.reconcile(t, ctx)
-		require.Equal(t, "failed", f.state(t).Status)
-		require.Equal(t, activationCurtailedMessage, f.state(t).Message, "the operator must see that the event is the cause")
-	})
+	// The event does not select a container that Fleet has stopped, so nothing
+	// starts it. The operator must see that.
+	for stopped, message := range map[bool]string{false: activationCurtailedMessage, true: activationCurtailedAfterStopMessage} {
+		t.Run(fmt.Sprintf("enable mining groups in a long event, stop requested %t", stopped), func(t *testing.T) {
+			ctx, f := newIdleRetryFixture(t)
+			_, err := f.service.Activate(ctx, f.target.DeviceIdentifier, uuid.NewString())
+			require.NoError(t, err)
+			if stopped {
+				f.reconcile(t, ctx)
+				f.reconcile(t, ctx)
+				require.True(t, f.state(t).ActivationStopRequested)
+			}
+			f.curtail(t, false)
+			f.reconcile(t, ctx)
+			expireActivationDeadline(t, f)
+			f.reconcile(t, ctx)
+			require.Equal(t, "failed", f.state(t).Status)
+			require.Equal(t, message, f.state(t).Message)
+		})
+	}
 }
 
 func TestMiningControlDefaultRequiresContainerControls(t *testing.T) {

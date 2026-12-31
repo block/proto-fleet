@@ -15,7 +15,7 @@ import (
 var _ sdk.DeviceCurtailment = (*Device)(nil)
 
 // Curtail stops all mining in the container. An acknowledged request does not
-// prove that the boards stopped: Fleet confirms that from facility power.
+// prove that the boards stopped: Fleet confirms that from telemetry.
 func (d *Device) Curtail(ctx context.Context, req sdk.CurtailRequest) error {
 	if req.Level != sdk.CurtailLevelFull {
 		return sdk.WriteRefused(sdk.NewErrCurtailCapabilityNotSupported(d.id, int32(req.Level)), sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
@@ -29,9 +29,10 @@ func (d *Device) Uncurtail(ctx context.Context, _ sdk.UncurtailRequest) error {
 	return d.setCurtailed(ctx, false)
 }
 
-// setCurtailed uses the only control that covers every board in each mode.
-// StopMining reaches just the default group once mining groups are enabled,
-// and the controller refuses a suspension while they are disabled.
+// setCurtailed uses the control that reaches the most boards in each mode.
+// StopMining skips isolated boards, and it reaches just the default group once
+// mining groups are enabled. The controller refuses a suspension while they are
+// disabled.
 func (d *Device) setCurtailed(ctx context.Context, curtailed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -46,6 +47,14 @@ func (d *Device) setCurtailed(ctx context.Context, curtailed bool) error {
 		return err
 	}
 	if capability.GetEnabled() {
+		if !capability.GetSuspended() {
+			if !curtailed {
+				return checkGroupMines(ctx, c)
+			}
+			if err := d.checkSuspensionCanEnd(ctx, c); err != nil {
+				return err
+			}
+		}
 		return setContainerSuspended(ctx, c, capability, curtailed)
 	}
 	if curtailed {
@@ -86,16 +95,47 @@ func readMiningGroupMode(ctx context.Context, c *Client) (*mdk.MiningGroupCapabi
 }
 
 // checkSuspensionCanEnd repeats Fleet's version check with live values. Fleet's
-// own record of the mining-group mode can be old, or missing after pairing.
-func checkSuspensionCanEnd(ctx context.Context, c *Client) error {
-	response, err := c.system.GetSystemInfo(ctx, &mdk.GetSystemInfoRequest{})
-	if err != nil {
-		return sdk.WriteRefused(fmt.Errorf("read controller version: %w", err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
-	}
-	if version := response.GetInfo().GetVersion(); sdk.ContainerGroupCurtailNeedsUpdate(version) {
-		return sdk.WriteRefused(fmt.Errorf("controller software %s could fail to start the container again; update it to %s or later", version, sdk.ContainerGroupCurtailMinVersion), sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
+// own record of the mining-group mode can be old, or missing after pairing. Two
+// controllers share a suspension, and the one that is primary at the end of the
+// event must start the container. Thus both need the version.
+func (d *Device) checkSuspensionCanEnd(ctx context.Context, selected *Client) error {
+	for _, c := range d.clients {
+		readCtx, cancel := ctx, context.CancelFunc(func() {})
+		if c != selected {
+			readCtx, cancel = supplementContext(ctx)
+		}
+		response, err := c.system.GetSystemInfo(readCtx, &mdk.GetSystemInfoRequest{})
+		cancel()
+		version := response.GetInfo().GetVersion()
+		switch {
+		case err != nil && c != selected:
+			// A controller that does not answer must not prevent curtailment.
+		case err != nil:
+			return sdk.WriteRefused(fmt.Errorf("read controller version: %w", err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
+		case sdk.ContainerGroupCurtailNeedsUpdate(version):
+			return sdk.WriteRefused(sdk.SDKError{
+				Code:    sdk.ErrCodeCurtailCapabilityNotSupported,
+				Message: fmt.Sprintf("controller software %s could fail to start the container again; update it to %s or later", version, sdk.ContainerGroupCurtailMinVersion),
+			}, sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
+		}
 	}
 	return nil
+}
+
+// checkGroupMines explains a restore that has no suspension to end. If someone
+// enabled mining groups on the controller after StopMining, no group mines. Do
+// not start one: an operator can have paused it.
+func checkGroupMines(ctx context.Context, c *Client) error {
+	response, err := mdk.NewMiningGroupServiceClient(c.conn).ListMiningGroups(ctx, &mdk.ListMiningGroupsRequest{})
+	if err != nil {
+		return sdk.WriteRefused(fmt.Errorf("read mining groups: %w", err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
+	}
+	for _, group := range response.GetGroups() {
+		if group.GetDesiredMining() {
+			return nil
+		}
+	}
+	return sdk.WriteRefused(fmt.Errorf("no mining group is set to mine; wake the default mining group to start the container"), sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
 }
 
 func setContainerSuspended(ctx context.Context, c *Client, capability *mdk.MiningGroupCapability, suspended bool) error {
@@ -104,11 +144,6 @@ func setContainerSuspended(ctx context.Context, c *Client, capability *mdk.Minin
 	// that interrupts other mining-group work.
 	if capability.GetSuspended() == suspended {
 		return nil
-	}
-	if suspended {
-		if err := checkSuspensionCanEnd(ctx, c); err != nil {
-			return err
-		}
 	}
 	result, err := mdk.NewMiningGroupServiceClient(c.conn).SetContainerMiningSuspended(ctx, &mdk.SetContainerMiningSuspendedRequest{
 		ExpectedStateRevision: capability.GetStateRevision(), Suspended: suspended, IdempotencyKey: uuid.NewString(),

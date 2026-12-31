@@ -9,6 +9,7 @@ import (
 	containerspb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/handlers/middleware"
 )
 
@@ -136,6 +137,24 @@ func v2EndpointPermissions(method, proxyPath string) ([]string, bool) {
 		return nil, false
 	}
 	return endpoint.permissions, true
+}
+
+// checkCurtailment applies the lock that also refuses operator commands. While
+// mining groups are disabled, the controller accepts a start during an event.
+func (h *Handler) checkCurtailment(ctx context.Context, target proxyTarget, method, proxyPath string) error {
+	rest, _ := strings.CutPrefix(proxyPath, "/api/v2/")
+	endpoint, ok := lookupV2Endpoint(method, rest)
+	if !ok || endpoint.capability != capMining && endpoint.capability != capRunIn {
+		return nil
+	}
+	curtailed, err := h.queries.ListActiveCurtailedDevicesByOrg(ctx, target.binding.OrgID)
+	if err != nil {
+		return fleeterror.NewInternalErrorf("failed to list curtailed devices: %v", err)
+	}
+	if slices.Contains(curtailed, target.deviceIdentifier) {
+		return fleeterror.NewFailedPreconditionError("this container is part of an active curtailment event")
+	}
+	return nil
 }
 
 // capabilityPermissions includes dedicated Fleet commands and the proxy routes each capability unlocks.

@@ -318,6 +318,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := h.checkCurtailment(ctx, target, r.Method, proxyPath); err != nil {
+		slog.Warn("miner proxy request refused", "error", err)
+		writeError(w, httpStatusForError(err), clientMessageForError(err))
+		return
+	}
 
 	release, err := h.acquireProxySlot()
 	if err != nil {

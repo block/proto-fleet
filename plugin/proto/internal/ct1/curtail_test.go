@@ -24,6 +24,7 @@ type curtailFixture struct {
 	capability    *mdk.MiningGroupCapability
 	capabilityErr error
 	suspendErr    error
+	groups        []*mdk.MiningGroupRecord
 	version       string
 	ignoreSuspend bool
 	writes        []string
@@ -45,6 +46,9 @@ func (f *curtailFixture) StopMining(context.Context, *mdk.StopMiningRequest) (*m
 func (f *curtailFixture) GetMiningGroupCapability(context.Context, *mdk.GetMiningGroupCapabilityRequest) (*mdk.GetMiningGroupCapabilityResponse, error) {
 	return &mdk.GetMiningGroupCapabilityResponse{Capability: f.capability}, f.capabilityErr
 }
+func (f *curtailFixture) ListMiningGroups(context.Context, *mdk.ListMiningGroupsRequest) (*mdk.ListMiningGroupsResponse, error) {
+	return &mdk.ListMiningGroupsResponse{Groups: f.groups}, nil
+}
 func (f *curtailFixture) SetContainerMiningSuspended(_ context.Context, r *mdk.SetContainerMiningSuspendedRequest) (*mdk.SetContainerMiningSuspendedResponse, error) {
 	if f.suspendErr != nil {
 		return nil, f.suspendErr
@@ -65,7 +69,7 @@ func (f *curtailFixture) SetContainerMiningSuspended(_ context.Context, r *mdk.S
 
 func newCurtailFixture(t *testing.T, capability *mdk.MiningGroupCapability) (*Device, *curtailFixture) {
 	t.Helper()
-	f := &curtailFixture{capability: capability, keys: map[string]bool{}}
+	f := &curtailFixture{capability: capability, keys: map[string]bool{}, groups: []*mdk.MiningGroupRecord{{Id: "default", DesiredMining: true}}}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	server := grpc.NewServer()
@@ -123,6 +127,9 @@ func TestCurtailNeverSuspendsAnOlderController(t *testing.T) {
 	err := d.Curtail(t.Context(), fullCurtailment)
 	require.ErrorContains(t, err, "update it to 0.2.36 or later")
 	require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+	var refusal sdk.SDKError
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, sdk.ErrCodeCurtailCapabilityNotSupported, refusal.Code, "the command queue must not repeat a final refusal")
 	require.Empty(t, f.writes)
 
 	f.capability.Suspended = true
@@ -133,6 +140,57 @@ func TestCurtailNeverSuspendsAnOlderController(t *testing.T) {
 	f.capability.Enabled = false
 	require.NoError(t, d.Curtail(t.Context(), fullCurtailment))
 	require.Equal(t, []string{"resume", "stop"}, f.writes, "stop and start work on every version")
+}
+
+// The controllers of a pair share a suspension. If the primary fails during the
+// event, the other one must start the container.
+func TestCurtailChecksBothControllersOfAPair(t *testing.T) {
+	for name, tc := range map[string]struct {
+		standby string
+		offline bool
+		refused bool
+	}{
+		"both are current":          {standby: "0.2.36"},
+		"the standby is older":      {standby: "0.2.35", refused: true},
+		"the standby does not work": {standby: "0.2.35", offline: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			groups := &curtailFixture{capability: &mdk.MiningGroupCapability{Enabled: true, StateRevision: 7}, keys: map[string]bool{}}
+			a, b := startHAGroupServer(t, "a", "b", groups), startHAGroupServer(t, "b", "a", groups)
+			a.primary.Store(true)
+			a.version, b.version = "0.2.36", tc.standby
+			d, err := NewDevice(t.Context(), "container", haInfo(a, b), sdk.UsernamePassword{})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, d.Close(context.Background())) })
+			if tc.offline {
+				b.server.Stop()
+			}
+			err = d.Curtail(t.Context(), fullCurtailment)
+			if tc.refused {
+				require.ErrorContains(t, err, "controller software 0.2.35")
+				require.Empty(t, groups.writes)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{"suspend"}, groups.writes)
+		})
+	}
+}
+
+// Someone enables mining groups on the controller after Fleet stopped the
+// container. No suspension exists, and the default group does not mine.
+func TestRestoreReportsThatNoMiningGroupStarts(t *testing.T) {
+	d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{StateRevision: 7})
+	require.NoError(t, d.Curtail(t.Context(), fullCurtailment))
+	f.capability.Enabled = true
+	f.groups[0].DesiredMining = false
+	err := d.Uncurtail(t.Context(), sdk.UncurtailRequest{})
+	require.ErrorContains(t, err, "wake the default mining group")
+	require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+
+	f.groups[0].DesiredMining = true
+	require.NoError(t, d.Uncurtail(t.Context(), sdk.UncurtailRequest{}))
+	require.Equal(t, []string{"stop"}, f.writes, "Fleet must not start a group that an operator can have paused")
 }
 
 // Resume must not start a group, or a whole container, that was stopped on
@@ -157,26 +215,48 @@ func TestResumeEndsOnlyASuspension(t *testing.T) {
 }
 
 // The controller counts a board under individual test as mining. An operator who
-// stopped the container must not find it started by the end of an event.
-func TestIsolatedBoardsDoNotMakeAStoppedContainerActive(t *testing.T) {
+// stopped the container must not find it started by the end of an event. A read
+// that fails must not have that result either.
+func TestAStoppedContainerIsNotActive(t *testing.T) {
+	const peerMAC = "02:c1:00:00:00:02"
 	board := func(state string, isolated bool) string {
-		return fmt.Sprintf(`{"occupied":true,"hashboard":{"serial":"%s-%t","miningState":"MINING_STATE_%s","isolated":%t}}`, state, isolated, state, isolated)
+		return fmt.Sprintf(`{"occupied":true,"hashboard":{"serial":"%s-%t","source":"HASHBOARD_SOURCE_LOCAL","miningState":"MINING_STATE_%s","isolated":%t}}`, state, isolated, state, isolated)
 	}
+	// The map does not report isolation for a board of the other controller.
+	peerBoard := fmt.Sprintf(`{"occupied":true,"hashboard":{"macAddress":%q,"source":"HASHBOARD_SOURCE_REMOTE","miningState":"MINING_STATE_MINING"}}`, peerMAC)
+	peerIsolated := fmt.Sprintf(`{"boards":[{"macAddress":%q}]}`, peerMAC)
+	const mining, unavailable = `{"mining":true}`, ""
 	for name, tc := range map[string]struct {
-		slots  []string
-		active bool
+		slots             []string
+		status, isolation string
+		active            bool
 	}{
-		"only an isolated board mines":   {[]string{board("IDLE", false), board("MINING", true)}, false},
-		"another board mines":            {[]string{board("MINING", false), board("MINING", true)}, true},
-		"no board state supports it yet": {[]string{board("IDLE", false)}, true},
+		"only an isolated board mines":           {[]string{board("IDLE", false), board("MINING", true)}, mining, unavailable, false},
+		"another board mines":                    {[]string{board("MINING", false), board("MINING", true)}, mining, unavailable, true},
+		"no board state supports it yet":         {[]string{board("IDLE", false)}, mining, unavailable, true},
+		"only an isolated board of a peer mines": {[]string{board("IDLE", false), peerBoard}, mining, peerIsolated, false},
+		"a board of a peer mines":                {[]string{board("IDLE", false), peerBoard}, mining, `{"boards":[]}`, true},
+		"a board of each controller mines":       {[]string{board("MINING", false), peerBoard}, mining, peerIsolated, true},
+		"the isolation list is unavailable":      {[]string{board("IDLE", false), peerBoard}, mining, unavailable, false},
+		"no status, and no board mines":          {[]string{board("IDLE", false)}, unavailable, unavailable, false},
+		"no status, and an isolated board mines": {[]string{board("IDLE", false), board("MINING", true)}, unavailable, unavailable, false},
+		"no status, and another board mines":     {[]string{board("MINING", false)}, unavailable, unavailable, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := fixtureClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				answer := func(body string) {
+					if body == unavailable {
+						w.WriteHeader(http.StatusServiceUnavailable)
+					}
+					_, _ = w.Write([]byte(body))
+				}
 				switch r.URL.Path {
 				case "/api/v2/container/map":
 					_, _ = fmt.Fprintf(w, `{"containerMap":{"tanks":[{"id":1,"modules":[{"id":1,"slots":[%s]}]}]}}`, strings.Join(tc.slots, ","))
 				case "/api/v2/mining/status":
-					_, _ = w.Write([]byte(`{"mining":true}`))
+					answer(tc.status)
+				case "/api/v2/mining/isolation":
+					answer(tc.isolation)
 				default:
 					http.NotFound(w, r)
 				}

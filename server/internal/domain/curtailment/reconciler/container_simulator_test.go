@@ -395,7 +395,9 @@ func TestCT1CurtailmentStopsAndRestoresTheWholeSite(t *testing.T) {
 			require.NotContains(t, f.boards(), "MINING_STATE_MINING", "client boards must stop too")
 			require.Less(t, f.poll(), before/10)
 			require.True(t, f.rig.curtailed.Load())
-			require.ErrorContains(t, f.operator(sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(true)}), "active curtailment")
+			for _, start := range []sdk.ContainerMiningRequest{{Action: "set_mining", Mining: new(true)}, {Action: sdk.ContainerMiningResume}} {
+				require.ErrorContains(t, f.operator(start), "active curtailment")
+			}
 
 			f.stop(event)
 			require.Equal(t, boards, f.boards(), "each group must return to its own mining state")
@@ -547,32 +549,42 @@ func TestCT1WithManyIsolatedBoardsIsNotConfirmed(t *testing.T) {
 	require.NoError(t, err)
 	before, boards := f.poll(), f.boards()
 	event := f.start()
-	for range 4 {
-		f.tick(event, 1, func(_ *models.Event, targets []*models.Target) bool {
-			require.False(t, allConfirmed(nil, targets), "%.0f of %.0f kW remain", f.poll(), before)
-			return true
+	// More stop commands cannot reach the isolated boards, so the attempt must end.
+	f.tick(event, isolatedBoardsStopAttempts+1, func(_ *models.Event, targets []*models.Target) bool {
+		require.False(t, allConfirmed(nil, targets), "%.0f of %.0f kW remain", f.poll(), before)
+		return slices.ContainsFunc(targets, func(target *models.Target) bool {
+			return target.State == models.TargetStateRestoreFailed && target.LastError != nil && strings.Contains(*target.LastError, "isolated boards")
 		})
-	}
+	})
+	require.Len(t, f.commandsSent(), isolatedBoardsStopAttempts)
+	require.True(t, f.rig.curtailed.Load(), "the other miners must stop as usual")
 	f.stop(event)
 	require.Equal(t, boards, f.boards())
 }
 
-// The plant alone draws more than half of this baseline, so power cannot show if
-// the boards of the container run. Both confirmation paths must agree.
+// The plant alone draws more than half of a small baseline, so power cannot show
+// if the boards of the container run. Half of a large baseline is a load that Fleet
+// must not miss. The confirmation paths, drift and the fans must agree.
 func TestAContainerIsConfirmedByItsReportedState(t *testing.T) {
-	r, now, power, baseline := &Reconciler{cfg: Config{DriftThresholdFactor: 0.5}, now: time.Now}, time.Now(), 27_000.0, 40_000.0
+	r, now := &Reconciler{cfg: Config{DriftThresholdFactor: 0.5}, now: time.Now}, time.Now()
 	for name, tc := range map[string]struct {
 		container, stopped  bool
+		power, baseline     float64
 		hashRate            float64
 		curtailed, restored bool
 	}{
-		"stopped container":                 {true, true, 0, true, false},
-		"stopped, but isolated boards mine": {true, true, 200e12, false, false},
-		"mining container":                  {true, false, 800e12, false, true},
-		"miner that still draws power":      {false, true, 0, false, true},
+		"stopped container":                 {true, true, 27_000, 40_000, 0, true, false},
+		"stopped, but isolated boards mine": {true, true, 27_000, 40_000, 200e12, false, false},
+		"stopped, a few boards isolated":    {true, true, 60_000, 954_000, 2e15, true, false},
+		"mining container":                  {true, false, 27_000, 40_000, 800e12, false, true},
+		"one of six tanks mines":            {true, false, 181_000, 954_000, 10e15, false, false},
+		"two boards do not stop":            {true, false, 34_000, 954_000, 400e12, true, false},
+		"miner that still draws power":      {false, true, 27_000, 40_000, 0, false, true},
+		"miner at a fifth of its power":     {false, false, 700, 3_500, 10e12, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			stored := &models.Candidate{ContainerStopped: tc.container && tc.stopped, LatestMetricsAt: &now, LatestPowerW: &power, LatestHashRateHS: &tc.hashRate}
+			power, baseline := tc.power, tc.baseline
+			stored := &models.Candidate{IsContainer: tc.container, ContainerStopped: tc.container && tc.stopped, LatestMetricsAt: &now, LatestPowerW: &power, LatestHashRateHS: &tc.hashRate}
 			live := telemetry.SampleResult{FlightStart: now, Metrics: modelsV2.DeviceMetrics{Health: modelsV2.HealthHealthyActive, PowerW: &modelsV2.MetricValue{Value: power}, HashrateHS: &modelsV2.MetricValue{Value: tc.hashRate}}}
 			if tc.stopped {
 				live.Metrics.Health = modelsV2.HealthHealthyInactive
@@ -586,6 +598,8 @@ func TestAContainerIsConfirmedByItsReportedState(t *testing.T) {
 				return ok
 			}
 			require.Equal(t, tc.curtailed, candidateCurtailed(stored, target, 0.5, true))
+			require.Equal(t, tc.curtailed, candidateCurtailed(stored, target, 0.5, false))
+			require.Equal(t, tc.curtailed, hasFreshCurtailedFanEvidence(stored, target, 0.5))
 			require.Equal(t, tc.curtailed, confirms(models.DesiredStateCurtailed))
 			require.Equal(t, tc.restored, candidateRestored(stored, target, 0.5))
 			require.Equal(t, tc.restored, confirms(models.DesiredStateActive))

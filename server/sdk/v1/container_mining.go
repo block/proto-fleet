@@ -35,6 +35,7 @@ func ContainerGroupCurtailNeedsUpdate(version string) bool {
 }
 
 // releaseNumber ignores a suffix: v0.2.36-5-g1a2b3c4 is a build after v0.2.36.
+// The minimum version has no prerelease, so a suffix never means an older build.
 func releaseNumber(version string) (release [3]int, ok bool) {
 	_, err := fmt.Sscanf(strings.TrimPrefix(strings.TrimSpace(version), "v"), "%d.%d.%d", &release[0], &release[1], &release[2])
 	return release, err == nil

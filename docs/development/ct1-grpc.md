@@ -924,21 +924,44 @@ If the plugin cannot read the mode, it sends no command. A repeated command does
 not send a second suspension write, because each accepted write advances the state
 revision of the controller.
 
+While mining groups are disabled, the restore starts each board that is not
+isolated. This includes a tank or a module that an operator stopped before the
+event. The controller keeps such a stop only until the next start of the container.
+To keep boards off, isolate them.
+
+Someone can enable mining groups on the controller while an event has stopped the
+container. The restore then has no suspension to end, and the command fails. Wake
+the default mining group to start the container.
+
+While an event locks a container, Fleet refuses operator commands for it. This
+includes the start, stop, isolation and run-in controls of the embedded ProtoOS
+view.
+
 Fleet does not stop a container that it cannot start again. The event target fails
 immediately and shows the reason in these conditions:
 
-- A Fleet Node owns the controller, and the node protocol is older than V24.
+- A Fleet Node owns the controller, and the node protocol is older than V25. A
+  restore requires only V24.
 - Mining groups are enabled, and the controller software is older than 0.2.36.
   With an older version, one board that goes offline during the event prevents the
   start of the container.
 
 Fleet reads the mining-group mode about once per minute. Thus the plugin checks the
-live mode and software version again before it suspends a container. If it refuses,
-the container continues to mine, and Fleet tries again with a newer mode.
+live mode and software version again before it suspends a container. If the container
+has two controllers, the plugin checks both, because the second one can be primary
+when the event ends. A second controller that does not answer does not prevent the
+stop. If the plugin refuses, the container continues to mine, and Fleet tries again
+with a newer mode.
 
 The controller reports a container as mining while an isolated board mines. If only
 isolated boards mine, the plugin reports the container as stopped. Thus an event
-does not select, and does not start, a container that an operator stopped.
+does not select, and does not start, a container that an operator stopped. Two more
+rules prevent an incorrect answer:
+
+- The board map never shows a board of the second controller as isolated. If no
+  other board mines, the plugin reads the isolation list that both controllers
+  share. If it cannot read the list, it reports the container as stopped.
+- If the plugin cannot read the mining status, the board map decides.
 
 ## Allocation and mining-group mode
 

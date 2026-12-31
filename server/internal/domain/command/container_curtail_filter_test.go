@@ -12,8 +12,8 @@ import (
 
 func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 	const (
-		v23 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23
 		v24 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V24
+		v25 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V25
 	)
 	conn, dbs, user := setupRetentionTest(t)
 	registry := control.NewRegistry()
@@ -29,9 +29,9 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 		"direct":                            {version: "0.2.30"},
 		"groups on the first safe release":  {groups: true, version: "0.2.36"},
 		"groups on an unknown version":      {groups: true},
-		"groups on an older release":        {groups: true, version: "0.2.35", refusal: "update the controller software to 0.2.36"},
-		"current node":                      {remote: true, node: v24},
-		"older node":                        {remote: true, node: v23, refusal: "update the Fleet Node"},
+		"groups on an older release":        {groups: true, version: "0.2.35", refusal: "update the controller software to 0.2.36 or later before the next event"},
+		"current node":                      {remote: true, node: v25},
+		"older node":                        {remote: true, node: v24, refusal: "update the Fleet Node before the next event"},
 		"disconnected node stays retryable": {remote: true, disconnected: true},
 	} {
 		t.Run(name, func(t *testing.T) {

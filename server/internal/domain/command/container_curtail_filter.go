@@ -60,10 +60,10 @@ func (f *ContainerCurtailFilter) Apply(ctx context.Context, in CommandFilterInpu
 func (f *ContainerCurtailFilter) refusal(container sqlc.ListContainerCurtailReadinessRow) string {
 	if container.FleetNodeID.Valid && f.protocol != nil &&
 		f.protocol.CommandProtocolUpgradeRequiredForDispatch(container.FleetNodeID.Int64, remotenode.ContainerCurtailCommandProtocolVersion) {
-		return "update the Fleet Node to curtail this container"
+		return "update the Fleet Node before the next event to curtail this container"
 	}
 	if container.MiningGroupsEnabled && sdk.ContainerGroupCurtailNeedsUpdate(container.ControllerVersion) {
-		return fmt.Sprintf("update the controller software to %s or later to curtail a container with mining groups", sdk.ContainerGroupCurtailMinVersion)
+		return fmt.Sprintf("update the controller software to %s or later before the next event to curtail a container with mining groups", sdk.ContainerGroupCurtailMinVersion)
 	}
 	return ""
 }

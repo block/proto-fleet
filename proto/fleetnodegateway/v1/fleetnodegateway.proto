@@ -346,6 +346,9 @@ enum CommandProtocolVersion {
     COMMAND_PROTOCOL_VERSION_V23 = 23;
     // V24 curtails, restores and resumes a CT1 container as one unit.
     COMMAND_PROTOCOL_VERSION_V24 = 24;
+    // V25 reports a CT1 container as stopped if only isolated boards mine, and
+    // checks that the controllers can start a container before it curtails one.
+    COMMAND_PROTOCOL_VERSION_V25 = 25;
 }
 
 message ControlHello {

@@ -115,8 +115,15 @@ func (r *Reconciler) confirmTarget(ctx context.Context, ev *models.Event, target
 	if !observed {
 		if target.LastDispatchedAt != nil && timeoutSec > 0 && r.now().Sub(*target.LastDispatchedAt) > time.Duration(timeoutSec)*time.Second {
 			reason := "curtail telemetry timeout"
-			if restore {
+			switch {
+			case restore:
 				reason = "restore telemetry timeout"
+			case candidate.ContainerStopped:
+				// The stop worked, and no stop command reaches isolated boards.
+				reason = "the container stopped, but isolated boards still mine"
+				if target.RetryCount+1 >= isolatedBoardsStopAttempts {
+					retryState = models.TargetStateRestoreFailed
+				}
 			}
 			r.recordDispatchedObservationFailure(ctx, ev, target, reason, retryState)
 		}
@@ -410,16 +417,34 @@ func (r *Reconciler) curtailBatchIntervalElapsed(ev *models.Event) bool {
 	return ev.LastCurtailPendingDispatchAt == nil || r.now().Sub(*ev.LastCurtailPendingDispatchAt) >= interval
 }
 
-// containerIdle reports a stopped container in which no board hashes. Isolated
-// boards can mine on after a stop. Then power must show how much load is left.
-func containerIdle(stopped bool, hashRateHS *float64) bool {
-	return stopped && (hashRateHS == nil || *hashRateHS <= 0)
+const (
+	// containerMiningThresholdFactor limits the load of a container that still
+	// reports mining. Half of the baseline fits a miner, which is on or off, but
+	// half of a container is about 0.5 MW. Zero does not fit: one board that does
+	// not stop must not fail the whole container.
+	containerMiningThresholdFactor = 0.1
+	// isolatedBoardsStopAttempts ends a stop that only isolated boards hold open.
+	// It gives a board reading, which can be two minutes old, time to expire.
+	isolatedBoardsStopAttempts = 6
+)
+
+// isDeviceCurtailed is isCurtailed with the report of a container controller. A
+// stopped container in which no board hashes is curtailed at any power, because
+// pumps and fans run on. Isolated boards can mine on after a stop. Then power must
+// show how much load is left.
+func isDeviceCurtailed(container, stopped bool, powerW, baselinePowerW, hashRateHS *float64, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
+	if stopped && (hashRateHS == nil || *hashRateHS <= 0) {
+		return true
+	}
+	if container && !stopped {
+		driftThresholdFactor = min(driftThresholdFactor, containerMiningThresholdFactor)
+	}
+	return isCurtailed(powerW, baselinePowerW, hashRateHS, driftThresholdFactor, requirePositiveEvidence)
 }
 
-// candidateCurtailed is isCurtailed for the stored state of a device.
+// candidateCurtailed is isDeviceCurtailed for the stored state of a device.
 func candidateCurtailed(c *models.Candidate, target *models.Target, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
-	return containerIdle(c.ContainerStopped, c.LatestHashRateHS) ||
-		isCurtailed(c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, driftThresholdFactor, requirePositiveEvidence)
+	return isDeviceCurtailed(c.IsContainer, c.ContainerStopped, c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, driftThresholdFactor, requirePositiveEvidence)
 }
 
 // candidateRestored is isRestored for the stored state of a device.
