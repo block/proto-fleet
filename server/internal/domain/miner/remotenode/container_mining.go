@@ -9,15 +9,21 @@ import (
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
-// ContainerCurtailCommandProtocolVersion is the oldest Fleet Node command
-// protocol whose nodes can curtail, restore or resume a container. An older
-// node accepts Curtail but its driver refuses it.
-const ContainerCurtailCommandProtocolVersion = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V24
+const (
+	// ContainerCurtailCommandProtocolVersion is the oldest Fleet Node command
+	// protocol that can stop a container and reliably start it again. A V24 node
+	// also accepts the stop. But it can report a container that an operator stopped
+	// as active, and it does not check the software of the controllers.
+	ContainerCurtailCommandProtocolVersion = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V25
+	// ContainerRestoreCommandProtocolVersion is the oldest command protocol that
+	// can restore or resume a container.
+	ContainerRestoreCommandProtocolVersion = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V24
+)
 
 // ContainerMiningCommandVersion is the oldest command protocol that runs r.
 func ContainerMiningCommandVersion(r sdk.ContainerMiningRequest) gatewaypb.CommandProtocolVersion {
 	if r.Action == sdk.ContainerMiningResume {
-		return ContainerCurtailCommandProtocolVersion
+		return ContainerRestoreCommandProtocolVersion
 	}
 	return gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8
 }

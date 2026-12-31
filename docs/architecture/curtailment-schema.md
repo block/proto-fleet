@@ -81,9 +81,35 @@ reports failures even when that later restore succeeds. Deleted all-paired
 topology restore targets terminalize as failures; live temporarily unavailable
 policy targets can remain parked until commandable.
 
-Fleet cannot curtail containers. Selection uses the stored device class to skip
-them, with the reason `curtail_full_unsupported`. An all-paired policy keeps a
-container `unavailable` with the same reason.
+A full-fleet event or an all-paired policy also curtails the containers in its
+scope. A container is one target, and its power is the facility power. A fixed-kW
+event uses the stored device class to skip containers, with the reason
+`curtail_full_unsupported`, because one container can use about 1 MW.
+
+Fleet compares power with half of the baseline to confirm a stop or a restore. For
+a container, a report from the controller that no board mines has priority: the
+stop is confirmed, and the restore is not. This report comes from the same metrics
+sample as the power, not from the device status. Pumps and fans continue to operate
+after a stop. If few boards were mining, power cannot show the difference.
+
+In all other conditions, the limit for the stop of a container is a tenth of the
+baseline. Half of a container is about 0.5 MW, which is too much load to miss. A limit
+of zero is not practical, because one board that does not stop would fail the full
+container. The same limit shows if boards start again during an event. The
+controller ignores a repeated `StopMining`. Thus Fleet reports a tank that someone
+starts on the controller, but it cannot stop that tank.
+
+No stop command reaches isolated boards. If they use more than this limit, the attempt
+ends after six confirmation timeouts. The target then fails, and its reason names the
+isolated boards. Fleet still restores this container at the end of the event. Until
+then, operator mining commands for it stay locked.
+
+A container can refuse a curtail command before a write begins, for example because an
+operator already stopped it. If each curtail command of an event ended with such a
+refusal, that event did not stop it. Fleet then releases the target without a restore.
+
+See [container curtailment](../development/ct1-grpc.md#container-curtailment) for the
+controls and the necessary versions.
 
 Selection does not examine if a miner supports curtailment. Command admission
 refuses a miner that does not support the requested level, and its target becomes

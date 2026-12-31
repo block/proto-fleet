@@ -7,6 +7,24 @@ WHERE d.org_id = sqlc.arg('org_id') AND d.deleted_at IS NULL
   AND dd.deleted_at IS NULL AND dd.device_class = 2
   AND d.device_identifier = ANY(sqlc.arg('device_identifiers')::text[]);
 
+-- name: ListContainerCurtailReadiness :many
+-- The node route, the controller version and the mining-group mode decide if
+-- Fleet can stop a container and reliably start it again. A ready standby can own the
+-- container when the event ends.
+SELECT d.device_identifier, fn.id AS fleet_node_id, ha.standby_node_id,
+       COALESCE(dd.firmware_version, '')::text AS controller_version,
+       COALESCE((mg.observed->>'enabled')::boolean, FALSE)::boolean AS mining_groups_enabled
+FROM device d
+JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+LEFT JOIN container_mining_group_state mg ON mg.device_id = d.id AND mg.organization_id = d.org_id
+LEFT JOIN fleet_node_device fnd ON fnd.device_id = d.id AND fnd.org_id = d.org_id
+LEFT JOIN fleet_node_live fn ON fn.id = fnd.fleet_node_id AND fn.org_id = fnd.org_id
+  AND fn.deleted_at IS NULL AND fn.enrollment_status = 'CONFIRMED'
+LEFT JOIN fleet_node_ha_pair ha ON ha.active_node_id = fn.id AND ha.org_id = fn.org_id AND ha.standby_ready
+WHERE d.org_id = sqlc.arg('org_id') AND d.deleted_at IS NULL
+  AND dd.deleted_at IS NULL AND dd.device_class = 2
+  AND d.device_identifier = ANY(sqlc.arg('device_identifiers')::text[]);
+
 -- name: ListContainerPlacements :many
 -- Membership lists need identity and topology counts, never telemetry.
 SELECT d.device_identifier, d.site_id,

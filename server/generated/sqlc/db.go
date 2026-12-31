@@ -351,6 +351,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.clearRackSlotPositionStmt, err = db.PrepareContext(ctx, clearRackSlotPosition); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearRackSlotPosition: %w", err)
 	}
+	if q.clearRefusedContainerCurtailsStmt, err = db.PrepareContext(ctx, clearRefusedContainerCurtails); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearRefusedContainerCurtails: %w", err)
+	}
 	if q.clearReleaseChannelFirmwareStmt, err = db.PrepareContext(ctx, clearReleaseChannelFirmware); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearReleaseChannelFirmware: %w", err)
 	}
@@ -2213,6 +2216,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listCompletedTicketsStmt, err = db.PrepareContext(ctx, listCompletedTickets); err != nil {
 		return nil, fmt.Errorf("error preparing query ListCompletedTickets: %w", err)
+	}
+	if q.listContainerCurtailReadinessStmt, err = db.PrepareContext(ctx, listContainerCurtailReadiness); err != nil {
+		return nil, fmt.Errorf("error preparing query ListContainerCurtailReadiness: %w", err)
 	}
 	if q.listContainerHashboardInstallationsStmt, err = db.PrepareContext(ctx, listContainerHashboardInstallations); err != nil {
 		return nil, fmt.Errorf("error preparing query ListContainerHashboardInstallations: %w", err)
@@ -4787,6 +4793,11 @@ func (q *Queries) Close() error {
 	if q.clearRackSlotPositionStmt != nil {
 		if cerr := q.clearRackSlotPositionStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing clearRackSlotPositionStmt: %w", cerr)
+		}
+	}
+	if q.clearRefusedContainerCurtailsStmt != nil {
+		if cerr := q.clearRefusedContainerCurtailsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearRefusedContainerCurtailsStmt: %w", cerr)
 		}
 	}
 	if q.clearReleaseChannelFirmwareStmt != nil {
@@ -7892,6 +7903,11 @@ func (q *Queries) Close() error {
 	if q.listCompletedTicketsStmt != nil {
 		if cerr := q.listCompletedTicketsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listCompletedTicketsStmt: %w", cerr)
+		}
+	}
+	if q.listContainerCurtailReadinessStmt != nil {
+		if cerr := q.listContainerCurtailReadinessStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listContainerCurtailReadinessStmt: %w", cerr)
 		}
 	}
 	if q.listContainerHashboardInstallationsStmt != nil {
@@ -11417,6 +11433,7 @@ type Queries struct {
 	clearPoolConfigurationDefaultStmt                           *sql.Stmt
 	clearRackPlacementForSoftDeleteStmt                         *sql.Stmt
 	clearRackSlotPositionStmt                                   *sql.Stmt
+	clearRefusedContainerCurtailsStmt                           *sql.Stmt
 	clearReleaseChannelFirmwareStmt                             *sql.Stmt
 	clearRolePermissionsStmt                                    *sql.Stmt
 	closeHashboardInstallationsStmt                             *sql.Stmt
@@ -12038,6 +12055,7 @@ type Queries struct {
 	listClearedBoardPoolIntentsStmt                             *sql.Stmt
 	listCompletedTicketAssigneesStmt                            *sql.Stmt
 	listCompletedTicketsStmt                                    *sql.Stmt
+	listContainerCurtailReadinessStmt                           *sql.Stmt
 	listContainerHashboardInstallationsStmt                     *sql.Stmt
 	listContainerMeterReportingHoursStmt                        *sql.Stmt
 	listContainerModuleHistoryStmt                              *sql.Stmt
@@ -12828,6 +12846,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		clearPoolConfigurationDefaultStmt:                           q.clearPoolConfigurationDefaultStmt,
 		clearRackPlacementForSoftDeleteStmt:                         q.clearRackPlacementForSoftDeleteStmt,
 		clearRackSlotPositionStmt:                                   q.clearRackSlotPositionStmt,
+		clearRefusedContainerCurtailsStmt:                           q.clearRefusedContainerCurtailsStmt,
 		clearReleaseChannelFirmwareStmt:                             q.clearReleaseChannelFirmwareStmt,
 		clearRolePermissionsStmt:                                    q.clearRolePermissionsStmt,
 		closeHashboardInstallationsStmt:                             q.closeHashboardInstallationsStmt,
@@ -13449,6 +13468,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listClearedBoardPoolIntentsStmt:                             q.listClearedBoardPoolIntentsStmt,
 		listCompletedTicketAssigneesStmt:                            q.listCompletedTicketAssigneesStmt,
 		listCompletedTicketsStmt:                                    q.listCompletedTicketsStmt,
+		listContainerCurtailReadinessStmt:                           q.listContainerCurtailReadinessStmt,
 		listContainerHashboardInstallationsStmt:                     q.listContainerHashboardInstallationsStmt,
 		listContainerMeterReportingHoursStmt:                        q.listContainerMeterReportingHoursStmt,
 		listContainerModuleHistoryStmt:                              q.listContainerModuleHistoryStmt,

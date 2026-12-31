@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,6 +204,63 @@ func (c *Client) Discover(ctx context.Context, info sdk.DeviceInfo) (sdk.DeviceI
 	return info, nil
 }
 
+// containerStopped reports a container in which no board mines, except for boards
+// under individual test. The controller still counts those boards as mining. If Fleet
+// did too, curtailment could select a container that an operator stopped, and the
+// restore would then start all of it. isolatedMine reports that such boards mine.
+//
+// Neither the board map nor the status is sufficient alone, because each can be
+// incomplete. An error means that this evidence is not available.
+func (c *Client) containerStopped(ctx context.Context, container *mdk.ContainerMap, mining *mdk.GetMiningStatusResponse, statusErr error) (stopped, isolatedMine bool, err error) {
+	isolated := 0
+	var peerBoards []string
+	for _, tank := range container.GetTanks() {
+		for _, module := range tank.GetModules() {
+			for _, slot := range module.GetSlots() {
+				board := slot.GetHashboard()
+				switch {
+				case board.GetMiningState() != mdk.MiningState_MINING_STATE_MINING:
+				case board.GetIsolated():
+					isolated++
+				case board.GetSource() == mdk.HashboardSource_HASHBOARD_SOURCE_REMOTE:
+					peerBoards = append(peerBoards, board.GetMacAddress())
+				default:
+					return false, false, nil
+				}
+			}
+		}
+	}
+	if statusErr != nil {
+		return false, false, fmt.Errorf("mining status unavailable: %w", statusErr)
+	}
+	if len(peerBoards) > 0 {
+		if all, err := c.peerBoardsIsolated(ctx, peerBoards); err != nil || !all {
+			return false, false, err
+		}
+		isolated += len(peerBoards)
+	}
+	if int(mining.GetBoardsByState()[mdk.MiningState_MINING_STATE_MINING.String()]) > isolated {
+		return false, false, nil
+	}
+	return isolated > 0 || !mining.GetMining(), isolated > 0, nil
+}
+
+// peerBoardsIsolated reads the isolation list that both controllers share. The
+// board map never reports a board of the other controller as isolated.
+func (c *Client) peerBoardsIsolated(ctx context.Context, macs []string) (bool, error) {
+	ctx, cancel := supplementContext(ctx)
+	defer cancel()
+	response, err := c.mining.ListIsolation(ctx, &mdk.ListIsolationRequest{})
+	if err != nil {
+		return false, fmt.Errorf("read isolation list: %w", err)
+	}
+	isolated := make(map[string]bool, len(response.GetBoards()))
+	for _, board := range response.GetBoards() {
+		isolated[board.GetMacAddress()] = true
+	}
+	return !slices.ContainsFunc(macs, func(mac string) bool { return !isolated[mac] }), nil
+}
+
 func (c *Client) Collect(ctx context.Context, id string) (sdk.DeviceMetrics, error) {
 	metrics, _, err := c.collect(ctx, id)
 	return metrics, err
@@ -258,14 +316,16 @@ func (c *Client) collect(ctx context.Context, id string) (sdk.DeviceMetrics, *er
 	collector.plant(plantWire, plantErr, observed)
 	topology.HashboardFirmwareVersion, topology.HashboardFirmwareMixed = observedHashboardFirmware(wire, topology, observed)
 	topology.PSUFirmwareVersion, topology.PSUFirmwareMixed = observedPSUFirmware(wire, topology, observed)
-	result := sdk.DeviceMetrics{DeviceID: id, Timestamp: observed, Container: topology, Health: sdk.HealthWarning}
+	stopped, isolatedMine, stoppedErr := c.containerStopped(ctx, wire.GetContainerMap(), mining, miningErr)
+	if stoppedErr != nil {
+		// Report that boards mine. An event can then select the container, but the
+		// driver does not stop it until it can read the state.
+		slog.WarnContext(ctx, "CT1 stopped state unavailable", "device_id", id, "error", stoppedErr)
+	}
+	result := sdk.DeviceMetrics{DeviceID: id, Timestamp: observed, Container: topology, Health: sdk.HealthHealthyActive}
 	if err := miningErr; err != nil {
 		slog.WarnContext(ctx, "CT1 mining totals unavailable", "device_id", id, "error", err)
-	} else {
-		result.Health = sdk.HealthHealthyInactive
-		if mining.Mining {
-			result.Health = sdk.HealthHealthyActive
-		}
+		result.Health = sdk.HealthWarning
 	}
 	if !topology.TopologyComplete {
 		result.Health = sdk.HealthWarning
@@ -287,11 +347,6 @@ func (c *Client) collect(ctx context.Context, id string) (sdk.DeviceMetrics, *er
 			result.Health = sdk.HealthWarning
 		}
 	}
-	// A successful stopped status must not become Active via the server's
-	// Warning mapping. Detailed module, plant and coverage warnings remain available.
-	if miningErr == nil && !mining.Mining {
-		result.Health = sdk.HealthHealthyInactive
-	}
 	// Fans have their own source observation time and do not depend on plant
 	// aggregate availability. A failed read leaves them absent.
 	topology.Fans = plant.fanObservations(time.Now().UTC())
@@ -306,6 +361,13 @@ func (c *Client) collect(ctx context.Context, id string) (sdk.DeviceMetrics, *er
 	result.PowerW = metric(topology.Metrics.PowerW)
 	result.TempC = metric(topology.Metrics.TemperatureC)
 	result.EfficiencyJH = metric(topology.Metrics.EfficiencyJH)
+	// A stopped container must not become Active via the server's Warning
+	// mapping. Detailed module, plant and coverage warnings remain available. But a
+	// stop without a hashrate tells the server that no board mines, at any power. Do
+	// not report that while isolated boards mine without a fresh reading.
+	if stopped && (!isolatedMine || result.HashrateHS != nil && result.HashrateHS.Value > 0) {
+		result.Health = sdk.HealthHealthyInactive
+	}
 	if err := ctx.Err(); err != nil {
 		return sdk.DeviceMetrics{}, nil, fmt.Errorf("collect CT1: %w", err)
 	}

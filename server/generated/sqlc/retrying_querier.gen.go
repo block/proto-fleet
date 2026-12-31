@@ -1214,6 +1214,12 @@ func (q *retryingQuerier) ClearRackSlotPosition(ctx context.Context, arg ClearRa
 	})
 }
 
+func (q *retryingQuerier) ClearRefusedContainerCurtails(ctx context.Context, arg ClearRefusedContainerCurtailsParams) error {
+	return q.retrier.RetryQuery(ctx, "ClearRefusedContainerCurtails", func() error {
+		return q.next.ClearRefusedContainerCurtails(ctx, arg)
+	})
+}
+
 func (q *retryingQuerier) ClearReleaseChannelFirmware(ctx context.Context, arg ClearReleaseChannelFirmwareParams) (ReleaseChannelFirmware, error) {
 	var result ReleaseChannelFirmware
 	err := q.retrier.RetryQuery(ctx, "ClearReleaseChannelFirmware", func() error {
@@ -8112,6 +8118,18 @@ func (q *retryingQuerier) ListCompletedTickets(ctx context.Context, arg ListComp
 	var result []ListCompletedTicketsRow
 	err := q.retrier.RetryQuery(ctx, "ListCompletedTickets", func() error {
 		callResult, callErr := q.next.ListCompletedTickets(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListContainerCurtailReadiness(ctx context.Context, arg ListContainerCurtailReadinessParams) ([]ListContainerCurtailReadinessRow, error) {
+	var result []ListContainerCurtailReadinessRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerCurtailReadiness", func() error {
+		callResult, callErr := q.next.ListContainerCurtailReadiness(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

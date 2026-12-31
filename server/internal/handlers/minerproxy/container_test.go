@@ -7,9 +7,13 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
+	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,6 +60,82 @@ func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 				require.Equal(t, before+1, transport.calls.Load(), "direct CT1 actions must reach the controller")
 			}
 		})
+	}
+}
+
+// The lock that refuses operator commands also covers the embedded ProtoOS view.
+// Without it, one request could start a container that an event stopped. Here, the
+// event starts while Fleet reads the body of the first request.
+func TestContainerProxyRefusesMiningChangesDuringCurtailment(t *testing.T) {
+	database, orgID, _, h, original := proxyFenceFixture(t)
+	require.NoError(t, sqlc.New(database.DB).UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{DeviceIdentifier: original.deviceIdentifier, OrgID: orgID, SerialNumber: "controller-b"}))
+	_, err := sqlc.New(database.DB).UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
+		OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2,
+		IpAddress: original.binding.IpAddress, Port: original.binding.Port, UrlScheme: "http", IsActive: true,
+		SerialNumber: original.binding.SerialNumber.String, MacAddress: original.binding.MacAddress,
+	})
+	require.NoError(t, err)
+	transport := &countingProxyTransport{}
+	h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/api/v2/system/info" {
+			return controllerInfoResponse(), nil
+		}
+		return transport.RoundTrip(r)
+	})}
+	var userID, eventID int64
+	require.NoError(t, database.DB.QueryRowContext(t.Context(), `SELECT user_id FROM user_organization WHERE organization_id=$1 LIMIT 1`, orgID).Scan(&userID))
+	actor := "proxy-test"
+	startEvent := sync.OnceFunc(func() {
+		event, err := sqlstores.NewSQLCurtailmentStore(database.DB).InsertEventWithTargets(t.Context(), models.InsertEventParams{
+			EventUUID: uuid.New(), OrgID: orgID, State: models.EventStateActive, Mode: models.ModeFullFleet, Strategy: models.StrategyLeastEfficientFirst,
+			Level: models.LevelFull, Priority: models.PriorityNormal, LoopType: models.LoopTypeOpen, ScopeType: models.ScopeTypeWholeOrg, ScopeJSON: []byte(`{}`), ModeParamsJSON: []byte(`{}`),
+			DecisionSnapshotJSON: []byte(`{}`), RestoreBatchSize: 10, EffectiveBatchSize: 10, SourceActorType: models.SourceActorUser, SourceActorID: &actor, Reason: actor, CreatedByUserID: userID,
+		}, []models.InsertTargetParams{{DeviceIdentifier: original.deviceIdentifier, TargetType: "miner", State: models.TargetStateConfirmed, DesiredState: models.DesiredStateCurtailed}})
+		require.NoError(t, err)
+		eventID = event.ID
+	})
+	send := func(method, path string) *nodeProxyRecorder {
+		request := authenticatedProxyRequest(t, database, h, original)
+		request.Method = method
+		request.SetPathValue("rest", path)
+		request.Header.Set("Origin", "http://fleet.test")
+		if method != http.MethodGet {
+			late := proxyReaderFunc(func([]byte) (int, error) { startEvent(); return 0, io.EOF })
+			request.Body = io.NopCloser(io.MultiReader(late, strings.NewReader(`{"watts":100000}`)))
+		}
+		response := &nodeProxyRecorder{newDeadlineProxyRecorder()}
+		h.ServeHTTP(response, request)
+		return response
+	}
+
+	refused := 0
+	for _, endpoint := range v2AllowlistedEndpoints {
+		if endpoint.capability != capMining && endpoint.capability != capRunIn {
+			continue
+		}
+		refused++
+		response := send(endpoint.method, strings.ReplaceAll(endpoint.rest, "*", "T1-M01"))
+		require.Equal(t, http.StatusPreconditionFailed, response.Code, "%s: %s", endpoint.rest, response.Body)
+		require.Contains(t, response.Body.String(), "active curtailment")
+	}
+	require.Equal(t, 6, refused, "start, stop, scoped start and stop, isolation and run-in")
+	require.Zero(t, transport.calls.Load())
+	require.Equal(t, http.StatusOK, send(http.MethodGet, "mining/status").Code)
+	require.Equal(t, http.StatusOK, send(http.MethodPut, "mining/target-power").Code)
+
+	// Fleet can give up on a stop that worked. The restore still follows.
+	for _, target := range []struct {
+		state string
+		sent  bool
+		want  int
+	}{
+		{"restore_failed", true, http.StatusPreconditionFailed},
+		{"restore_failed", false, http.StatusOK},
+		{"resolved", true, http.StatusOK},
+	} {
+		_, err = database.DB.ExecContext(t.Context(), `UPDATE curtailment_target SET state=$2,curtail_dispatched_at=CASE WHEN $3::boolean THEN now() END WHERE curtailment_event_id=$1`, eventID, target.state, target.sent)
+		require.NoError(t, err)
+		require.Equal(t, target.want, send(http.MethodPost, "mining/start").Code, "%+v", target)
 	}
 }
 

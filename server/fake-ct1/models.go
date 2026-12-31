@@ -451,6 +451,12 @@ func (b *Hashboard) isMining() bool {
 	return !b.Isolated && b.State == miningStateMining
 }
 
+// drawsPower reports whether the board uses mining power. Isolation is only a
+// policy, so an isolated board can mine and use power too.
+func (b *Hashboard) drawsPower() bool {
+	return b.State == miningStateMining
+}
+
 // canMine reports whether a start request may put the board into mining.
 func (b *Hashboard) canMine() bool {
 	return !b.Isolated && !b.PSUFirmwareHold

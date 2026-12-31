@@ -2219,9 +2219,9 @@ func TestService_Preview_MissingDriverSkipsAsCurtailFullUnsupported(t *testing.T
 	assert.Equal(t, SkipCurtailFullUnsupported, plan.Skipped[0].Reason)
 }
 
-// One container draws more than hundreds of rigs. If it counted, it would meet
-// a fixed-kW target alone and no load would stop.
-func TestService_Preview_ContainerIsNotCountedAsReduction(t *testing.T) {
+// One container draws more than hundreds of rigs. It would meet a small fixed-kW
+// target alone and stop far more load than the operator asked for.
+func TestService_Preview_CountsAContainerOnlyForTheFullSite(t *testing.T) {
 	t.Parallel()
 
 	const orgID = int64(1)
@@ -2240,6 +2240,13 @@ func TestService_Preview_ContainerIsNotCountedAsReduction(t *testing.T) {
 	assert.Equal(t, "rig", plan.Selected[0].DeviceIdentifier)
 	assert.InDelta(t, 3.0, plan.EstimatedReductionKW, 0.001)
 	assert.Equal(t, []SkippedDevice{{"ct1", SkipCurtailFullUnsupported}}, plan.Skipped)
+
+	req.Mode, req.TargetKW = models.ModeFullFleet, 0
+	plan, err = NewService(store).Preview(t.Context(), req)
+	require.NoError(t, err)
+	assert.Len(t, plan.Selected, 2)
+	assert.InDelta(t, 957.0, plan.EstimatedReductionKW, 0.001)
+	assert.Empty(t, plan.Skipped)
 }
 
 // TestService_Preview_DualSignalCountersPropagateIntoInsufficientLoadDetail

@@ -368,6 +368,15 @@ type Querier interface {
 	// same transaction; non-rack collection types simply match 0 rows.
 	ClearRackPlacementForSoftDelete(ctx context.Context, arg ClearRackPlacementForSoftDeleteParams) error
 	ClearRackSlotPosition(ctx context.Context, arg ClearRackSlotPositionParams) error
+	// A container can refuse a Curtail command after Fleet enqueues it, for example
+	// because an operator already stopped it. If it refused each Curtail command of this
+	// event before a write began, the event did not stop it. Clear the dispatch
+	// evidence, so that no restore starts it. Without a final answer, assume a stop: the
+	// queue sends a command again if only a read failed. A dispatching target can be
+	// sending a new command now, so it keeps its restore. If another event gave up on
+	// its own stop and ended first, it left that restore to this event. The caller
+	// resets the live targets in the same transaction.
+	ClearRefusedContainerCurtails(ctx context.Context, arg ClearRefusedContainerCurtailsParams) error
 	// Clears an assigned pair, advancing its generation; the row stays so the
 	// generation survives. Returns nothing when the pair was not assigned.
 	ClearReleaseChannelFirmware(ctx context.Context, arg ClearReleaseChannelFirmwareParams) (ReleaseChannelFirmware, error)
@@ -1501,7 +1510,9 @@ type Querier interface {
 	ListActiveAlertMaintenanceWindows(ctx context.Context, arg ListActiveAlertMaintenanceWindowsParams) ([]AlertMaintenanceWindow, error)
 	// Devices locked in a non-terminal event; excluded from candidates to
 	// enforce the per-device single-writer rule. A check of one device names it:
-	// an event for the whole organization locks each device.
+	// an event for the whole organization locks each device. Such a check also
+	// reports a failed stop that may have reached the device. An operator must not
+	// start that device before Fleet restores it, but another event can select it.
 	ListActiveCurtailedDevicesByOrg(ctx context.Context, arg ListActiveCurtailedDevicesByOrgParams) ([]string, error)
 	// Org-scoped list of every non-terminal event. Multiple can be active when
 	// they target disjoint device scopes (e.g. per-site curtailment). Most-recent
@@ -1622,6 +1633,10 @@ type Querier interface {
 	ListClearedBoardPoolIntents(ctx context.Context, arg ListClearedBoardPoolIntentsParams) ([]ListClearedBoardPoolIntentsRow, error)
 	ListCompletedTicketAssignees(ctx context.Context, arg ListCompletedTicketAssigneesParams) ([]ListCompletedTicketAssigneesRow, error)
 	ListCompletedTickets(ctx context.Context, arg ListCompletedTicketsParams) ([]ListCompletedTicketsRow, error)
+	// The node route, the controller version and the mining-group mode decide if
+	// Fleet can stop a container and reliably start it again. A ready standby can own the
+	// container when the event ends.
+	ListContainerCurtailReadiness(ctx context.Context, arg ListContainerCurtailReadinessParams) ([]ListContainerCurtailReadinessRow, error)
 	// Every installation of one board in one container, including ended ones, with
 	// the site recorded for each.
 	ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error)

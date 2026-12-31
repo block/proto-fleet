@@ -141,6 +141,11 @@ func (f *grpcFixture) GetMiningStatus(ctx context.Context, _ *mdk.GetMiningStatu
 	err := f.call(ctx, "GET", "/api/v2/mining/status", "", out)
 	return out, err
 }
+func (f *grpcFixture) ListIsolation(ctx context.Context, _ *mdk.ListIsolationRequest) (*mdk.ListIsolationResponse, error) {
+	out := new(mdk.ListIsolationResponse)
+	err := f.call(ctx, "GET", "/api/v2/mining/isolation", "", out)
+	return out, err
+}
 func (f *grpcFixture) GetContainerHealth(ctx context.Context, _ *mdk.GetContainerHealthRequest) (*mdk.GetContainerHealthResponse, error) {
 	out := new(mdk.GetContainerHealthResponse)
 	err := f.call(ctx, "GET", "/api/v2/telemetry/container", "", out)

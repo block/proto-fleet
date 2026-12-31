@@ -677,6 +677,9 @@ type CurtailmentDispatchFenceStore interface {
 // target waits for telemetry after its command failed.
 type CurtailmentCommandResultStore interface {
 	ListFailedCurtailmentCommands(ctx context.Context, eventID int64) (map[string]string, error)
+	// ClearRefusedContainerCurtails cancels the restore of the containers that
+	// refused each stop command of the event, because the event did not stop them.
+	ClearRefusedContainerCurtails(ctx context.Context, eventID int64, deviceIdentifiers []string) error
 }
 
 // CurtailmentPendingDeadlineStore records failed curtail phase evidence. With

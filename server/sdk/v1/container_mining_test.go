@@ -60,3 +60,13 @@ func TestContainerMiningWriteResults(t *testing.T) {
 		})
 	}
 }
+
+func TestContainerGroupCurtailNeedsUpdate(t *testing.T) {
+	for version, want := range map[string]bool{
+		"0.2.35": true, "v0.2.35": true, "0.1.99": true, "v0.2.35-7-g1a2b3c4": true,
+		"0.2.36": false, "v0.2.36": false, "0.3.0": false, "1.0.0": false, "v0.2.36-5-g1a2b3c4": false,
+		"": false, "dev": false, "docker": false, "1a2b3c4": false,
+	} {
+		require.Equal(t, want, ContainerGroupCurtailNeedsUpdate(version), version)
+	}
+}

@@ -30,6 +30,8 @@ const statusApplying = "applying"
 const statusComplete = "complete"
 const operationActivate = "activate"
 const operationDeactivate = "deactivate"
+
+const curtailmentHoldMessage = "Waiting for the curtailment event on this container to end"
 const messageWaitingToApply = "Waiting to apply configuration"
 
 type MinerGetter interface {

@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+
+	"github.com/lib/pq"
 )
 
 const bulkObserveCurtailmentTargets = `-- name: BulkObserveCurtailmentTargets :many
@@ -70,6 +72,62 @@ func (q *Queries) BulkObserveCurtailmentTargets(ctx context.Context, arg BulkObs
 		return nil, err
 	}
 	return items, nil
+}
+
+const clearRefusedContainerCurtails = `-- name: ClearRefusedContainerCurtails :exec
+UPDATE curtailment_target target
+SET last_dispatched_at = NULL,
+    curtail_dispatched_at = NULL,
+    state = CASE WHEN target.state = 'restore_failed' THEN target.state ELSE 'pending' END
+FROM curtailment_event event, device, discovered_device discovered
+WHERE event.id = $1
+  AND target.curtailment_event_id = event.id
+  AND ($2::TEXT[] IS NULL OR target.device_identifier = ANY($2::TEXT[]))
+  AND device.org_id = event.org_id AND device.device_identifier = target.device_identifier AND device.deleted_at IS NULL
+  AND discovered.id = device.discovered_device_id AND discovered.device_class = 2
+  AND target.desired_state = 'curtailed'
+  AND target.state NOT IN ('resolved', 'released', 'dispatching')
+  AND target.curtail_dispatched_at IS NOT NULL
+  AND NOT target.curtail_possibly_sent
+  AND target.restore_started_at IS NULL
+  AND (
+      SELECT COALESCE(bool_and(message.status = 'FAILED' AND COALESCE(attempt.write_outcome->>'outcome' = $3::TEXT, FALSE)), FALSE)
+      FROM queue_message message
+      LEFT JOIN device_write_attempt attempt ON attempt.queue_message_id = message.id
+      WHERE message.device_id = device.id AND message.command_type = 'Curtail' AND message.created_at >= target.added_at
+  )
+  AND NOT EXISTS (
+      SELECT 1
+      FROM curtailment_target other
+      JOIN curtailment_event other_event ON other_event.id = other.curtailment_event_id
+      WHERE other_event.org_id = event.org_id AND other_event.id <> event.id
+        AND other_event.state NOT IN ('pending', 'active')
+        AND COALESCE(other_event.ended_at, CURRENT_TIMESTAMP) >= target.added_at
+        AND other.device_identifier = target.device_identifier
+        AND other.state = 'restore_failed' AND other.desired_state = 'curtailed'
+        AND (other.curtail_dispatched_at IS NOT NULL
+             OR other.curtail_possibly_sent
+             OR other.restore_started_at IS NOT NULL)
+  )
+`
+
+type ClearRefusedContainerCurtailsParams struct {
+	CurtailmentEventID int64
+	DeviceIdentifiers  []string
+	NotDispatched      string
+}
+
+// A container can refuse a Curtail command after Fleet enqueues it, for example
+// because an operator already stopped it. If it refused each Curtail command of this
+// event before a write began, the event did not stop it. Clear the dispatch
+// evidence, so that no restore starts it. Without a final answer, assume a stop: the
+// queue sends a command again if only a read failed. A dispatching target can be
+// sending a new command now, so it keeps its restore. If another event gave up on
+// its own stop and ended first, it left that restore to this event. The caller
+// resets the live targets in the same transaction.
+func (q *Queries) ClearRefusedContainerCurtails(ctx context.Context, arg ClearRefusedContainerCurtailsParams) error {
+	_, err := q.exec(ctx, q.clearRefusedContainerCurtailsStmt, clearRefusedContainerCurtails, arg.CurtailmentEventID, pq.Array(arg.DeviceIdentifiers), arg.NotDispatched)
+	return err
 }
 
 const failCurtailmentPendingDeadlineTargets = `-- name: FailCurtailmentPendingDeadlineTargets :execrows

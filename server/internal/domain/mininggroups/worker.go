@@ -244,6 +244,16 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			if err != nil {
 				return err
 			}
+			// This is the lock that also refuses operator commands. A mode change
+			// during an event would leave the restore nothing to resume, and a
+			// group start would run boards.
+			curtailed, err := devicewrite.CurtailmentLocked(ctx, q, orgID, identifier)
+			if err != nil {
+				return err
+			}
+			if curtailed {
+				return s.block(ctx, q, row, curtailmentHoldMessage)
+			}
 			if row.OperationKind == operationMining {
 				return s.reconcileMining(ctx, q, row)
 			}
@@ -718,6 +728,7 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 	}
 	return finishStep(ctx, q, row)
 }
+
 func (s *Service) block(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, message string) error {
 	row.Status = "blocked"
 	row.Message = message

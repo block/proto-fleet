@@ -98,7 +98,7 @@ func (s *ContainerState) simulateBoardSample(b *Hashboard, at time.Time, state s
 	temperature := boardTempC + 1.8*s.waveAt(at, id, 240)
 	asicTemperature := asicTempC + 1.8*s.waveAt(at, id, 240)
 	power, hr := 0.0, 0.0
-	if !b.Isolated && state == miningStateMining {
+	if state == miningStateMining {
 		power = b.targetWatts() * (1 + .005*s.waveAt(at, id, 180))
 		hr = power / (14.9 + .08*s.waveAt(at, id+19, 310))
 	} else {
@@ -122,7 +122,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 	fanPower := 0.0
 	targetLoad := 0.0
 	for _, b := range s.eachBoard() {
-		if b.isMining() {
+		if b.drawsPower() {
 			targetLoad += b.targetWatts()
 		}
 	}
@@ -150,7 +150,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 		for _, m := range tank.Modules {
 			power := 0.0
 			for _, slot := range m.Slots {
-				if slot.Board != nil && slot.Board.isMining() {
+				if slot.Board != nil && slot.Board.drawsPower() {
 					power += s.boardSample(slot.Board).Power
 				}
 			}

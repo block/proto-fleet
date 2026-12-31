@@ -243,7 +243,7 @@ func (r *Reconciler) checkDrift(ctx context.Context, ev *models.Event, t *models
 		r.recordDispatchFailure(ctx, ev, t, "device is no longer paired-like", models.TargetStateDrifted)
 		return
 	}
-	if !isCurtailed(c.LatestPowerW, t.BaselinePowerW, c.LatestHashRateHS, r.cfg.DriftThresholdFactor, false) {
+	if !candidateCurtailed(c, t, r.cfg.DriftThresholdFactor, false) {
 		now := r.now()
 		params := interfaces.UpdateCurtailmentTargetStateParams{
 			State:      models.TargetStateDrifted,

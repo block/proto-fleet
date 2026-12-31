@@ -40,14 +40,21 @@ LIMIT 1;
 -- name: ListActiveCurtailedDevicesByOrg :many
 -- Devices locked in a non-terminal event; excluded from candidates to
 -- enforce the per-device single-writer rule. A check of one device names it:
--- an event for the whole organization locks each device.
+-- an event for the whole organization locks each device. Such a check also
+-- reports a failed stop that may have reached the device. An operator must not
+-- start that device before Fleet restores it, but another event can select it.
 SELECT DISTINCT ct.device_identifier
 FROM curtailment_target ct
 JOIN curtailment_event ce ON ce.id = ct.curtailment_event_id
 WHERE ce.org_id = sqlc.arg('org_id')
     AND (sqlc.narg('device_identifier')::text IS NULL OR ct.device_identifier = sqlc.narg('device_identifier')::text)
     AND ce.state IN ('pending', 'active', 'restoring')
-    AND ct.state NOT IN ('resolved', 'restore_failed', 'released')
+    AND (ct.state NOT IN ('resolved', 'restore_failed', 'released')
+         OR (sqlc.narg('device_identifier')::text IS NOT NULL
+             AND ct.state = 'restore_failed' AND ct.desired_state = 'curtailed'
+             AND (ct.curtail_dispatched_at IS NOT NULL
+                  OR ct.curtail_possibly_sent
+                  OR ct.restore_started_at IS NOT NULL)))
 UNION
 SELECT d.device_identifier
 FROM curtailment_event ce
@@ -2114,7 +2121,8 @@ WITH latest_metrics AS (
         device_metrics.device_identifier,
         device_metrics.time,
         device_metrics.power_w,
-        device_metrics.hash_rate_hs
+        device_metrics.hash_rate_hs,
+        device_metrics.health
     FROM device_metrics
     INNER JOIN device d2 ON device_metrics.device_identifier = d2.device_identifier
         AND d2.deleted_at IS NULL
@@ -2140,10 +2148,18 @@ SELECT
     dd.driver_name,
     COALESCE(dd.model, '') AS model,
     COALESCE(dd.device_class = 2, FALSE)::BOOLEAN AS is_container,
+    -- Use the health in the sample. Fleet stores the device status separately,
+    -- so the status can be older than the power that it would be compared with.
+    COALESCE(dd.device_class = 2 AND lm.health = 'health_healthy_inactive', FALSE)::BOOLEAN AS container_stopped,
     -- COALESCE: sqlc generates non-nullable string; empty-string is the
     -- "unknown status" sentinel the service treats as stale. NULL
     -- pairing_status normalizes to UNPAIRED below.
-    COALESCE(ds.status::text, ''::text)::text AS device_status,
+    -- A container that stopped after its status was stored must not become a
+    -- target, because the restore would start it. These are the statuses that
+    -- selection can admit.
+    CASE WHEN dd.device_class = 2 AND lm.health = 'health_healthy_inactive'
+            AND ds.status IN ('ACTIVE', 'ERROR', 'UNKNOWN', 'MAINTENANCE') THEN 'INACTIVE'
+        ELSE COALESCE(ds.status::text, ''::text) END::text AS device_status,
     CASE WHEN dp.id IS NOT NULL THEN dp.pairing_status::text ELSE 'UNPAIRED' END AS pairing_status,
     lm.time            AS latest_metrics_at,
     lm.power_w         AS latest_power_w,
