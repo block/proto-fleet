@@ -1500,8 +1500,9 @@ type Querier interface {
 	// The delivery-path read: only windows covering sqlc.arg('now'), so the expired tail never loads.
 	ListActiveAlertMaintenanceWindows(ctx context.Context, arg ListActiveAlertMaintenanceWindowsParams) ([]AlertMaintenanceWindow, error)
 	// Devices locked in a non-terminal event; excluded from candidates to
-	// enforce the per-device single-writer rule.
-	ListActiveCurtailedDevicesByOrg(ctx context.Context, orgID int64) ([]string, error)
+	// enforce the per-device single-writer rule. A check of one device names it:
+	// an event for the whole organization locks each device.
+	ListActiveCurtailedDevicesByOrg(ctx context.Context, arg ListActiveCurtailedDevicesByOrgParams) ([]string, error)
 	// Org-scoped list of every non-terminal event. Multiple can be active when
 	// they target disjoint device scopes (e.g. per-site curtailment). Most-recent
 	// first by effective time (started_at, or created_at for pending), id tiebreak.

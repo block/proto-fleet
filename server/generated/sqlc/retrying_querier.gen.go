@@ -7760,10 +7760,10 @@ func (q *retryingQuerier) ListActiveAlertMaintenanceWindows(ctx context.Context,
 	return result, err
 }
 
-func (q *retryingQuerier) ListActiveCurtailedDevicesByOrg(ctx context.Context, orgID int64) ([]string, error) {
+func (q *retryingQuerier) ListActiveCurtailedDevicesByOrg(ctx context.Context, arg ListActiveCurtailedDevicesByOrgParams) ([]string, error) {
 	var result []string
 	err := q.retrier.RetryQuery(ctx, "ListActiveCurtailedDevicesByOrg", func() error {
-		callResult, callErr := q.next.ListActiveCurtailedDevicesByOrg(ctx, orgID)
+		callResult, callErr := q.next.ListActiveCurtailedDevicesByOrg(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

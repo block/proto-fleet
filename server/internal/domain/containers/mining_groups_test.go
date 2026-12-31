@@ -20,8 +20,5 @@ func TestMiningGroupDisplayObservation(t *testing.T) {
 	require.False(t, result.Enabled)
 	require.True(t, result.CanResumeDeactivation)
 	require.Equal(t, "blocked", result.Status)
-	require.False(t, result.Suspended)
 	require.Equal(t, time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), result.ObservedAt.AsTime())
-	suspended := containers.ProjectMiningGroupObservation(json.RawMessage(`{"supported":true,"enabled":true,"suspended":true,"observed_at":"2025-01-01T00:00:00Z"}`))
-	require.True(t, suspended.Suspended)
 }

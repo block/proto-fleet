@@ -1186,7 +1186,7 @@ func (h *RESTApiHandler) handleScopedStart(w http.ResponseWriter, r *http.Reques
 	}
 	s := h.state
 	s.mu.Lock()
-	results := s.applyToScope(req.Scope, startBoard)
+	results := s.applyToScope(req.Scope, s.startBoard)
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, startScopedResponse{BoardsStarted: countApplied(results), Results: results})
 }

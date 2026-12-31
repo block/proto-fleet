@@ -60,15 +60,21 @@ func (h *Handler) SetMining(ctx context.Context, req *connect.Request[pb.SetMini
 	if h.commands == nil {
 		return nil, fleeterror.NewUnimplementedError("container commands unavailable")
 	}
-	request := sdk.ContainerMiningRequest{Action: "set_mining", Mining: req.Msg.Mining}
-	if req.Msg.ResumeSuspended {
-		request = sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume}
-	}
-	result, err := h.commands.SetContainerMining(ctx, req.Msg.DeviceIdentifier, request, authorizeContainerMining)
+	result, err := h.commands.SetContainerMining(ctx, req.Msg.DeviceIdentifier, sdk.ContainerMiningRequest{Action: "set_mining", Mining: req.Msg.Mining}, authorizeContainerMining)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&pb.SetMiningResponse{BatchIdentifier: result.BatchIdentifier}), nil
+}
+func (h *Handler) ResumeMining(ctx context.Context, req *connect.Request[pb.ResumeMiningRequest]) (*connect.Response[pb.ResumeMiningResponse], error) {
+	if h.commands == nil {
+		return nil, fleeterror.NewUnimplementedError("container commands unavailable")
+	}
+	result, err := h.commands.SetContainerMining(ctx, req.Msg.DeviceIdentifier, sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume}, authorizeContainerMining)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.ResumeMiningResponse{BatchIdentifier: result.BatchIdentifier}), nil
 }
 func (h *Handler) SetPowerTarget(ctx context.Context, req *connect.Request[pb.SetPowerTargetRequest]) (*connect.Response[pb.SetPowerTargetResponse], error) {
 	if h.commands == nil {

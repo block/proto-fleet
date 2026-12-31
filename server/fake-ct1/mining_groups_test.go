@@ -335,6 +335,10 @@ func TestSuspensionStopsEveryBoardAndResumeKeepsGroupIntent(t *testing.T) {
 	if got := states(); got != running {
 		t.Fatalf("before suspension: %s", got)
 	}
+	mux := http.NewServeMux()
+	NewRESTApiHandler(s).RegisterRoutes(mux)
+	srv := httptest.NewServer(jsonErrorMiddleware(mux))
+	defer srv.Close()
 	before := revision()
 	if err := suspend(true, before-1, "stale"); status.Code(err) != codes.Aborted {
 		t.Fatalf("stale suspension: %v", err)
@@ -342,6 +346,14 @@ func TestSuspensionStopsEveryBoardAndResumeKeepsGroupIntent(t *testing.T) {
 	for i := range int64(2) {
 		if err := suspend(true, before+i, []string{"suspend", "again"}[i]); err != nil {
 			t.Fatal(err)
+		}
+		// A scoped start must not start a board either, on both interfaces.
+		if response, err := api.StartMiningScoped(ctx, &mdk.StartMiningScopedRequest{}); err != nil || response.BoardsStarted != 0 {
+			t.Fatalf("scoped start while suspended: %v, %v", response, err)
+		}
+		var started startScopedResponse
+		if postJSON(t, srv, "/api/v2/mining/scoped/start", scopeOnlyRequest{}, &started); started.BoardsStarted != 0 {
+			t.Fatalf("scoped HTTP start while suspended: %+v", started)
 		}
 		if got := states(); got != stopped || s.miningStatusDTO().Mining {
 			t.Fatalf("suspended: %s", got)

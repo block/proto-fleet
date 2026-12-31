@@ -369,7 +369,7 @@ SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
  'power_reporting_count',CASE WHEN p.telemetry_allowed AND a.power_w IS NOT NULL THEN 1 ELSE 0 END,
  'coverage',CASE WHEN p.telemetry_allowed THEN cm.coverage END,
  'module_issues',CASE WHEN p.telemetry_allowed AND module.observation_site_id IS NOT DISTINCT FROM a.site_id THEN module.issues END,
- 'mining_groups',jsonb_build_object('supported',mg.observed->'supported','enabled',mg.observed->'enabled','suspended',mg.observed->'suspended',
+ 'mining_groups',jsonb_build_object('supported',mg.observed->'supported','enabled',mg.observed->'enabled',
  'observed_at',mg.observed->'observed_at','status',mg.status,
  'can_resume_deactivation',mg.operation_kind='deactivate' AND mg.status='blocked' AND mg.step IS NOT NULL),
  'module_issues_last_seen_at',module.last_seen_at,

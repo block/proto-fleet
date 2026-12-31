@@ -120,6 +120,9 @@ func (s *ContainerState) touchGroup(group *mdk.MiningGroupRecord) {
 	group.Revision++
 	group.UpdatedAt = timestamppb.New(s.now())
 }
+func (s *ContainerState) miningSuspended() bool {
+	return s.miningGroups != nil && s.miningGroups.capability.GetSuspended()
+}
 func (s *ContainerState) applyGroupMining(id string) {
 	g := s.miningGroups
 	mining := g.groups[id].DesiredMining && !g.capability.Suspended

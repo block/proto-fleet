@@ -316,6 +316,7 @@ func (es *ExecutionService) executeScopedMining(ctx context.Context, deviceID, o
 	return es.executeContainerWrite(ctx, containerWriteScope{
 		deviceID: deviceID, orgID: orgID, siteID: payload.SiteID,
 		noun: scope.noun(), upgradeMessage: scope.upgradeMessage(),
+		changesMining: true,
 	}, func(ctx context.Context, q sqlc.Querier) error {
 		if scope == moduleScope {
 			if err := requireDirectModuleMining(ctx, q, orgID, deviceID); err != nil {

@@ -5,6 +5,7 @@ import {
   CONTAINER_ACTIONS,
   type ContainerAction,
   containerMiningCommand,
+  containerStartCommand,
   requestContainerAction,
 } from "./containerActions";
 import ContainerRenameDialog from "./ContainerRenameDialog";
@@ -83,7 +84,7 @@ export default function ContainerActionsMenu({
   const [status, setStatus] = useState<{
     deviceIdentifier: string;
     available: boolean;
-    command?: "mining/start" | "mining/stop";
+    command?: "mining/start" | "mining/stop" | "mining/resume";
   }>();
   const permittedActions = CONTAINER_ACTIONS.filter(
     (entry) => permissions.includes(entry.permission) && permissions.includes("miner:read"),
@@ -119,24 +120,22 @@ export default function ContainerActionsMenu({
     const abort = new AbortController();
     void requestContainerAction(deviceIdentifier, "mining/status", "GET", undefined, abort.signal)
       .then((data) => {
-        if (!abort.signal.aborted)
-          setStatus({
-            deviceIdentifier,
-            available: true,
-            command: containerMiningCommand(data),
-          });
+        const command = containerMiningCommand(data);
+        return command === "mining/start" && groupsEnabled
+          ? containerStartCommand(deviceIdentifier, abort.signal)
+          : command;
+      })
+      .then((command) => {
+        if (!abort.signal.aborted) setStatus({ deviceIdentifier, available: true, command });
       })
       .catch(() => {
         if (!abort.signal.aborted) setStatus({ deviceIdentifier, available: false });
       });
     return () => abort.abort();
-  }, [open, deviceIdentifier, hasControls]);
+  }, [open, deviceIdentifier, hasControls, groupsEnabled]);
 
-  // Waking the default mining group cannot restart a paused container.
-  const miningCommand =
-    groups?.suspended && currentStatus?.command === "mining/start" ? "mining/resume" : currentStatus?.command;
   const commands: RowAction[] = permittedActions
-    .filter((entry) => entry.kind === "command" && entry.path === miningCommand)
+    .filter((entry) => entry.kind === "command" && entry.path === currentStatus?.command)
     .map((entry) => {
       const verb = entry.path === "mining/stop" ? "Sleep" : "Wake";
       const groupLabel = groupsEnabled === undefined ? verb : `${verb} default mining group`;

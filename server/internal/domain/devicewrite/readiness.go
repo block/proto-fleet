@@ -182,6 +182,26 @@ func requireNoRetainedContainerHandoff(ctx context.Context, q sqlc.Querier, orgI
 	return nil
 }
 
+// CurtailmentLocked reports a device that an event controls. Call it with the
+// binding locks: the stop command of the event waits for them too, so a write that
+// waited cannot start the device after that stop.
+func CurtailmentLocked(ctx context.Context, q sqlc.Querier, organizationID int64, deviceIdentifier string) (bool, error) {
+	locked, err := q.ListActiveCurtailedDevicesByOrg(ctx, sqlc.ListActiveCurtailedDevicesByOrgParams{OrgID: organizationID, DeviceIdentifier: sql.NullString{String: deviceIdentifier, Valid: true}})
+	return len(locked) > 0, err
+}
+
+// RequireNoCurtailment refuses an operator's mining change for such a container.
+func RequireNoCurtailment(ctx context.Context, q sqlc.Querier, organizationID int64, deviceIdentifier string) error {
+	locked, err := CurtailmentLocked(ctx, q, organizationID, deviceIdentifier)
+	if err != nil {
+		return fleeterror.NewInternalErrorf("failed to check for a curtailment event: %v", err)
+	}
+	if locked {
+		return fleeterror.NewFailedPreconditionError("this container is part of an active curtailment event")
+	}
+	return nil
+}
+
 // Installation writes are independent once activation has saved identity intent.
 func RequireNoPendingActivationPoolTarget(ctx context.Context, q sqlc.Querier, orgID, deviceID int64, kind string, id int64) error {
 	pending, err := q.HasPendingActivationPoolTarget(ctx, sqlc.HasPendingActivationPoolTargetParams{OrganizationID: orgID, DeviceID: deviceID, TargetKind: kind, TargetID: id})

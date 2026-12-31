@@ -52,6 +52,10 @@ const meta = {
               headers: { "Content-Type": "application/json" },
             });
           }
+          if (url.endsWith("/mininggroups.v1.MiningGroupService/GetState")) {
+            const state = { enabled: true, suspended: true, observedAt: new Date().toISOString() };
+            return new Response(JSON.stringify(state), { headers: { "Content-Type": "application/json" } });
+          }
           if (url.includes("/containers.v1.ContainerService/")) {
             if (context.parameters.containerUnavailable) {
               return new Response(JSON.stringify({ code: "unavailable", message: "Controller unavailable" }), {
@@ -109,7 +113,7 @@ export const PausedGrid: Story = {
   args: {
     container: create(ContainerSchema, {
       ...container,
-      miningGroups: create(MiningGroupObservationSchema, { supported: true, enabled: true, suspended: true }),
+      miningGroups: create(MiningGroupObservationSchema, { supported: true, enabled: true }),
     }),
   },
 };

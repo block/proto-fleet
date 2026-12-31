@@ -1,5 +1,5 @@
 import { awaitEquipmentCommand } from "./awaitEquipmentCommand";
-import { containersClient } from "@/protoFleet/api/clients";
+import { containersClient, miningGroupsClient } from "@/protoFleet/api/clients";
 
 // Native controller operations retain the existing MDK v2 menu semantics.
 // Never resolve these into module identifiers: the controller owns dispatch.
@@ -39,15 +39,13 @@ export async function requestContainerAction(
     return containersClient.getPowerTarget({ deviceIdentifier }, options);
   }
   let batchIdentifier: string;
-  if (method === "POST" && (path === "mining/start" || path === "mining/stop" || path === "mining/resume")) {
+  if (method === "POST" && (path === "mining/start" || path === "mining/stop")) {
     ({ batchIdentifier } = await containersClient.setMining(
-      {
-        deviceIdentifier,
-        mining: path !== "mining/stop",
-        ...(path === "mining/resume" && { resumeSuspended: true }),
-      },
+      { deviceIdentifier, mining: path === "mining/start" },
       options,
     ));
+  } else if (method === "POST" && path === "mining/resume") {
+    ({ batchIdentifier } = await containersClient.resumeMining({ deviceIdentifier }, options));
   } else if (method === "PUT" && path === "mining/target-power") {
     if (typeof body?.watts !== "number") throw new Error("Power target is required.");
     ({ batchIdentifier } = await containersClient.setPowerTarget(
@@ -74,6 +72,18 @@ export async function requestContainerAction(
     }
   }
   return {};
+}
+
+// Waking the default mining group of a suspended container changes that group and
+// starts nothing. Fleet's saved observation can be old, so ask the controller.
+export async function containerStartCommand(
+  deviceIdentifier: string,
+  signal?: AbortSignal,
+): Promise<"mining/start" | "mining/resume"> {
+  const groups = await miningGroupsClient.getState({ deviceIdentifier }, { signal, timeoutMs: 10_000 });
+  // Without this time, the answer is the saved state of a controller that did not respond.
+  if (!groups.observedAt) throw new Error("Mining group state is unavailable.");
+  return groups.suspended ? "mining/resume" : "mining/start";
 }
 
 export function containerMiningCommand(status: ContainerActionResponse): "mining/start" | "mining/stop" | undefined {

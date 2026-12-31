@@ -902,6 +902,13 @@ changes only the default group; isolated boards retain their individual state.
 **Resume container mining** ends a container-wide suspension. It requires the
 start-mining permission and node protocol V24. It does not change the mining state
 of a group. If the container is not suspended, the plugin sends no write.
+If the container is stopped and has mining groups, the menu reads the live state
+from the controller. It then shows the resume action or the wake action. If this read
+fails, the menu shows neither action.
+
+Fleet checks the curtailment lock when it accepts a mining command for a container, a
+tank, or a module. It checks the lock again immediately before it sends the command,
+because an event can start in between.
 
 ### Container curtailment
 

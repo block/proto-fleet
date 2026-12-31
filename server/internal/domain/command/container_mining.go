@@ -86,6 +86,7 @@ func (es *ExecutionService) executeContainerMining(ctx context.Context, deviceID
 	return es.executeContainerWrite(ctx, containerWriteScope{
 		deviceID: deviceID, orgID: orgID, siteID: payload.SiteID,
 		noun: "container", upgradeMessage: "container commands require an upgraded Fleet Node",
+		changesMining: true,
 	}, nil, func(ctx context.Context) error {
 		result, err := controller.ContainerMining(ctx, payload.Request)
 		if err == nil {

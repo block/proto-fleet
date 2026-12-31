@@ -328,7 +328,7 @@ func (q *Queries) ListContainerPlacements(ctx context.Context, orgID int64) ([]L
 
 const listContainers = `-- name: ListContainers :many
 SELECT d.id, d.device_identifier, d.site_id, d.serial_number,
- jsonb_build_object('supported',mg.observed->'supported','enabled',mg.observed->'enabled','suspended',mg.observed->'suspended',
+ jsonb_build_object('supported',mg.observed->'supported','enabled',mg.observed->'enabled',
  'observed_at',mg.observed->'observed_at','status',mg.status,
  'can_resume_deactivation',mg.operation_kind='deactivate' AND mg.status='blocked' AND mg.step IS NOT NULL) AS mining_groups,
  ha.observed_at AS ha_observed_at, ha.degraded AS ha_degraded,
