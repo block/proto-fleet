@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	"google.golang.org/grpc"
@@ -14,10 +15,11 @@ import (
 )
 
 const (
-	serverIDHeader     = "x-frigate-server-id"
-	actorHeader        = "x-frigate-actor"
-	serverUpdatePrefix = "/mdk.v2.ServerUpdateService/"
-	maintenanceMessage = "frigate is stopped for a software update"
+	serverIDHeader      = "x-frigate-server-id"
+	actorHeader         = "x-frigate-actor"
+	authorizationHeader = "authorization"
+	serverUpdatePrefix  = "/mdk.v2.ServerUpdateService/"
+	maintenanceMessage  = "frigate is stopped for a software update"
 )
 
 // serverUpdateAPI is one fake instance's ServerUpdateService. It delegates all
@@ -47,6 +49,16 @@ func (a *serverUpdateAPI) scoped(ctx context.Context) string {
 	return a.self
 }
 
+// bearerToken is the token of the call's "authorization: Bearer <token>"
+// header, or "" when the call has none.
+func bearerToken(ctx context.Context) string {
+	scheme, token, ok := strings.Cut(headerValue(ctx, authorizationHeader), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
 func (a *serverUpdateAPI) actor(ctx context.Context) string {
 	if actor := headerValue(ctx, actorHeader); actor != "" {
 		return actor
@@ -55,11 +67,11 @@ func (a *serverUpdateAPI) actor(ctx context.Context) string {
 }
 
 func (a *serverUpdateAPI) GetServerUpdateSupport(ctx context.Context, _ *mdk.GetServerUpdateSupportRequest) (*mdk.GetServerUpdateSupportResponse, error) {
-	return a.sim.supportFor(a.scoped(ctx))
+	return a.sim.supportFor(a.scoped(ctx), bearerToken(ctx))
 }
 
 func (a *serverUpdateAPI) BeginServerUpdateStage(ctx context.Context, in *mdk.BeginServerUpdateStageRequest) (*mdk.BeginServerUpdateStageResponse, error) {
-	return a.sim.beginStage(in.GetManifest(), a.scoped(ctx))
+	return a.sim.beginStage(in.GetManifest(), a.scoped(ctx), bearerToken(ctx))
 }
 
 func (a *serverUpdateAPI) AppendServerUpdateStage(ctx context.Context, in *mdk.AppendServerUpdateStageRequest) (*mdk.AppendServerUpdateStageResponse, error) {
@@ -67,7 +79,7 @@ func (a *serverUpdateAPI) AppendServerUpdateStage(ctx context.Context, in *mdk.A
 }
 
 func (a *serverUpdateAPI) CommitServerUpdateStage(ctx context.Context, in *mdk.CommitServerUpdateStageRequest) (*mdk.CommitServerUpdateStageResponse, error) {
-	return a.sim.commitStage(a.scoped(ctx), in.GetJobId(), in.GetManifestSha256())
+	return a.sim.commitStage(a.scoped(ctx), in.GetJobId(), in.GetManifestSha256(), bearerToken(ctx))
 }
 
 func (a *serverUpdateAPI) AbortServerUpdateStage(ctx context.Context, in *mdk.AbortServerUpdateStageRequest) (*mdk.AbortServerUpdateStageResponse, error) {
@@ -84,7 +96,8 @@ func (a *serverUpdateAPI) StageServerUpdate(stream mdk.ServerUpdateService_Stage
 		return status.Error(codes.InvalidArgument, "first server update message must contain the manifest")
 	}
 	manifest := first.GetManifest()
-	progress, err := a.sim.beginStage(manifest, a.self)
+	bearer := bearerToken(stream.Context())
+	progress, err := a.sim.beginStage(manifest, a.self, bearer)
 	if err != nil {
 		return err
 	}
@@ -105,7 +118,7 @@ func (a *serverUpdateAPI) StageServerUpdate(stream mdk.ServerUpdateService_Stage
 		}
 		progress = &mdk.BeginServerUpdateStageResponse{NextOffset: appended.GetNextOffset(), ManifestSha256: fingerprint}
 	}
-	committed, err := a.sim.commitStage(instance, manifest.GetJobId(), fingerprint)
+	committed, err := a.sim.commitStage(instance, manifest.GetJobId(), fingerprint, bearer)
 	if err != nil {
 		return err
 	}

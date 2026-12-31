@@ -72,15 +72,16 @@ func finalObservation(ro sdk.FrigateRollout) bool {
 // unless the answer is final (see finalObservation).
 func (s *Service) applyRollout(ctx context.Context, id uuid.UUID, obs rolloutObservation) (sqlc.FrigateUpdateJob, error) {
 	var before sqlc.FrigateUpdateJob
+	var kind PackageKind
 	after, err := db.WithTransaction(ctx, s.conn, func(q sqlc.Querier) (sqlc.FrigateUpdateJob, error) {
-		cur, err := q.LockFrigateUpdateJob(ctx, id)
+		cur, k, err := lockJob(ctx, q, id)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return sqlc.FrigateUpdateJob{}, fleeterror.NewNotFoundError("update not found")
 			}
 			return sqlc.FrigateUpdateJob{}, err
 		}
-		before = cur
+		before, kind = cur, k
 		if isTerminal(cur) {
 			return cur, nil
 		}
@@ -142,12 +143,13 @@ func (s *Service) applyRollout(ctx context.Context, id uuid.UUID, obs rolloutObs
 				return sqlc.FrigateUpdateJob{}, err
 			}
 		}
-		return q.LockFrigateUpdateJob(ctx, id)
+		after, _, err := lockJob(ctx, q, id)
+		return after, err
 	})
 	if err != nil {
 		return sqlc.FrigateUpdateJob{}, err
 	}
-	s.logTransition(ctx, before, after)
+	s.logTransition(ctx, before, after, kind)
 	if isTerminal(after) {
 		s.forget(id)
 	}

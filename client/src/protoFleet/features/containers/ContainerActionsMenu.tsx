@@ -10,7 +10,7 @@ import {
 import ContainerRenameDialog from "./ContainerRenameDialog";
 import ContainerSiteDialog from "./ContainerSiteDialog";
 import ContainerUnpairDialog from "./ContainerUnpairDialog";
-import { FRIGATE_UPDATE_PERMISSION } from "./frigateUpdate";
+import { FRIGATE_UPDATE_PERMISSION, UPDATABLE_KIND_RULES, UPDATABLE_KINDS, type UpdatableKind } from "./frigateUpdate";
 import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import MiningGroupsDialog from "./MiningGroupsDialog";
@@ -77,7 +77,7 @@ export default function ContainerActionsMenu({
   const [action, setAction] = useState<ContainerAction>();
   const [unpairOpen, setUnpairOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
-  const [frigateUpdateOpen, setFrigateUpdateOpen] = useState(false);
+  const [frigateUpdateKind, setFrigateUpdateKind] = useState<UpdatableKind>();
   const [open, setOpen] = useState(false);
   const [assigningSite, setAssigningSite] = useState(false);
   const [status, setStatus] = useState<{
@@ -215,12 +215,14 @@ export default function ContainerActionsMenu({
 
   // Updating the controllers' software is its own permission, independent of miner access.
   if (permissions.includes(FRIGATE_UPDATE_PERMISSION))
-    actions.push({
-      label: "Update controller software",
-      icon: <Download />,
-      showGroupDivider: true,
-      onClick: () => setFrigateUpdateOpen(true),
-    });
+    actions.push(
+      ...UPDATABLE_KINDS.map((kind, index) => ({
+        label: `Update ${UPDATABLE_KIND_RULES[kind].noun}`,
+        icon: <Download />,
+        showGroupDivider: index === 0,
+        onClick: () => setFrigateUpdateKind(kind),
+      })),
+    );
 
   // Fleet checks the same permission at the container's site before the write.
   if (permissions.includes("miner:read") && hasActionPermissions(settingsActions.rename))
@@ -328,8 +330,8 @@ export default function ContainerActionsMenu({
                 pushToast({
                   message:
                     component === PSU_FIRMWARE_COMPONENT
-                      ? "PSU firmware update queued. PSU progress is available in module details."
-                      : "Hashboard firmware update queued. Board progress is available in module details.",
+                      ? "PSU firmware update queued. Activity shows the result when the update is complete."
+                      : "Hashboard firmware update queued. To see the progress of each board, expand the container's modules in Fleet, Miners.",
                   status: STATUSES.success,
                 }),
               onError: (message) => pushToast({ message, status: STATUSES.error }),
@@ -364,11 +366,12 @@ export default function ContainerActionsMenu({
           onClose={() => setAction(undefined)}
         />
       ) : null}
-      {frigateUpdateOpen && permissions.includes(FRIGATE_UPDATE_PERMISSION) ? (
+      {frigateUpdateKind !== undefined && permissions.includes(FRIGATE_UPDATE_PERMISSION) ? (
         <FrigateUpdateDialog
-          key={deviceIdentifier}
+          key={`${deviceIdentifier}:${frigateUpdateKind}`}
           container={container}
-          onClose={() => setFrigateUpdateOpen(false)}
+          kind={frigateUpdateKind}
+          onClose={() => setFrigateUpdateKind(undefined)}
           onStarted={onFrigateUpdateStarted}
         />
       ) : null}
