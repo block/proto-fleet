@@ -131,6 +131,8 @@ message Container {
  bool can_read_controller_logs = 27;
  // The caller can read the controller audit trail at the container site.
  bool can_read_controller_audit = 28;
+ // The caller can rename the container at its current site.
+ bool can_rename = 29;
  // Latest accepted board inventory without physical placement.
  repeated UnlocatedHashboard unlocated_boards = 23;
  // Missing or stale HA evidence must be shown as degraded redundancy.

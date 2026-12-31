@@ -206,18 +206,27 @@ describe("container command dispatch", () => {
     expect(screen.queryByRole("button", { name: "Change site" })).not.toBeInTheDocument();
   });
 
-  it("offers Rename only with the rename permission", async () => {
-    renderMenu();
+  it("offers Rename with a site-scoped capability and no org-wide grant", async () => {
+    state.permissions = [];
+    renderMenu({ canRename: true });
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-
-    state.permissions = [...state.permissions, "miner:rename"];
-    renderMenu();
-    fireEvent.click(screen.getAllByRole("button", { name: "Actions for Container 1" })[1]);
     fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
     expect(await screen.findByText("Rename container")).toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue("Container 1");
+    expect(statusRequest).not.toHaveBeenCalled();
+  });
+
+  it("hides Rename when the current site denies an org-wide rename grant", () => {
+    state.permissions = ["miner:read", "miner:rename"];
+    renderMenu({ canRename: false });
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+  });
+
+  it("hides Rename by default when canRename is false", () => {
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
   });
 
   it("hides Update controller software without the software update permission", () => {

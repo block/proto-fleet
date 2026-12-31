@@ -105,6 +105,7 @@ func (h *Handler) ListInventory(ctx context.Context, req *connect.Request[pb.Lis
 	for _, item := range result.Items {
 		if container := item.GetContainer(); container != nil {
 			container.CanAssignSite = containers.CanAssignSite(ctx, container)
+			container.CanRename = containers.CanRename(ctx, container)
 		}
 	}
 	return connect.NewResponse(result), nil
