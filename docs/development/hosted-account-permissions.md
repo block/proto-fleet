@@ -125,7 +125,10 @@ Managing configurations and applying them are separate permissions. Creating an
 unassigned configuration does not change equipment. Editing an assigned
 configuration requires review and Change pools authority for every affected
 target. Allocation follows the [default pool rules](pool-defaults.md) and does
-not grant Change pools. For manual changes, Fleet checks the initiating user's
+not grant Change pools. Hosts need `pool:manage` to transfer saved configurations
+and their reusable passwords at allocation or with **Sync pool configurations**.
+Sync requires host allocation authority and a current direct allocation.
+For manual changes, Fleet checks the initiating user's
 team permissions and current equipment ownership at confirmation and before
 each device write.
 

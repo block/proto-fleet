@@ -80,7 +80,8 @@ const AccountAssets = ({
   const assigning = mode === "assign";
   const isPicker = !!onDismiss;
   const { account, client, readOnly = false } = useRequiredAccountScope();
-  const canReturnToDefault = hasMiningGroupPermissions(usePermissions(), "pools") && account.depth === 0;
+  const permissions = usePermissions();
+  const canReturnToDefault = hasMiningGroupPermissions(permissions, "pools") && account.depth === 0;
   const inputId = useId();
   const [allocating, setAllocating] = useState(false);
   const fleetView = !child && !assigning && account.depth > 0;
@@ -364,8 +365,13 @@ const AccountAssets = ({
   const canAllocate =
     assigning && selectedAssets.length > 0 && selectedAssets.every(isAssetAssignable) && hasAssignmentTarget;
   const canRecall = !assigning && recallable;
+  const canManagePools = account.depth === 0 && permissions.includes("pool:manage");
+  const canSync = canRecall && canManagePools && selectedAssets.every((asset) => asset.canSyncPools);
   const childLabel = account.depth === 0 ? "client" : "subclient";
-  let selectionHint = "";
+  let selectionHint =
+    canRecall && canManagePools && !canSync
+      ? "To sync pools, select equipment held directly by one active client. All boards in a module must qualify."
+      : "";
   if (editable && selected.length > 0 && !canAllocate && !canRecall) {
     if (assigning) {
       selectionHint = hasAssignmentTarget
@@ -430,7 +436,13 @@ const AccountAssets = ({
   const reviewingAssignment =
     review?.intent === AssetAssignmentIntent.ASSIGN ||
     review?.intent === AssetAssignmentIntent.ASSIGN_KEEP_POOLS_IF_NO_DEFAULT;
-  const reviewAction = reviewingAssignment ? "Allocate" : "Recall";
+  const syncingPools = review?.intent === AssetAssignmentIntent.SYNC_ALLOCATED_POOLS;
+  const validReview =
+    !!review &&
+    !!reviewTarget &&
+    (review.intent === AssetAssignmentIntent.RECALL || !reviewTarget.suspended) &&
+    (!syncingPools || canSync);
+  const reviewAction = reviewingAssignment ? "Allocate" : syncingPools ? "Sync pools for" : "Recall";
   const configurableColumns = useMemo(
     () => columnPreferences.columns.filter((column) => column.id !== "assignedAccount" || showAssignment),
     [columnPreferences.columns, showAssignment],
@@ -730,6 +742,21 @@ const AccountAssets = ({
                     onClick={reviewAssignment}
                   />
                 ) : null}
+                {canSync ? (
+                  <Button
+                    variant="secondary"
+                    className="bg-grayscale-white-10! text-grayscale-white-90!"
+                    disabled={readOnly || child?.suspended}
+                    text="Sync pool configurations"
+                    onClick={() =>
+                      setReview({
+                        intent: AssetAssignmentIntent.SYNC_ALLOCATED_POOLS,
+                        childId: recallChild,
+                        assets: selectedAssets,
+                      })
+                    }
+                  />
+                ) : null}
                 {canRecall ? (
                   <Button
                     variant="secondary"
@@ -1009,14 +1036,15 @@ const AccountAssets = ({
           presentation="dialog"
           title={`${reviewAction} ${countLabel(review.assets.length)}?`}
           confirm={`${reviewAction} ${countLabel(review.assets.length)}`}
-          valid={reviewTarget ? review.intent === AssetAssignmentIntent.RECALL || !reviewTarget.suspended : false}
+          valid={validReview}
           onDismiss={() => setReview(null)}
           onSubmit={async (current) => {
             if (assignmentPending.current) return;
             assignmentPending.current = true;
             try {
+              let result;
               try {
-                await client.assignAccountAssets({
+                result = await client.assignAccountAssets({
                   accountId: account.accountId,
                   childAccountId: review.childId,
                   intent: review.intent,
@@ -1033,7 +1061,19 @@ const AccountAssets = ({
                 throw error;
               }
               if (!current()) return;
-              if (!reviewingAssignment && canReturnToDefault) {
+              if (syncingPools) {
+                const { syncedPoolTargets: synced, skippedPoolTargets: skipped } = result;
+                pushToast({
+                  message: synced
+                    ? `Pool sync complete. Synced ${synced}. Skipped ${skipped}.`
+                    : "No new configurations to sync. The assets are already linked or have no matching saved configuration.",
+                  status: STATUSES.success,
+                });
+                setConflictNotice("");
+                refresh();
+                return;
+              }
+              if (review.intent === AssetAssignmentIntent.RECALL && canReturnToDefault) {
                 const recalledBoards = review.assets.flatMap((asset) => {
                   if (asset.kind === MiningAssetKind.HASHBOARD) return [asset.id];
                   if (asset.kind === MiningAssetKind.MODULE) return asset.boards.map((board) => board.id);
@@ -1055,7 +1095,18 @@ const AccountAssets = ({
             }
           }}
         >
-          {reviewingAssignment ? (
+          {syncingPools ? (
+            <>
+              <p>
+                Copy the host configurations kept at allocation to {reviewTarget?.name} and link them to these assets.
+                Fleet skips assets without a matching saved configuration or with a newer assignment.
+              </p>
+              <p>
+                Fleet does not recall assets or change device settings. The client can reuse saved passwords. Fleet
+                reuses unchanged copies and leaves the client’s default unchanged.
+              </p>
+            </>
+          ) : reviewingAssignment ? (
             <>
               {account.depth === 0 ? null : <p>Allocate the selected assets from {account.name}.</p>}
               {child ? (
@@ -1088,7 +1139,7 @@ const AccountAssets = ({
               Only the boards in the reviewed modules are included. New or replacement boards are excluded.
             </p>
           ) : null}
-          {reviewingAssignment && account.depth === 0 ? (
+          {syncingPools ? null : reviewingAssignment && account.depth === 0 ? (
             review.childId ? (
               <AllocationPoolOption intent={review.intent} onChange={(intent) => setReview({ ...review, intent })} />
             ) : null

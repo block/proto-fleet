@@ -57,13 +57,18 @@ func TestAssignRequestFromDiscrepancyScope(t *testing.T) {
 func TestAssignRequestKeepDevicePoolsScope(t *testing.T) {
 	req := &pb.AssignAccountAssetsRequest{
 		AccountId: uuid.NewString(), ChildAccountId: uuid.NewString(),
-		Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT,
 		Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: 1}},
 	}
-	require.NoError(t, protovalidate.Validate(req))
-	req.FromDiscrepancy = true
-	require.Error(t, protovalidate.Validate(req), "a preservation request cannot confirm a recall")
-	req.FromDiscrepancy = false
+	for _, intent := range []pb.AssetAssignmentIntent{
+		pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT,
+		pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS,
+	} {
+		req.Intent = intent
+		require.NoError(t, protovalidate.Validate(req))
+		req.FromDiscrepancy = true
+		require.Error(t, protovalidate.Validate(req))
+		req.FromDiscrepancy = false
+	}
 	req.Intent = pb.AssetAssignmentIntent(999)
 	require.Error(t, protovalidate.Validate(req), "unsupported allocation intents must fail closed")
 }

@@ -404,10 +404,7 @@ test("recover a lost confirmation after closing and reloading without submitting
   expect(mock.workspace.unexpected).toEqual([]);
 });
 
-test("device readings continue after a failed controller batch and open reported settings", async ({
-  context,
-  page,
-}) => {
+test("clients can save reported pools after a failed controller batch", async ({ context, page, isMobile }) => {
   const mock = await mockPoolConfigurations(context);
   await context.route(/\/ListAccountAssets$/, (route) =>
     route.fulfill({
@@ -451,7 +448,10 @@ test("device readings continue after a failed controller batch and open reported
               ? {
                   state: "device_configuration",
                   readbackAvailable: true,
-                  reported: [{ url: "stratum+tcp://device.example:3333", username: "device.worker" }],
+                  reported: [
+                    { url: "stratum+tcp://device.example:3333", username: "device.worker" },
+                    { url: "stratum+tcp://backup.example:3333", username: "backup.worker", priority: 1 },
+                  ],
                 }
               : { state: "unavailable", resultCode: "check_unavailable" },
         })),
@@ -459,7 +459,9 @@ test("device readings continue after a failed controller batch and open reported
     });
   });
   await page.goto(`/accounts/${clientA}/assets`);
-  await expect(page.getByRole("button", { name: "Device configuration", exact: true })).toBeVisible();
+  const devicePool = page.getByRole("button", { name: "device.example:3333", exact: true });
+  await expect(devicePool).toBeVisible();
+  await expect(page.getByText("device.worker", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Unavailable", exact: true })).toHaveCount(5);
   expect(batches).toEqual([
     {
@@ -479,10 +481,33 @@ test("device readings continue after a failed controller batch and open reported
       ],
     },
   ]);
-  await page.getByRole("button", { name: "Device configuration", exact: true }).click();
+  await devicePool.click();
   const dialog = page.getByRole("dialog", { name: "Pool configuration", exact: true });
   await expect(dialog).toContainText("device.worker");
   await expect(dialog).toContainText("stratum+tcp://device.example:3333");
+  await expect(dialog).toContainText("backup.worker");
+  await dialog.getByRole("button", { name: "Save to library" }).click();
+  const editor = new NewPoolModalPage(page, isMobile);
+  await editor.inputPoolName("Client pools");
+  await editor.clickSaveNewPool();
+  expect(mock.calls.filter(({ method }) => method === "CreateConfiguration").map(({ body }) => body)).toEqual([
+    {
+      accountId: clientA,
+      configuration: {
+        name: "Client pools",
+        pools: [
+          { url: "stratum+tcp://device.example:3333", username: "device.worker", password: "" },
+          { url: "stratum+tcp://backup.example:3333", username: "backup.worker", password: "" },
+        ],
+      },
+    },
+  ]);
+  expect(mock.calls.some(({ method }) => ["ReviewAssignment", "ConfirmReview"].includes(method))).toBe(false);
+  await page.goto(`/accounts/${clientA}/pools`);
+  const library = new SettingsPoolsPage(page, isMobile);
+  await library.validatePoolEntryByUniqueName("Client pools", "stratum+tcp://device.example:3333", "device.worker");
+  await library.editConfiguration("Client pools");
+  await editor.validatePoolModalOpened();
   expect(mock.calls.filter(({ method }) => method === "CheckConfiguration")).toEqual([]);
   expect(mock.workspace.unexpected).toEqual([]);
 });

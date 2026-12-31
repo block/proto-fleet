@@ -5,7 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/netip"
+	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
@@ -138,14 +142,9 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 						}
 					}
 					if configID == "" {
-						pools, readErr := miner.GetMiningPools(ctx)
-						if readErr == nil {
-							result.ReadbackAvailable = true
-							for _, pool := range pools {
-								result.Reported = append(result.Reported, poolconfigurations.PoolReading{Priority: pool.Priority, URL: pool.URL, Username: pool.Username})
-							}
-							slices.SortFunc(result.Reported, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
-						}
+						readback := readCurrentPoolStack(ctx, miner, target.DeviceID, commonpb.DeviceClass(runtime.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER)
+						result.Reported, result.ReadbackAvailable = readback.Pools, readback.Available
+						result.UnsupportedPoolSettings = readback.UnsupportedPoolSettings
 					} else {
 						result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
 						result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
@@ -180,13 +179,14 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 						if len(visible) != 1 {
 							return nil
 						}
-						readback = readCurrentPoolStack(ctx, miner)
+						readback = readCurrentPoolStack(ctx, miner, target.DeviceID, true)
 						inheritedContainerPools = readback.Available
 					}
 					result.Reported, result.ReadbackAvailable = readback.Pools, readback.Available
+					result.UnsupportedPoolSettings = readback.UnsupportedPoolSettings
 				} else {
 					result.State, result.ResultCode, result.Reported = CheckBoardPools(observed, boards[0].MacAddress, result.Expected)
-					result.ReadbackAvailable = result.State != resultUnverified
+					result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
 				}
 				return nil
 			})
@@ -233,10 +233,8 @@ func CheckBoardPools(observed sdk.MiningGroupResult, mac string, expected []pool
 	if !readback.Available {
 		return resultUnverified, codeReadbackUnavailable, nil
 	}
-	if !readback.matches(expected) {
-		return resultDifferent, codeSettingsDiffer, readback.Pools
-	}
-	return resultVerified, "", readback.Pools
+	state, code := readback.compare(expected)
+	return state, code, readback.Pools
 }
 
 type boardPoolReadback struct {
@@ -245,8 +243,78 @@ type boardPoolReadback struct {
 	UnsupportedPoolSettings bool
 }
 
-func (r boardPoolReadback) matches(expected []poolconfigurations.PoolReading) bool {
-	return r.Available && !r.UnsupportedPoolSettings && slices.Equal(r.Pools, expected)
+// A visible mismatch is definitive. A shortened URL can never prove a match.
+func (r boardPoolReadback) compare(expected []poolconfigurations.PoolReading) (string, string) {
+	if r.UnsupportedPoolSettings || len(r.Pools) != len(expected) {
+		return resultDifferent, codeSettingsDiffer
+	}
+	redacted := false
+	for i, pool := range r.Pools {
+		want := expected[i]
+		if pool.Priority != want.Priority || pool.Username != want.Username {
+			return resultDifferent, codeSettingsDiffer
+		}
+		if pool.URLRedacted {
+			redacted = true
+			if visiblePoolEndpointDiffers(pool.URL, want.URL) {
+				return resultDifferent, codeSettingsDiffer
+			}
+		} else if pool.URL != want.URL {
+			return resultDifferent, codeSettingsDiffer
+		}
+	}
+	if redacted {
+		return resultUnverified, codeReadbackUnavailable
+	}
+	return resultVerified, ""
+}
+
+// CT1 can omit the scheme or port. Compare only components present on both sides.
+func visiblePoolEndpointDiffers(reported, expected string) bool {
+	got, ok := parsePoolEndpoint(reported)
+	if !ok {
+		return false
+	}
+	want, ok := parsePoolEndpoint(expected)
+	if !ok {
+		return false
+	}
+	return got.host != want.host ||
+		(got.scheme != "" && want.scheme != "" && got.scheme != want.scheme) ||
+		(got.port != 0 && want.port != 0 && got.port != want.port)
+}
+
+type poolEndpoint struct {
+	scheme, host string
+	port         uint64
+}
+
+func parsePoolEndpoint(raw string) (poolEndpoint, bool) {
+	if !strings.Contains(raw, "://") {
+		raw = "//" + raw // Parse host:port without assuming a protocol.
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return poolEndpoint{}, false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if strings.HasPrefix(u.Host, "[") {
+		addr, err := netip.ParseAddr(u.Hostname())
+		if err != nil || !addr.Is6() {
+			return poolEndpoint{}, false
+		}
+		host = addr.String()
+	} else if host == "" || strings.Contains(host, ":") {
+		return poolEndpoint{}, false
+	}
+	endpoint := poolEndpoint{scheme: u.Scheme, host: host}
+	if port := u.Port(); port != "" {
+		endpoint.port, err = strconv.ParseUint(port, 10, 16)
+		if err != nil || endpoint.port == 0 {
+			return poolEndpoint{}, false
+		}
+	}
+	return endpoint, true
 }
 
 func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolReadback {
@@ -268,7 +336,7 @@ func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolRea
 			// Preserve all readable settings for display, even when the firmware policy
 			// cannot represent an ordered configuration for verification.
 			result.UnsupportedPoolSettings = result.UnsupportedPoolSettings || !pool.Enabled || pool.ShareWeight != nil
-			result.Pools = append(result.Pools, poolconfigurations.PoolReading{Priority: pool.Priority, URL: pool.URL, Username: pool.Username})
+			result.Pools = append(result.Pools, poolconfigurations.PoolReading{Priority: pool.Priority, URL: pool.URL, URLRedacted: pool.URLRedacted, Username: pool.Username})
 		}
 	}
 	slices.SortFunc(result.Pools, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })

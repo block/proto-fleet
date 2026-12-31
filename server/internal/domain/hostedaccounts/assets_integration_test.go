@@ -107,7 +107,8 @@ func (f fixture) allocate(t *testing.T, actor int64, parent, child string, inten
 			}
 		}
 	}
-	return f.svc.AssignAssets(t.Context(), actor, f.org, &pb.AssignAccountAssetsRequest{AccountId: parent, ChildAccountId: child, Intent: intent, Assets: assets})
+	_, assignErr := f.svc.AssignAssets(t.Context(), actor, f.org, &pb.AssignAccountAssetsRequest{AccountId: parent, ChildAccountId: child, Intent: intent, Assets: assets})
+	return assignErr
 }
 func TestAccountMiningMixedLeavesAllocationCoverageAndRecall(t *testing.T) {
 	f := setup(t)
@@ -137,6 +138,7 @@ func TestAccountMiningMixedLeavesAllocationCoverageAndRecall(t *testing.T) {
 	require.NoError(t, err)
 	for _, asset := range rootRows.Assets {
 		require.Equal(t, client.AccountID, asset.OwnerAccountId, "host sees customer owner, not subclient identity")
+		require.Equal(t, asset.Kind == pb.MiningAssetKind_MINING_ASSET_KIND_MINER, asset.CanSyncPools, "only the miner is held directly by the client")
 	}
 	// A stale leaf aborts every mutation and emits no success audit.
 	var before, after int
@@ -255,7 +257,8 @@ func TestAccountMiningAssignmentRechecksConcurrentModuleRetirement(t *testing.T)
 	require.NoError(t, err)
 	result := make(chan error, 1)
 	go func() {
-		result <- f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{snapshot}})
+		_, assignErr := f.svc.AssignAssets(t.Context(), f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{snapshot}})
+		result <- assignErr
 	}()
 	require.Eventually(t, func() bool {
 		var blocked bool
@@ -289,7 +292,10 @@ func TestAccountMiningAssignmentRechecksConcurrentSiteMove(t *testing.T) {
 	require.NoError(t, err)
 	request := &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{selected(5, miner, 0)}}
 	result := make(chan error, 1)
-	go func() { result <- f.svc.AssignAssets(t.Context(), f.host, f.org, request) }()
+	go func() {
+		_, assignErr := f.svc.AssignAssets(t.Context(), f.host, f.org, request)
+		result <- assignErr
+	}()
 	select {
 	case err := <-result:
 		t.Fatalf("assignment returned before the site move finished: %v", err)
@@ -344,7 +350,7 @@ func TestAccountMiningRootRequiresPhysicalReadAuthority(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	err = f.svc.AssignAssets(ctx, f.user, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{selected(5, miner, 0)}})
+	_, err = f.svc.AssignAssets(ctx, f.user, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{selected(5, miner, 0)}})
 	require.ErrorContains(t, err, "selected assets changed", "physical read authority must be checked before contended device admission")
 }
 func TestAccountMiningTypedPersistenceAndSubclientDirectFilter(t *testing.T) {
@@ -586,7 +592,8 @@ func TestAccountMiningRejectsUnauthorizedSelectionBeforePhysicalLocks(t *testing
 			defer cancel()
 			result := make(chan error, 1)
 			go func() {
-				result <- f.svc.AssignAssets(ctx, f.user, f.org, &pb.AssignAccountAssetsRequest{AccountId: client.AccountID, ChildAccountId: child.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{selected(5, own, 1), selected(kind, foreign, 1)}})
+				_, assignErr := f.svc.AssignAssets(ctx, f.user, f.org, &pb.AssignAccountAssetsRequest{AccountId: client.AccountID, ChildAccountId: child.AccountID, Intent: 1, Assets: []*pb.MiningAssetSelection{selected(5, own, 1), selected(kind, foreign, 1)}})
+				result <- assignErr
 			}()
 			select {
 			case err := <-result:

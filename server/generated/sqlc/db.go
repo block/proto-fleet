@@ -81,6 +81,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.adminTerminateCurtailmentEventStmt, err = db.PrepareContext(ctx, adminTerminateCurtailmentEvent); err != nil {
 		return nil, fmt.Errorf("error preparing query AdminTerminateCurtailmentEvent: %w", err)
 	}
+	if q.adoptAllocatedPoolCopyStmt, err = db.PrepareContext(ctx, adoptAllocatedPoolCopy); err != nil {
+		return nil, fmt.Errorf("error preparing query AdoptAllocatedPoolCopy: %w", err)
+	}
 	if q.adoptLegacyPoolBoardAssignmentsStmt, err = db.PrepareContext(ctx, adoptLegacyPoolBoardAssignments); err != nil {
 		return nil, fmt.Errorf("error preparing query AdoptLegacyPoolBoardAssignments: %w", err)
 	}
@@ -815,6 +818,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.deleteUndispatchedDirectAttemptStmt, err = db.PrepareContext(ctx, deleteUndispatchedDirectAttempt); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteUndispatchedDirectAttempt: %w", err)
+	}
+	if q.detachAllocationPoolCopyStmt, err = db.PrepareContext(ctx, detachAllocationPoolCopy); err != nil {
+		return nil, fmt.Errorf("error preparing query DetachAllocationPoolCopy: %w", err)
 	}
 	if q.deviceHasActiveCloudPairingStmt, err = db.PrepareContext(ctx, deviceHasActiveCloudPairing); err != nil {
 		return nil, fmt.Errorf("error preparing query DeviceHasActiveCloudPairing: %w", err)
@@ -2169,6 +2175,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listAlertRuleConfigsStmt, err = db.PrepareContext(ctx, listAlertRuleConfigs); err != nil {
 		return nil, fmt.Errorf("error preparing query ListAlertRuleConfigs: %w", err)
 	}
+	if q.listAllocationPoolSourcesStmt, err = db.PrepareContext(ctx, listAllocationPoolSources); err != nil {
+		return nil, fmt.Errorf("error preparing query ListAllocationPoolSources: %w", err)
+	}
 	if q.listApiKeysByOrganizationStmt, err = db.PrepareContext(ctx, listApiKeysByOrganization); err != nil {
 		return nil, fmt.Errorf("error preparing query ListApiKeysByOrganization: %w", err)
 	}
@@ -3152,6 +3161,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.lockPoolConfigurationReviewStmt, err = db.PrepareContext(ctx, lockPoolConfigurationReview); err != nil {
 		return nil, fmt.Errorf("error preparing query LockPoolConfigurationReview: %w", err)
+	}
+	if q.lockPoolConfigurationWriterStmt, err = db.PrepareContext(ctx, lockPoolConfigurationWriter); err != nil {
+		return nil, fmt.Errorf("error preparing query LockPoolConfigurationWriter: %w", err)
 	}
 	if q.lockPoolEquipmentOrganizationStmt, err = db.PrepareContext(ctx, lockPoolEquipmentOrganization); err != nil {
 		return nil, fmt.Errorf("error preparing query LockPoolEquipmentOrganization: %w", err)
@@ -4322,6 +4334,11 @@ func (q *Queries) Close() error {
 	if q.adminTerminateCurtailmentEventStmt != nil {
 		if cerr := q.adminTerminateCurtailmentEventStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing adminTerminateCurtailmentEventStmt: %w", cerr)
+		}
+	}
+	if q.adoptAllocatedPoolCopyStmt != nil {
+		if cerr := q.adoptAllocatedPoolCopyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing adoptAllocatedPoolCopyStmt: %w", cerr)
 		}
 	}
 	if q.adoptLegacyPoolBoardAssignmentsStmt != nil {
@@ -5547,6 +5564,11 @@ func (q *Queries) Close() error {
 	if q.deleteUndispatchedDirectAttemptStmt != nil {
 		if cerr := q.deleteUndispatchedDirectAttemptStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteUndispatchedDirectAttemptStmt: %w", cerr)
+		}
+	}
+	if q.detachAllocationPoolCopyStmt != nil {
+		if cerr := q.detachAllocationPoolCopyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing detachAllocationPoolCopyStmt: %w", cerr)
 		}
 	}
 	if q.deviceHasActiveCloudPairingStmt != nil {
@@ -7804,6 +7826,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listAlertRuleConfigsStmt: %w", cerr)
 		}
 	}
+	if q.listAllocationPoolSourcesStmt != nil {
+		if cerr := q.listAllocationPoolSourcesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listAllocationPoolSourcesStmt: %w", cerr)
+		}
+	}
 	if q.listApiKeysByOrganizationStmt != nil {
 		if cerr := q.listApiKeysByOrganizationStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listApiKeysByOrganizationStmt: %w", cerr)
@@ -9442,6 +9469,11 @@ func (q *Queries) Close() error {
 	if q.lockPoolConfigurationReviewStmt != nil {
 		if cerr := q.lockPoolConfigurationReviewStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockPoolConfigurationReviewStmt: %w", cerr)
+		}
+	}
+	if q.lockPoolConfigurationWriterStmt != nil {
+		if cerr := q.lockPoolConfigurationWriterStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockPoolConfigurationWriterStmt: %w", cerr)
 		}
 	}
 	if q.lockPoolEquipmentOrganizationStmt != nil {
@@ -11287,6 +11319,7 @@ type Queries struct {
 	adjustReportingFactSiteStmt                                 *sql.Stmt
 	adminResetUserPasswordStmt                                  *sql.Stmt
 	adminTerminateCurtailmentEventStmt                          *sql.Stmt
+	adoptAllocatedPoolCopyStmt                                  *sql.Stmt
 	adoptLegacyPoolBoardAssignmentsStmt                         *sql.Stmt
 	adoptPoolConfigurationAssignmentStmt                        *sql.Stmt
 	adoptPoolGroupIntentStmt                                    *sql.Stmt
@@ -11532,6 +11565,7 @@ type Queries struct {
 	deleteScheduleTargetsStmt                                   *sql.Stmt
 	deleteUnappliedHashboardPoolIntentsStmt                     *sql.Stmt
 	deleteUndispatchedDirectAttemptStmt                         *sql.Stmt
+	detachAllocationPoolCopyStmt                                *sql.Stmt
 	deviceHasActiveCloudPairingStmt                             *sql.Stmt
 	deviceHasActivePairingStmt                                  *sql.Stmt
 	deviceHasRevokedFleetNodeStatusStmt                         *sql.Stmt
@@ -11983,6 +12017,7 @@ type Queries struct {
 	listAlertMaintenanceWindowsStmt                             *sql.Stmt
 	listAlertRoutePoliciesStmt                                  *sql.Stmt
 	listAlertRuleConfigsStmt                                    *sql.Stmt
+	listAllocationPoolSourcesStmt                               *sql.Stmt
 	listApiKeysByOrganizationStmt                               *sql.Stmt
 	listAssignmentsForRoleStmt                                  *sql.Stmt
 	listAssignmentsForUserStmt                                  *sql.Stmt
@@ -12311,6 +12346,7 @@ type Queries struct {
 	lockPoolConfigurationStmt                                   *sql.Stmt
 	lockPoolConfigurationImportOrganizationStmt                 *sql.Stmt
 	lockPoolConfigurationReviewStmt                             *sql.Stmt
+	lockPoolConfigurationWriterStmt                             *sql.Stmt
 	lockPoolEquipmentOrganizationStmt                           *sql.Stmt
 	lockQueuedDeviceWriteStmt                                   *sql.Stmt
 	lockRackPlacementForWriteStmt                               *sql.Stmt
@@ -12693,6 +12729,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		adjustReportingFactSiteStmt:                                 q.adjustReportingFactSiteStmt,
 		adminResetUserPasswordStmt:                                  q.adminResetUserPasswordStmt,
 		adminTerminateCurtailmentEventStmt:                          q.adminTerminateCurtailmentEventStmt,
+		adoptAllocatedPoolCopyStmt:                                  q.adoptAllocatedPoolCopyStmt,
 		adoptLegacyPoolBoardAssignmentsStmt:                         q.adoptLegacyPoolBoardAssignmentsStmt,
 		adoptPoolConfigurationAssignmentStmt:                        q.adoptPoolConfigurationAssignmentStmt,
 		adoptPoolGroupIntentStmt:                                    q.adoptPoolGroupIntentStmt,
@@ -12938,6 +12975,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteScheduleTargetsStmt:                                   q.deleteScheduleTargetsStmt,
 		deleteUnappliedHashboardPoolIntentsStmt:                     q.deleteUnappliedHashboardPoolIntentsStmt,
 		deleteUndispatchedDirectAttemptStmt:                         q.deleteUndispatchedDirectAttemptStmt,
+		detachAllocationPoolCopyStmt:                                q.detachAllocationPoolCopyStmt,
 		deviceHasActiveCloudPairingStmt:                             q.deviceHasActiveCloudPairingStmt,
 		deviceHasActivePairingStmt:                                  q.deviceHasActivePairingStmt,
 		deviceHasRevokedFleetNodeStatusStmt:                         q.deviceHasRevokedFleetNodeStatusStmt,
@@ -13389,6 +13427,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listAlertMaintenanceWindowsStmt:                             q.listAlertMaintenanceWindowsStmt,
 		listAlertRoutePoliciesStmt:                                  q.listAlertRoutePoliciesStmt,
 		listAlertRuleConfigsStmt:                                    q.listAlertRuleConfigsStmt,
+		listAllocationPoolSourcesStmt:                               q.listAllocationPoolSourcesStmt,
 		listApiKeysByOrganizationStmt:                               q.listApiKeysByOrganizationStmt,
 		listAssignmentsForRoleStmt:                                  q.listAssignmentsForRoleStmt,
 		listAssignmentsForUserStmt:                                  q.listAssignmentsForUserStmt,
@@ -13717,6 +13756,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockPoolConfigurationStmt:                                   q.lockPoolConfigurationStmt,
 		lockPoolConfigurationImportOrganizationStmt:                 q.lockPoolConfigurationImportOrganizationStmt,
 		lockPoolConfigurationReviewStmt:                             q.lockPoolConfigurationReviewStmt,
+		lockPoolConfigurationWriterStmt:                             q.lockPoolConfigurationWriterStmt,
 		lockPoolEquipmentOrganizationStmt:                           q.lockPoolEquipmentOrganizationStmt,
 		lockQueuedDeviceWriteStmt:                                   q.lockQueuedDeviceWriteStmt,
 		lockRackPlacementForWriteStmt:                               q.lockRackPlacementForWriteStmt,

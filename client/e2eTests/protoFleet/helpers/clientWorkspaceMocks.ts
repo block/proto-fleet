@@ -50,6 +50,7 @@ export async function mockClientWorkspace(
   preview: boolean,
   options: {
     fleet?: boolean;
+    allocatedClient?: string;
     permissions?: string[];
     missingModuleUptime?: boolean;
     accountRole?: "ACCOUNT_ROLE_ADMINISTRATOR" | "ACCOUNT_ROLE_VIEWER";
@@ -57,7 +58,7 @@ export async function mockClientWorkspace(
 ) {
   const configured = new Map<string, { capabilities: string; suspended: boolean }>();
   let createdName = "";
-  let allocatedTo = hostAccount;
+  let allocatedTo = options.allocatedClient ?? hostAccount;
   const accountFor = (id: string) => {
     const saved = configured.get(id);
     return {
@@ -146,6 +147,8 @@ export async function mockClientWorkspace(
     }
     if (method === "CreateInvitation") return fulfill(route, { token: "K7MP-4X9R" });
     if (method === "AssignAccountAssets") {
+      if (body.intent === "ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS")
+        return fulfill(route, { syncedPoolTargets: 1 });
       allocatedTo = String(body.childAccountId);
       return fulfill(route, {});
     }
@@ -343,6 +346,7 @@ export async function mockClientWorkspace(
           siteName: "A allocated site",
           available: true,
           ownerAccountId: assetId === "42" ? allocatedTo : hostAccount,
+          canSyncPools: assetId === "42" && allocatedTo !== hostAccount && options.permissions?.includes("pool:manage"),
           ownerAccountName: assetId === "42" && allocatedTo !== hostAccount ? createdName : "Host",
         }));
         return fulfill(route, {

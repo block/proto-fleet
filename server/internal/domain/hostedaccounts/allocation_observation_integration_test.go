@@ -33,7 +33,8 @@ func TestAllocationReleasesOrganizationWhileControllerObservationIsBusy(t *testi
 				if replacement {
 					return f.svc.ReplaceHashboard(ctx, f.host, f.org, &pb.ReplaceAccountHashboardRequest{AccountId: f.root, OldBoard: &pb.HashboardAllocationSelection{Id: boards[0].Id, ExpectedRevision: 1}, ReplacementBoard: &pb.HashboardAllocationSelection{Id: boards[1].Id}})
 				}
-				return f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, Assets: []*pb.MiningAssetSelection{selected(7, boards[0].Id, 0)}})
+				_, assignErr := f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, Assets: []*pb.MiningAssetSelection{selected(7, boards[0].Id, 0)}})
+				return assignErr
 			}
 			observation, err := f.db.BeginTx(t.Context(), nil)
 			require.NoError(t, err)
@@ -61,7 +62,8 @@ func TestAllocationReleasesOrganizationWhileControllerObservationIsBusy(t *testi
 			// The same organization remains usable while observation I/O is held.
 			mutationCtx, cancelMutation := context.WithTimeout(t.Context(), time.Second)
 			defer cancelMutation()
-			require.NoError(t, f.svc.AssignAssets(mutationCtx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, Assets: []*pb.MiningAssetSelection{selected(7, other, 0)}}))
+			_, assignErr := f.svc.AssignAssets(mutationCtx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, Assets: []*pb.MiningAssetSelection{selected(7, other, 0)}})
+			require.NoError(t, assignErr)
 			if !replacement {
 				select {
 				case err := <-result:
@@ -93,7 +95,8 @@ func TestRigAllocationCanRetryBusyBinding(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		result <- f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, Assets: []*pb.MiningAssetSelection{selected(5, miner, 0)}})
+		_, assignErr := f.svc.AssignAssets(ctx, f.host, f.org, &pb.AssignAccountAssetsRequest{AccountId: f.root, ChildAccountId: client.AccountID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, Assets: []*pb.MiningAssetSelection{selected(5, miner, 0)}})
+		result <- assignErr
 	}()
 	select {
 	case err := <-result:

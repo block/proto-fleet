@@ -93,7 +93,8 @@ func (r *Repository) Archive(ctx context.Context, q sqlc.Querier, scope Scope, i
 	if _, err := q.LockPoolConfigurationImportOrganization(ctx, scope.OrganizationID); err != nil {
 		return storageError(err)
 	}
-	if _, err := q.LockPoolConfiguration(ctx, sqlc.LockPoolConfigurationParams{OrganizationID: scope.OrganizationID, AccountID: scope.account(), ConfigurationID: id}); err != nil {
+	config, err := q.LockPoolConfiguration(ctx, sqlc.LockPoolConfigurationParams{OrganizationID: scope.OrganizationID, AccountID: scope.account(), ConfigurationID: id})
+	if err != nil {
 		return storageError(err)
 	}
 	pending, err := q.PoolConfigurationHasPendingLifecycle(ctx, sqlc.PoolConfigurationHasPendingLifecycleParams{OrganizationID: scope.OrganizationID, ConfigurationID: sql.NullString{String: id, Valid: true}})
@@ -109,6 +110,12 @@ func (r *Repository) Archive(ctx context.Context, q sqlc.Querier, scope Scope, i
 	}
 	if n != 1 {
 		return fleeterror.NewFailedPreconditionError("configuration changed or is still assigned; refresh and reassign equipment before deleting")
+	}
+	if err := detachAllocationCopy(ctx, q, scope, id); err != nil {
+		return storageError(err)
+	}
+	if !config.IsDefault {
+		return nil
 	}
 	return q.EnsurePoolConfigurationDefault(ctx, sqlc.EnsurePoolConfigurationDefaultParams{OrganizationID: scope.OrganizationID, AccountID: scope.account()})
 }

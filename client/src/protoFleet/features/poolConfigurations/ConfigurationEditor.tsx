@@ -14,6 +14,7 @@ import {
 import { PoolConnectionTest } from "./PoolConnectionTest";
 import type {
   Configuration,
+  ReportedPool,
   ReviewEditResponse,
 } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 import { ActionModal } from "@/protoFleet/features/hostedAccounts/components/ActionModal";
@@ -22,23 +23,33 @@ import { ConfigurationForm } from "@/shared/components/PoolConfigurations/Config
 
 export const ConfigurationEditor = ({
   original,
+  devicePools,
+  sourceUnavailable = false,
   onSaved,
   onDismiss,
 }: {
   original?: Configuration;
+  devicePools?: ReportedPool[];
+  sourceUnavailable?: boolean;
   onSaved: (configuration: Configuration, operationId: string) => void;
   onDismiss: () => void;
 }) => {
   const { client, accountId } = usePoolConfigurationClient();
   const [name, setName] = useState(original?.name ?? "");
-  const [pools, setPools] = useState(() => configurationDraft(original));
+  // Device usernames already include any worker suffix. Start with new slots
+  // and literal usernames so applying the copy cannot append a second suffix.
+  const [pools, setPools] = useState(
+    () =>
+      devicePools?.map(({ url, username }) => ({ ...blankPool(), url, username, workerTemplate: "" })) ??
+      configurationDraft(original),
+  );
   const [review, setReview] = useState<ReviewEditResponse>();
   const validPool = (pool: PoolDraft) =>
     !!pool.url &&
     !validateURLScheme(pool.url) &&
     !!pool.username.trim() &&
     (!pool.preservePassword || canPreservePassword(pool, original));
-  const valid = !!name.trim() && pools.every(validPool);
+  const valid = !sourceUnavailable && !!name.trim() && pools.length > 0 && pools.length <= 3 && pools.every(validPool);
   const confirm = async (reviewId: string, current: () => boolean) => {
     const saved = await client.confirmReview({ accountId, reviewId });
     if (!current()) return;
@@ -86,6 +97,16 @@ export const ConfigurationEditor = ({
         }
       }}
     >
+      {sourceUnavailable ? (
+        <p role="alert">Fleet could not refresh the assignment. You can save when the connection returns.</p>
+      ) : null}
+      {devicePools ? (
+        <p className="text-300 text-text-primary-70">
+          Saving a copy leaves the device unchanged. Enter any required pool passwords. If this is your first
+          configuration, Fleet will use it as the default for future allocations.
+        </p>
+      ) : null}
+      {pools.length > 3 ? <p role="alert">Keep one primary pool and up to two backups before saving.</p> : null}
       <ConfigurationForm
         name={name}
         onChangeName={setName}

@@ -311,6 +311,59 @@ describe("account mining asset allocation", () => {
     );
   });
 
+  it("keeps recall available but excludes a delegated module from pool sync", async () => {
+    useFleetStore.getState().auth.setPermissions(["pool:manage"]);
+    const { scope, rerenderAccount } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...module, ownerAccountId: childId, canSyncPools: false })],
+      undefined,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+    );
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select Module One" }));
+    expect(screen.queryByRole("button", { name: "Sync pool configurations" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recall selected" })).toBeEnabled();
+    expect(screen.getByText(/All boards in a module must qualify/)).toBeVisible();
+  });
+
+  it.each([
+    [1, "Pool sync complete. Synced 1. Skipped 0."],
+    [0, "No new configurations to sync. The assets are already linked or have no matching saved configuration."],
+  ] as const)("syncs %i saved pools without recalling the equipment", async (synced, message) => {
+    useFleetStore.getState().auth.setPermissions(["pool:manage"]);
+    const assign = vi.fn().mockResolvedValue({ syncedPoolTargets: synced, skippedPoolTargets: 1 - synced });
+    const { scope, rerenderAccount } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...miner, ownerAccountId: childId, canSyncPools: true })],
+      assign,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+    );
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Select Miner One" }));
+    await user.click(screen.getByRole("button", { name: "Sync pool configurations" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Sync pools for 1 asset?" }));
+    expect(dialog.getByText(/does not recall assets or change device settings/)).toHaveTextContent(
+      "reuse saved passwords",
+    );
+    expect(dialog.getByText(/reuses unchanged copies/)).toHaveTextContent("leaves the client’s default unchanged");
+    await user.click(dialog.getByRole("button", { name: "Sync pools for 1 asset" }));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith(expect.objectContaining({ message })));
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+      expect.objectContaining({
+        childAccountId: childId,
+        intent: AssetAssignmentIntent.SYNC_ALLOCATED_POOLS,
+        assets: [expect.objectContaining({ id: miner.id, expectedRevision: miner.revision })],
+      }),
+    );
+    expect(returnDefault).not.toHaveBeenCalled();
+  });
+
   it("leaves the organization name out of root recall copy", async () => {
     const { scope, rerenderAccount } = mount(
       31n,
@@ -323,6 +376,7 @@ describe("account mining asset allocation", () => {
     rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: "Select Miner One" }));
+    expect(screen.queryByRole("button", { name: "Sync pool configurations" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Recall selected" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByRole("checkbox", { name: /Keep current pools/ })).not.toBeInTheDocument();
@@ -1151,12 +1205,11 @@ describe("account mining asset allocation", () => {
       within(screen.getByRole("dialog")).getByText(/Only the boards in the reviewed modules are included/),
     ).toBeInTheDocument();
   });
-  it("keeps the reviewed selection available to retry after a destination policy error", async () => {
-    const policyError = "selected assets are outside the destination account's site policy";
-    const assign = vi
-      .fn()
-      .mockRejectedValueOnce(new ConnectError(policyError, Code.InvalidArgument))
-      .mockResolvedValue({});
+  it.each([
+    [Code.InvalidArgument, "selected assets are outside the destination account's site policy"],
+    [Code.Unavailable, "Pool configuration maintenance is in progress. Try again later."],
+  ] as const)("keeps the reviewed selection available to retry after error %i", async (code, message) => {
+    const assign = vi.fn().mockRejectedValueOnce(new ConnectError(message, code)).mockResolvedValue({});
     const { client } = mount(31n, [miner], assign, "", "assign");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: "Select Miner One" }));
@@ -1165,7 +1218,7 @@ describe("account mining asset allocation", () => {
     const dialog = screen.getByRole("dialog");
     const confirm = within(dialog).getByRole("button", { name: "Allocate 1 asset" });
     await user.click(confirm);
-    expect(await within(dialog).findByText(policyError)).toBeInTheDocument();
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
     expect(confirm).toBeEnabled();
     expect(screen.getByRole("checkbox", { name: "Select Miner One" })).toBeChecked();
     expect(client.listAccountAssets).toHaveBeenCalledOnce();

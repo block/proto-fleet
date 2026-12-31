@@ -19,6 +19,9 @@ import {
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 
 const mocks = vi.hoisted(() => ({ getAssignments: vi.fn(), readDevicePools: vi.fn(), accountId: "", read: true }));
+vi.mock("@/protoFleet/features/hostedAccounts/AccountScope", () => ({
+  useAccountScope: () => (mocks.accountId ? { account: { accountId: mocks.accountId } } : undefined),
+}));
 vi.mock("./api", () => ({
   usePoolConfigurationClient: () => ({ client: mocks, accountId: mocks.accountId }),
   usePoolConfigurationPermissions: () => ({ read: mocks.read, change: true }),
@@ -185,6 +188,91 @@ it("distinguishes device pools, confirmed empty settings, and unreadable setting
   expect(await screen.findByText("—")).toBeVisible();
   expect(screen.getByRole("button", { name: "Unavailable" })).toBeVisible();
   expect(mocks.readDevicePools).toHaveBeenCalledTimes(1);
+});
+
+it.each(["device_configuration", "container_configuration"])(
+  "shows client board readings without attributing one board's payout to a mixed module (%s)",
+  async (state) => {
+    mocks.accountId = "client";
+    mocks.getAssignments.mockResolvedValue(
+      create(GetAssignmentsResponseSchema, {
+        assignments: [
+          { deviceId: 5n, moduleId: 1n, installationId: 101n, hashboardId: 11n },
+          { deviceId: 5n, moduleId: 1n, installationId: 102n, hashboardId: 12n },
+        ],
+      }),
+    );
+    mocks.readDevicePools.mockImplementation(async ({ targets }) => ({
+      readings: targets.map((target: { kind: string; targetId: bigint }) => ({
+        target,
+        reading: create(CheckConfigurationResponseSchema, {
+          state,
+          readbackAvailable: true,
+          reported: [
+            {
+              url: "stratum+tcp://pool.example:3333",
+              username: state === "container_configuration" ? "shared" : `user.${target.targetId}`,
+            },
+          ],
+        }),
+      })),
+    }));
+    const view = render(
+      <PoolAssignments moduleIds={[1n]}>
+        <BoardPoolConfigurationCell moduleId={1n} />
+        <BoardPoolConfigurationCell hashboardId={11n} />
+      </PoolAssignments>,
+    );
+    if (state === "container_configuration") {
+      expect(await screen.findAllByRole("button", { name: "pool.example:3333" })).toHaveLength(2);
+    } else {
+      expect(await screen.findByRole("button", { name: "Mixed configurations" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "pool.example:3333" })).toBeVisible();
+    }
+    expect(screen.queryByText(/^(shared|user\.101)$/)).not.toBeInTheDocument();
+    mocks.accountId = "other-client";
+    mocks.getAssignments.mockResolvedValue(create(GetAssignmentsResponseSchema));
+    view.rerender(
+      <PoolAssignments moduleIds={[1n]}>
+        <BoardPoolConfigurationCell hashboardId={11n} />
+      </PoolAssignments>,
+    );
+    expect(screen.queryByText("pool.example:3333")).not.toBeInTheDocument();
+    await screen.findByText("Unavailable");
+  },
+);
+
+it.each([
+  ["adopted", "Onboarding"],
+  ["applied_unverified", "Onboarding"],
+  ["verified", "Onboarding"],
+  ["different", "Settings differ"],
+])("shows one label for client miner and module assignments in state %s", async (state, label) => {
+  mocks.accountId = "client";
+  mocks.getAssignments.mockResolvedValue(
+    create(GetAssignmentsResponseSchema, {
+      assignments: [
+        { deviceId: 1n, configurationId: "copy", name: "Onboarding", state },
+        {
+          deviceId: 5n,
+          moduleId: 1n,
+          installationId: 101n,
+          hashboardId: 11n,
+          configurationId: "copy",
+          name: "Onboarding",
+          state,
+        },
+      ],
+    }),
+  );
+  render(
+    <PoolAssignments deviceIds={[1n]} moduleIds={[1n]}>
+      <PoolConfigurationCell deviceId={1n} />
+      <BoardPoolConfigurationCell moduleId={1n} />
+    </PoolAssignments>,
+  );
+  expect(await screen.findAllByRole("button", { name: label })).toHaveLength(2);
+  expect(screen.queryByText("Not verified")).not.toBeInTheDocument();
 });
 
 const RefreshAssignments = () => <button onClick={useSavedPoolAssignments()?.refresh}>Refresh pools</button>;

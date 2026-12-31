@@ -53,6 +53,9 @@ type Querier interface {
 	// forced termination. Zero-row return lets the caller route active,
 	// in-flight, and already-terminal cases.
 	AdminTerminateCurtailmentEvent(ctx context.Context, arg AdminTerminateCurtailmentEventParams) (CurtailmentEvent, error)
+	// Reuse only the selected rows retired by this ownership change. Drop any
+	// previous board snapshot so readback compares against the client's revision.
+	AdoptAllocatedPoolCopy(ctx context.Context, arg AdoptAllocatedPoolCopyParams) (int64, error)
 	// Eligibility was checked under the maintenance source locks. Join the durable
 	// source mapping once and never fire insert triggers for idempotent reruns.
 	AdoptLegacyPoolBoardAssignments(ctx context.Context, arg AdoptLegacyPoolBoardAssignmentsParams) ([]AdoptLegacyPoolBoardAssignmentsRow, error)
@@ -656,6 +659,9 @@ type Querier interface {
 	// any dispatched mutation, including a rejected direct mutation admission.
 	// Keep queue, deletion-permit and unresolved evidence.
 	DeleteUndispatchedDirectAttempt(ctx context.Context, arg DeleteUndispatchedDirectAttemptParams) error
+	// Editing (including a rename) or archiving a copy ends reuse for later syncs.
+	// Legacy hosted revisions use UUID source IDs and retain their import history.
+	DetachAllocationPoolCopy(ctx context.Context, arg DetachAllocationPoolCopyParams) error
 	// True when the device is cloud-dialed: paired-like and not bound to any fleet node.
 	// A device paired to a fleet node is also paired-like (so it reads as paired in
 	// the UI), but the node dials it, so it is excluded here. Fleet-node pairing
@@ -1557,6 +1563,14 @@ type Querier interface {
 	// Bounded to the caller's rule UIDs so orphan rows (see SweepAlertRuleConfigs)
 	// never inflate the list path.
 	ListAlertRuleConfigs(ctx context.Context, arg ListAlertRuleConfigsParams) ([]ListAlertRuleConfigsRow, error)
+	// SetHostedAccountAsset and the retirement trigger both use CURRENT_TIMESTAMP.
+	// Match the same transaction and the exact kept allocation, including for
+	// earlier allocations. An older tombstone or a later reassignment cannot match.
+	// Each client imports a host revision once. Sync and library edits share
+	// the organization lock. An edited or archived copy loses its mapping.
+	// A whole-container assignment can replace board settings without changing the retired board rows.
+	// Removing that assignment with Keep device settings does not restore the old pools.
+	ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error)
 	ListApiKeysByOrganization(ctx context.Context, organizationID int64) ([]ListApiKeysByOrganizationRow, error)
 	// The role-delete handler uses this to refuse deletion while
 	// assignments still reference the role; the response also lists the
@@ -2466,6 +2480,8 @@ type Querier interface {
 	LockPoolConfigurationImportOrganization(ctx context.Context, id int64) (int64, error)
 	// Evaluate the deadline after acquiring the row lock, including any lock wait.
 	LockPoolConfigurationReview(ctx context.Context, arg LockPoolConfigurationReviewParams) (LockPoolConfigurationReviewRow, error)
+	// Wait for any concurrent freeze before reading its marker in a new statement.
+	LockPoolConfigurationWriter(ctx context.Context, organizationID int64) error
 	// Hardware updates may overlap, while assignment/account mutations wait.
 	LockPoolEquipmentOrganization(ctx context.Context, id int64) (int64, error)
 	LockQueuedDeviceWrite(ctx context.Context, id int64) (LockQueuedDeviceWriteRow, error)

@@ -21,6 +21,12 @@ export const Verified: Story = {};
 export const NotVerified: Story = { args: { status: "Not verified" } };
 export const SettingsDiffer: Story = { args: { status: "Settings differ" } };
 export const DeviceConfiguration: Story = { args: { status: "Device configuration" } };
+export const ClientDevicePools: Story = {
+  args: {
+    status: "Device configuration",
+    primaryPoolUrl: "stratum+tcp://pool.example:3333",
+  },
+};
 export const Updating: Story = { args: { status: "Updating…" } };
 
 export const RecoveryRequired: Story = {

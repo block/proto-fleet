@@ -1,14 +1,16 @@
 # Default pool configurations
 
-Each operator organization and client/subclient library has one default while it
-contains active configurations. The first configuration becomes the default.
+Each library can have one default. When a user creates a configuration in an
+empty library, Fleet makes it the default. A host can sync configurations to
+a client library without setting a default. In that case, the client can use
+**Set as default** to choose one.
 Migration 1078 chooses the oldest active configuration for existing libraries,
 with configuration ID as the tie breaker. Library managers can select another
 default. Deleting a default promotes the oldest remaining configuration; deleting
 the last leaves no default. Pending transitions prevent deletion of a configuration
 they reference. Changing the default does not reconfigure existing assignments.
 
-| Event | Destination has a default | Destination has no configuration |
+| Event | Destination has a default | Destination has no default |
 | --- | --- | --- |
 | Initial pairing or deliberate re-pairing | Apply the current owner's captured default | Preserve device settings |
 | Authentication or endpoint recovery | Preserve existing assignment and device settings | Preserve device settings |
@@ -22,9 +24,55 @@ Fleet sets `AssignAccountAssetsRequest.intent` to
 The audit log records the intent. If the client has no default, Fleet skips the
 clear for each selected miner and hashboard.
 This keeps the existing pool and payout settings on each device. Verify the
-payout accounts before allocation. Fleet still retires the host's assignment.
-It does not copy configurations to the client library. A client with Change
-pools permission can apply a configuration later.
+payout accounts before allocation.
+
+Fleet retires the host assignment. Allocation does not copy configurations
+or credentials to the client library.
+
+### Sync an existing allocation
+
+In the client's **Mining assets** tab, select the equipment and choose
+**Sync pool configurations**. Leave the equipment allocated. Recall can
+apply the host default or clear the pools.
+
+Sync requires `pool:manage`. It links each eligible miner or installed
+hashboard to a client copy of the host configuration. The copy includes the
+assigned revision's ordered pools, worker templates and encrypted passwords.
+The client can reuse the passwords on other equipment. Fleet hides the
+password values. Clients can edit their copies independently.
+
+For the same client and host revision, Fleet reuses an unchanged copy across
+sync batches. If the client edits, renames or deletes the copy, Fleet creates a
+new copy for the next batch. A different host revision also gets a new copy.
+Fleet never combines configurations by name or visible pool settings.
+Deleting a configuration that is not the default leaves the default unchanged.
+
+Fleet checks the current direct allocation, the recorded decision to keep
+device pools, and the host assignment retired by that allocation. It skips
+missing, archived or replaced assignments. If a client applies a configuration
+to the whole container and then removes it, sync still skips the old board
+assignments. A second sync skips assets that already have a link.
+Fleet keeps any current client default. Sync does not send commands,
+change allocation revisions or mark the settings as verified.
+
+Sync all selected equipment before you delete a temporary host configuration.
+Check skipped assets and confirm the names in the client's **Pool configuration**
+column. Deleting the host configuration after sync leaves client copies and
+assignments intact.
+
+The assigned revision can differ from the settings on the device. Check the
+reported pools before making changes. If Fleet has no saved assignment, a
+client with Change pools and Manage pool configurations can select **Save to
+library** in the pool details. The device supplies URLs and usernames. Enter
+any required passwords. Saving leaves the device unchanged. Fleet disables
+saving if a URL is incomplete or the device reports disabled pools or share
+weights. For a CT1 container, Fleet also checks that the active pool list
+matches the stored list before it enables saving.
+
+If pool configuration maintenance blocks sync, retry after maintenance ends.
+Fleet keeps the selection. For each copy, the host audit log records the user,
+the source configuration and revision IDs, and the client configuration ID.
+It excludes pool settings and passwords.
 
 Pairing and authentication are operator responsibilities, including for allocated
 hardware. Repairing authentication does not change client/subclient allocation or

@@ -7,12 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	hostedpb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
+	poolpb "github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/miner/dto"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	poolhandler "github.com/block/proto-fleet/server/internal/handlers/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
@@ -164,6 +167,40 @@ func TestPortalReadbackPanicCompletesObservationAdmission(t *testing.T) {
 	var unfinished int
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM device_write_attempt WHERE device_id=$1 AND finished_at IS NULL`, f.controller).Scan(&unfinished))
 	require.Zero(t, unfinished, "a recovered read-only panic must not block future ownership transfer")
+}
+
+func TestPoolReadResponsesFlagRedactedBackupURL(t *testing.T) {
+	f := newPortalReadbackRegressionFixture(t, false)
+	ctx := f.accountContext(t)
+	handler := poolhandler.NewHandler(f.service)
+	target := &poolpb.RetryTarget{Kind: poolconfigurations.TargetInstallation, TargetId: f.boards[0].InstallationID}
+	const backup = "stratum+tcp://backup.example:3333"
+	group := &f.device.result.Groups[0]
+	group.Pools = append(group.Pools, sdk.MiningGroupPool{Priority: 1, Enabled: true, URL: backup, Username: "backup"})
+	group.ID = "default"
+	for _, tc := range []struct {
+		suffix         string
+		driverRedacted bool
+	}{{}, {suffix: "/private"}, {suffix: "?token=secret"}, {driverRedacted: true}} {
+		group.Pools[1].URL = backup + tc.suffix
+		group.Pools[1].URLRedacted = tc.driverRedacted
+		batch, err := handler.ReadDevicePools(ctx, connect.NewRequest(&poolpb.ReadDevicePoolsRequest{
+			AccountId: f.account.AccountID, Targets: []*poolpb.RetryTarget{target},
+		}))
+		require.NoError(t, err)
+		require.Len(t, batch.Msg.Readings, 1)
+		manual, err := handler.CheckConfiguration(ctx, connect.NewRequest(&poolpb.CheckConfigurationRequest{
+			AccountId: f.account.AccountID, Target: target,
+		}))
+		require.NoError(t, err)
+		for _, result := range []*poolpb.CheckConfigurationResponse{batch.Msg.Readings[0].Reading, manual.Msg} {
+			require.Len(t, result.Reported, 2)
+			require.Equal(t, backup, result.Reported[1].Url)
+			require.Equal(t, tc.driverRedacted || tc.suffix != "", result.ReportedUrlRedacted)
+			require.False(t, result.UnsupportedPoolSettings)
+		}
+	}
+	require.Zero(t, f.device.writes)
 }
 
 func TestPortalReadbackRedactsLegacyPoolURLCredentials(t *testing.T) {
@@ -365,4 +402,44 @@ func TestPortalReadbackDiscardsReadWhenNewerEvidenceWasPublished(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statuses[0].Reported, 1)
 	require.Equal(t, "newer-payout", statuses[0].Reported[0].Username)
+}
+
+func TestPortalReadbackReportsDifferentHostDespiteURLRedaction(t *testing.T) {
+	f := newPortalReadbackRegressionFixture(t, false)
+	ctx := f.accountContext(t)
+	_, err := f.db.ExecContext(ctx, "UPDATE pool_lifecycle_transition SET state='superseded' WHERE organization_id=$1", f.org)
+	require.NoError(t, err)
+	config, err := f.service.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{
+		Name: "Assigned", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://assigned.example", Username: "worker"}},
+	})
+	require.NoError(t, err)
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: f.boards[0].InstallationID, DeviceID: f.controller}
+	_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment
+ (organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at)
+ VALUES($1,'hashboard_installation',$2,$3,$4,$5,1,now())`, f.org, target.ID, target.DeviceID, config.ID, config.RevisionID)
+	require.NoError(t, err)
+	group := &f.device.result.Groups[0]
+	group.ID = "default"
+	group.Pools[0] = sdk.MiningGroupPool{URL: "stratum+tcp://other.example", URLRedacted: true, Username: "worker", Enabled: true}
+
+	require.NoError(t, f.checker.CheckControllerPools(t.Context(), f.controller))
+	periodic, err := sqlc.New(f.db).GetPoolConfigurationObservation(ctx, sqlc.GetPoolConfigurationObservationParams{
+		OrganizationID: f.org, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: 1,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "different", periodic.State)
+	require.Equal(t, "settings_differ", periodic.ResultCode)
+
+	manual, err := f.service.CheckConfiguration(ctx, f.account.AccountID, config.ID, target)
+	require.NoError(t, err)
+	batch, err := f.service.ReadDevicePools(ctx, f.account.AccountID, []poolconfigurations.AssignmentTarget{target})
+	require.NoError(t, err)
+	require.Len(t, batch, 1)
+	for _, result := range []poolconfigurations.CheckResult{manual, batch[0]} {
+		require.Equal(t, "different", result.State)
+		require.Equal(t, "settings_differ", result.ResultCode)
+		require.Len(t, result.Reported, 1)
+		require.True(t, result.Reported[0].URLRedacted)
+	}
+	require.Zero(t, f.device.writes)
 }

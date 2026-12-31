@@ -58,10 +58,11 @@ func (h *Handler) AssignAccountAssets(ctx context.Context, request *connect.Requ
 	if err != nil {
 		return nil, err
 	}
-	if err = h.accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, request.Msg); err != nil {
+	result, err := h.accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, request.Msg)
+	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.AssignAccountAssetsResponse{}), nil
+	return connect.NewResponse(result), nil
 }
 
 func (h *Handler) GetAccountDashboard(ctx context.Context, request *connect.Request[pb.GetAccountDashboardRequest]) (*connect.Response[pb.GetAccountDashboardResponse], error) {

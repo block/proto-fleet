@@ -299,6 +299,35 @@ test.describe("Client workspace and read-only host preview", () => {
     expect(mock.unexpected).toEqual([]);
   });
 
+  test("sync kept pool configurations without recalling an allocated miner", async ({ page, context, isMobile }) => {
+    const mock = await mockClientWorkspace(context, true, {
+      fleet: true,
+      allocatedClient: clientA,
+      permissions: ["account:manage", "fleet:read", "site:read", "miner:read", "pool:read", "pool:manage"],
+    });
+    const workspace = new ClientWorkspacePage(page, isMobile);
+    await workspace.openClientManagement(clientA, "Customer A");
+    await page.getByRole("checkbox", { name: "Select Allocation miner" }).check();
+    await page.getByRole("button", { name: "Sync pool configurations" }).click();
+    const dialog = page.getByRole("dialog", { name: "Sync pools for 1 asset?" });
+    await expect(dialog.getByText(/does not recall assets or change device settings/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Sync pools for 1 asset" }).click();
+    await expect(page.getByTestId("toast").filter({ hasText: "Synced 1. Skipped 0." })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Select Allocation miner" })).toBeVisible();
+    expect(mock.calls.filter((call) => call.method === "AssignAccountAssets")).toMatchObject([
+      {
+        account: hostAccount,
+        body: {
+          accountId: hostAccount,
+          childAccountId: clientA,
+          intent: "ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS",
+          assets: [{ kind: "MINING_ASSET_KIND_MINER", id: "42", expectedRevision: "7" }],
+        },
+      },
+    ]);
+    expect(mock.unexpected).toEqual([]);
+  });
+
   test("client rows open host management with visible team, settings and permission actions", async ({
     page,
     context,

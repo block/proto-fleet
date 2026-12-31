@@ -1223,7 +1223,23 @@ During allocation from Mining assets or Fleet, hosts can select **Keep current
 pools if the client has no default**. This option starts unchecked. Without a
 client default, Fleet clears the pools unless the host selects this option.
 Check the current payout accounts before keeping device settings. A client
-default always takes priority.
+default always takes priority. Allocation does not copy saved configurations
+or passwords to the client’s library.
+
+For equipment already allocated with **Keep current pools**, open the client's **Mining
+assets** tab. Select the miners, modules or hashboards and choose **Sync pool
+configurations**. This action requires **Manage pool configurations**.
+Fleet links each eligible asset to a client copy of the host configuration saved
+at allocation. Sync keeps the current allocation, device settings and client default.
+The client can reuse the saved passwords. Fleet hides the password values.
+Fleet reuses an unchanged copy of the same host revision across sync batches.
+If the client edits, renames or deletes the copy, Fleet creates a new one for the next batch.
+
+Sync all pages and check the **Pool configuration** column in the client’s miner list
+before you delete temporary host configurations. Sync skips archived configurations,
+missing assignments and assets with newer assignments. Deleting a host configuration
+after sync leaves the client’s copy and its assignments intact.
+
 The Team tab contains **Invite team member**; the first invitation defaults
 to Account administrator when the team is empty. Inviting before allocation is also supported. Mining
 assets and permission limits use host authority; private team and account settings
@@ -1292,6 +1308,25 @@ retained samples. History does not create a separate historical detail page.
 Mining assets shows only the selected account’s allocation, including its
 subclients. Its Name, Model, Status, Hashrate, Efficiency, Power, and Temp columns
 use Fleet's labels, widths, metric cells, and module coverage presentation.
+The **Pool configuration** column keeps the saved name visible during verification.
+Select the name to check the result. If Fleet detects a mismatch, the column
+shows **Settings differ**.
+For equipment without a saved assignment, the **Pool configuration** column
+shows the primary pool address reported by the device. Select the entry
+to see the public URLs, usernames, and backup pools. Fleet hides private
+parts of reported URLs. If Fleet shortens any URL, you cannot save the
+configuration to the library. Expand a module with
+**Mixed configurations** to check individual hashboards.
+
+Client members with **Change pools** and **Manage pool configurations** can
+select **Save to library** in the details dialog. Review the complete usernames,
+enter any required passwords and name the copy. Fleet saves the usernames
+exactly as entered, including any worker suffix. Fleet shows reported pools
+with disabled entries or share weights but cannot save these settings.
+If you save to an empty library, the configuration becomes the default for
+future allocations. Saving does not change equipment. Use
+**Settings → Pools** to edit the copy or **Edit pool configuration** to apply it.
+
 The account Fleet Add Filter menu supports Model, Site, Container, and Allocated to.
 Choices cover the full authorized inventory across pages; server-side filtering
 combines criteria before pagination and excludes redacted physical metadata.
@@ -1300,7 +1335,10 @@ Column visibility and order are saved per login and parent account through the
 same Manage columns dialog as Fleet. Sorting applies across the inventory with
 missing readings last; cursors are bound to the account, user, filters, and sort.
 Both tables use 50-row pages and the same selection bar. Account selection stays
-limited to the visible page and exposes only assign/recall actions. Model names
+limited to the visible page. In addition to allocation and recall, hosts with
+**Manage pool configurations** can select **Sync pool configurations** for
+equipment held directly by one active client. Each board in a selected module
+must qualify. Exclude equipment delegated to subclients. Model names
 belong to miners; a module never inherits its controller's model or network details.
 Fresh temperature and reported efficiency follow the existing mining-asset view's
 freshness and site-policy redaction. It separates commercial reporting allocation from physical placement.

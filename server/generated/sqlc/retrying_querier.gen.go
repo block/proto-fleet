@@ -230,6 +230,18 @@ func (q *retryingQuerier) AdminTerminateCurtailmentEvent(ctx context.Context, ar
 	return result, err
 }
 
+func (q *retryingQuerier) AdoptAllocatedPoolCopy(ctx context.Context, arg AdoptAllocatedPoolCopyParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "AdoptAllocatedPoolCopy", func() error {
+		callResult, callErr := q.next.AdoptAllocatedPoolCopy(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) AdoptLegacyPoolBoardAssignments(ctx context.Context, arg AdoptLegacyPoolBoardAssignmentsParams) ([]AdoptLegacyPoolBoardAssignmentsRow, error) {
 	var result []AdoptLegacyPoolBoardAssignmentsRow
 	err := q.retrier.RetryQuery(ctx, "AdoptLegacyPoolBoardAssignments", func() error {
@@ -2765,6 +2777,12 @@ func (q *retryingQuerier) DeleteUnappliedHashboardPoolIntents(ctx context.Contex
 func (q *retryingQuerier) DeleteUndispatchedDirectAttempt(ctx context.Context, arg DeleteUndispatchedDirectAttemptParams) error {
 	return q.retrier.RetryQuery(ctx, "DeleteUndispatchedDirectAttempt", func() error {
 		return q.next.DeleteUndispatchedDirectAttempt(ctx, arg)
+	})
+}
+
+func (q *retryingQuerier) DetachAllocationPoolCopy(ctx context.Context, arg DetachAllocationPoolCopyParams) error {
+	return q.retrier.RetryQuery(ctx, "DetachAllocationPoolCopy", func() error {
+		return q.next.DetachAllocationPoolCopy(ctx, arg)
 	})
 }
 
@@ -7946,6 +7964,18 @@ func (q *retryingQuerier) ListAlertRuleConfigs(ctx context.Context, arg ListAler
 	return result, err
 }
 
+func (q *retryingQuerier) ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error) {
+	var result []ListAllocationPoolSourcesRow
+	err := q.retrier.RetryQuery(ctx, "ListAllocationPoolSources", func() error {
+		callResult, callErr := q.next.ListAllocationPoolSources(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListApiKeysByOrganization(ctx context.Context, organizationID int64) ([]ListApiKeysByOrganizationRow, error) {
 	var result []ListApiKeysByOrganizationRow
 	err := q.retrier.RetryQuery(ctx, "ListApiKeysByOrganization", func() error {
@@ -11748,6 +11778,12 @@ func (q *retryingQuerier) LockPoolConfigurationReview(ctx context.Context, arg L
 		return callErr
 	})
 	return result, err
+}
+
+func (q *retryingQuerier) LockPoolConfigurationWriter(ctx context.Context, organizationID int64) error {
+	return q.retrier.RetryQuery(ctx, "LockPoolConfigurationWriter", func() error {
+		return q.next.LockPoolConfigurationWriter(ctx, organizationID)
+	})
 }
 
 func (q *retryingQuerier) LockPoolEquipmentOrganization(ctx context.Context, id int64) (int64, error) {

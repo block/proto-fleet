@@ -14,14 +14,16 @@ import (
 // controller gets its own timeout, with no work queued behind slow devices.
 const MaxReadbackControllers = 4
 
-// PoolReading contains only public fields. Passwords never leave verification.
+// PoolReading holds the device URL until comparison. Use Public before display.
 type PoolReading struct {
 	Priority      int32
 	URL, Username string
+	URLRedacted   bool `json:"-"`
 }
 type CheckResult struct {
 	ConfigurationID, OperationID string
 	ReadbackAvailable            bool
+	UnsupportedPoolSettings      bool
 	State, ResultCode            string
 	CheckedAt                    time.Time
 	Expected, Reported           []PoolReading

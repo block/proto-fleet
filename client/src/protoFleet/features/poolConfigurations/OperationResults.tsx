@@ -4,6 +4,7 @@ import { type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Code } from "@connectrpc/connect";
 
 import { usePoolConfigurationClient, usePoolConfigurationPermissions } from "./api";
+import { ConfigurationEditor } from "./ConfigurationEditor";
 import { ConfigurationReview, type ConfigurationReviewData } from "./ConfigurationReview";
 import { PoolSettingsComparison } from "./PoolSettingsComparison";
 import {
@@ -29,6 +30,7 @@ import Callout from "@/shared/components/Callout";
 import Modal from "@/shared/components/Modal";
 import { PoolUpdateResults, PoolUpdateResultSection } from "@/shared/components/PoolConfigurations/PoolUpdateResults";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const keyFor = (target: { kind: string; targetId: bigint }) => `${target.kind}:${target.targetId}`;
 const allocationAccessMessage =
@@ -81,7 +83,12 @@ export const OperationResults = ({
   onDismiss: () => void;
 }) => {
   const { client, accountId, readOnly } = usePoolConfigurationClient();
-  const { change } = usePoolConfigurationPermissions();
+  const { change, manage } = usePoolConfigurationPermissions();
+  const [copy, setCopy] = useState<{
+    accountId: string;
+    target: string;
+    pools: CheckConfigurationResponse["reported"];
+  }>();
   const [replacement, setReplacement] = useState("");
   const ids = [
     ...new Set(
@@ -169,6 +176,13 @@ export const OperationResults = ({
       createdAt: undefined,
     });
   }
+  const canSave = !!accountId && manage && change && !readOnly && !accessDenied && !explicitOperation;
+  const source = copy && currentAssignments.get(copy.target);
+  // A retryable assignment refresh retains the source. Drop the draft only
+  // when the source or access changes, including a new managed assignment.
+  const keepDraft =
+    copy && canSave && copy.accountId === accountId && source && !source.configurationId && !source.operationId;
+  if (copy && !keepDraft) setCopy(undefined);
   if (accessDenied)
     return (
       <Modal
@@ -181,6 +195,23 @@ export const OperationResults = ({
       >
         <p>{allocationAccessMessage}</p>
       </Modal>
+    );
+  if (copy && keepDraft)
+    return (
+      <ConfigurationEditor
+        devicePools={copy.pools}
+        sourceUnavailable={unavailable}
+        onDismiss={() => setCopy(undefined)}
+        onSaved={(configuration) => {
+          pushToast({
+            message: configuration.isDefault
+              ? "Saved as your default pool configuration."
+              : "Pool configuration saved to your library.",
+            status: STATUSES.success,
+          });
+          onDismiss();
+        }}
+      />
     );
   if (review)
     return (
@@ -245,6 +276,17 @@ export const OperationResults = ({
         const canActOnAssignment = !removal && change && !readOnly && !assignmentChanged;
         const canCheck =
           canActOnAssignment && !["pending", "applying", "superseded", "placement_pending"].includes(result.state);
+        const copyablePools =
+          canSave &&
+          !unavailable &&
+          canCheck &&
+          !row.configurationId &&
+          !row.operationId &&
+          check?.readbackAvailable &&
+          ["device_configuration", "container_configuration"].includes(check.state) &&
+          check.reported.length > 0
+            ? check.reported
+            : undefined;
         const canRetry =
           canActOnAssignment &&
           row.operationId &&
@@ -297,6 +339,16 @@ export const OperationResults = ({
                     reported={check.reported}
                     assigned={!!row.configurationId}
                   />
+                  {copyablePools && check.reportedUrlRedacted ? (
+                    <p className="text-200 text-text-primary-70">
+                      Fleet hid part of a pool URL. You cannot save an incomplete configuration to the library.
+                    </p>
+                  ) : null}
+                  {copyablePools && check.unsupportedPoolSettings ? (
+                    <p className="text-200 text-text-primary-70">
+                      Fleet cannot save disabled pools, share weights, or incomplete pool settings to the library.
+                    </p>
+                  ) : null}
                   {check.checkedAt ? (
                     <p className="text-200 text-text-primary-50">
                       Last checked: {timestampToDate(check.checkedAt, "milliseconds").toLocaleString()}
@@ -323,6 +375,14 @@ export const OperationResults = ({
                         text={check ? "Check again" : "Check configuration"}
                         loading={mutation.busy}
                         onClick={checkConfiguration}
+                      />
+                    ) : null}
+                    {copyablePools ? (
+                      <Button
+                        variant="primary"
+                        text="Save to library"
+                        disabled={mutation.busy || check?.unsupportedPoolSettings || check?.reportedUrlRedacted}
+                        onClick={() => setCopy({ accountId, target: key, pools: copyablePools })}
                       />
                     ) : null}
                     {canRetry || (blocked && canActOnAssignment) ? (

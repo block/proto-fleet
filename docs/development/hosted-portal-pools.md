@@ -6,12 +6,14 @@ Fleet has one client account. The portal maintains its own end-customer identiti
 ## Before integration
 
 1. Obtain your Fleet URL and client account ID from your host.
-2. Ask an account administrator to create the account's first pool configuration in Fleet.
+2. Ask an account administrator to set the account default in Fleet.
 3. Create an account API key with `View`, `ManagePools`, and `ChangePools` (capability mask `7`).
 4. Store the key in your portal backend. Never send it to browsers or end customers.
 5. Associate each end customer with their permitted Fleet hashboard IDs.
 
-The first configuration becomes the account default. This setup step requires a Fleet session.
+Creating a configuration in an empty library sets the default. If a host
+has already copied configurations into the library, use **Set as default**
+to select one. This setup step requires a Fleet session.
 Keys cannot create, change, or remove the default through library changes.
 Fleet uses that default when new equipment enters the account.
 

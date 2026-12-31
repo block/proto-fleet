@@ -4,8 +4,11 @@ import (
 	"database/sql"
 	"testing"
 
+	pb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations/migration"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/migrations"
@@ -30,6 +33,63 @@ func reapplyCutoverMigration(t *testing.T, conn *sql.DB, orgID int64) []byte {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 	return down
+}
+
+func TestCutoverAfterSyncOfKeptBoard(t *testing.T) {
+	for _, outcome := range []string{"verified", "failed"} {
+		t.Run(outcome, func(t *testing.T) {
+			ctx, f := newIdleRetryFixture(t)
+			info, err := session.GetInfo(ctx)
+			require.NoError(t, err)
+			_, saved, firmware := newConfirmedSharedBoardApplication(t, ctx, f)
+			require.NoError(t, f.service.ExecutePoolConfiguration(ctx, info.OrganizationID, saved.Operation.ID, f.target.DeviceID))
+			if outcome == "verified" {
+				for range 30 {
+					if !active(f.state(t).Status) {
+						break
+					}
+					f.reconcile(t, ctx)
+				}
+				require.Equal(t, "complete", f.state(t).Status)
+			} else {
+				_, err = f.service.writes.ResolveOffline(ctx, recoveryEvidence(t, ctx, f), true)
+				require.NoError(t, err)
+				require.Equal(t, "failed", f.state(t).Status)
+				_, err = f.service.GetState(ctx, f.target.DeviceIdentifier)
+				require.NoError(t, err)
+			}
+			// The fixture also creates an unused legacy library entry.
+			_, err = f.conn.ExecContext(ctx, `UPDATE hosted_account_pool SET archived=true WHERE organization_id=$1`, info.OrganizationID)
+			require.NoError(t, err)
+			var board int64
+			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT hashboard_id FROM hashboard_installation WHERE id=$1`, saved.Operation.Targets[0].ID).Scan(&board))
+			host, err := f.service.queries.GetHostPoolAccount(ctx, info.OrganizationID)
+			require.NoError(t, err)
+			accounts := hostedaccounts.NewService(f.conn, nil)
+			child, err := accounts.CreateChild(ctx, info.UserID, info.OrganizationID, host.AccountID, "Client", info.UserID, hostedaccounts.AllCapabilities)
+			require.NoError(t, err)
+			calls := len(firmware.calls)
+			request := &pb.AssignAccountAssetsRequest{AccountId: host.AccountID, ChildAccountId: child.AccountID,
+				Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN_KEEP_POOLS_IF_NO_DEFAULT,
+				Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: board}}}
+			_, err = accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, request)
+			require.NoError(t, err)
+			request.Intent = pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_SYNC_ALLOCATED_POOLS
+			request.Assets[0].ExpectedRevision = 1
+			result, err := accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, request)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, result.SyncedPoolTargets)
+			err = db.WithTransactionNoResult(ctx, f.conn, func(q sqlc.Querier) error {
+				return migration.FreezeCutover(ctx, q, info.OrganizationID)
+			})
+			if outcome == "verified" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "unresolved_board_execution")
+			}
+			require.Len(t, firmware.calls, calls)
+		})
+	}
 }
 
 func TestCutoverUpgradeBackfillsOnlyVerifiedBoardEffectsWithoutDeviceWrites(t *testing.T) {

@@ -70,7 +70,7 @@ func (q *Queries) CountOperatorPoolConfigurations(ctx context.Context, organizat
 const createPoolConfiguration = `-- name: CreatePoolConfiguration :one
 INSERT INTO pool_configuration(configuration_id, organization_id, account_id, name, is_default)
 VALUES ($1, $2, $3, $4,
- NOT EXISTS (SELECT 1 FROM pool_configuration c WHERE c.organization_id=$2
+ NOT $5::boolean AND NOT EXISTS (SELECT 1 FROM pool_configuration c WHERE c.organization_id=$2
   AND c.account_id IS NOT DISTINCT FROM $3::bigint AND NOT c.archived)) RETURNING configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default
 `
 
@@ -79,6 +79,7 @@ type CreatePoolConfigurationParams struct {
 	OrganizationID  int64
 	AccountID       sql.NullInt64
 	Name            string
+	SkipDefault     bool
 }
 
 func (q *Queries) CreatePoolConfiguration(ctx context.Context, arg CreatePoolConfigurationParams) (PoolConfiguration, error) {
@@ -87,6 +88,7 @@ func (q *Queries) CreatePoolConfiguration(ctx context.Context, arg CreatePoolCon
 		arg.OrganizationID,
 		arg.AccountID,
 		arg.Name,
+		arg.SkipDefault,
 	)
 	var i PoolConfiguration
 	err := row.Scan(
@@ -136,6 +138,26 @@ func (q *Queries) CreatePoolConfigurationRevision(ctx context.Context, arg Creat
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const detachAllocationPoolCopy = `-- name: DetachAllocationPoolCopy :exec
+DELETE FROM pool_configuration_import
+WHERE organization_id=$1 AND source_kind='hosted_revision'
+ AND source_id='allocation:' || $2::bigint::text
+ AND configuration_id=$3
+`
+
+type DetachAllocationPoolCopyParams struct {
+	OrganizationID  int64
+	AccountID       int64
+	ConfigurationID string
+}
+
+// Editing (including a rename) or archiving a copy ends reuse for later syncs.
+// Legacy hosted revisions use UUID source IDs and retain their import history.
+func (q *Queries) DetachAllocationPoolCopy(ctx context.Context, arg DetachAllocationPoolCopyParams) error {
+	_, err := q.exec(ctx, q.detachAllocationPoolCopyStmt, detachAllocationPoolCopy, arg.OrganizationID, arg.AccountID, arg.ConfigurationID)
+	return err
 }
 
 const ensurePoolConfigurationDefault = `-- name: EnsurePoolConfigurationDefault :exec
@@ -320,7 +342,8 @@ WHERE c.organization_id = $1
  AND c.account_id IS NOT DISTINCT FROM $2::bigint
  AND NOT c.archived
  AND EXISTS (SELECT 1 FROM pool_configuration_import i
-             WHERE i.organization_id = c.organization_id AND i.configuration_id = c.configuration_id)
+             WHERE i.organization_id = c.organization_id AND i.configuration_id = c.configuration_id
+               AND NOT (i.source_kind='hosted_revision' AND i.source_id LIKE 'allocation:%'))
 ORDER BY c.configuration_id
 `
 

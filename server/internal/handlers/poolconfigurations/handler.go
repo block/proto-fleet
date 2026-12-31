@@ -282,7 +282,7 @@ func (h *Handler) ReadDevicePools(ctx context.Context, req *connect.Request[pb.R
 }
 
 func checkResponse(result domain.CheckResult) *pb.CheckConfigurationResponse {
-	response := &pb.CheckConfigurationResponse{State: result.State, ResultCode: result.ResultCode, ReadbackAvailable: result.ReadbackAvailable}
+	response := &pb.CheckConfigurationResponse{State: result.State, ResultCode: result.ResultCode, ReadbackAvailable: result.ReadbackAvailable, UnsupportedPoolSettings: result.UnsupportedPoolSettings}
 	if !result.CheckedAt.IsZero() {
 		response.CheckedAt = timestamppb.New(result.CheckedAt)
 	}
@@ -290,8 +290,10 @@ func checkResponse(result domain.CheckResult) *pb.CheckConfigurationResponse {
 		response.Expected = append(response.Expected, &pb.ReportedPool{Priority: uint32(p.Priority), Url: p.URL, Username: p.Username})
 	} // #nosec G115 -- bounded pool priorities.
 	for _, p := range result.Reported {
+		p = p.Public()
+		response.ReportedUrlRedacted = response.ReportedUrlRedacted || p.URLRedacted
 		if p.Priority >= 0 {
-			response.Reported = append(response.Reported, &pb.ReportedPool{Priority: uint32(p.Priority), Url: domain.PublicPoolURL(p.URL), Username: p.Username})
+			response.Reported = append(response.Reported, &pb.ReportedPool{Priority: uint32(p.Priority), Url: p.URL, Username: p.Username})
 		}
 	} // #nosec G115 -- nonnegative int32 priority.
 	return response

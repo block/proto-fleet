@@ -97,10 +97,19 @@ func TestReadDevicePoolsObservesControllerOnceFor150Boards(t *testing.T) {
 
 	// A subsequent refresh must obtain new evidence rather than reuse a cache.
 	device.result.Groups[0].Pools[0].Username = "changed.worker"
+	device.result.Groups[0].Pools[0].Enabled = false
 	results, err = service.ReadDevicePools(ctx, f.account.AccountID, targets)
 	require.NoError(t, err)
 	require.Equal(t, 2, device.observations)
 	require.Equal(t, "changed.worker", results[0].Reported[0].Username)
+	require.True(t, results[0].UnsupportedPoolSettings)
+	device.result.Groups[0].Pools[0].Enabled = true
+	device.result.Groups[0].Pools[0].ShareWeight = new(float64)
+	manual, err := service.CheckConfiguration(ctx, f.account.AccountID, "", targets[0])
+	require.NoError(t, err)
+	require.True(t, manual.UnsupportedPoolSettings)
+	require.Equal(t, results[0].Reported, manual.Reported)
+	device.result.Groups[0].Pools[0].ShareWeight = nil
 	var assignments, operations int
 	require.NoError(t, f.db.QueryRowContext(context.Background(), `SELECT (SELECT count(*) FROM pool_configuration_assignment), (SELECT count(*) FROM pool_configuration_operation)`).Scan(&assignments, &operations))
 	require.Zero(t, assignments)
@@ -468,6 +477,21 @@ func TestReadDevicePoolsInheritsContainerConfigurationWithoutGroups(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, "container_configuration", checked.State)
 	require.Equal(t, results[0].Reported, checked.Reported)
+	require.False(t, checked.UnsupportedPoolSettings)
+	// Disabled slots are present in storage but absent from the CT1 runtime.
+	device.disabledBackup = true
+	for _, target := range []poolconfigurations.AssignmentTarget{targets[0], {Kind: poolconfigurations.TargetDevice, ID: boards[0].DeviceID}} {
+		batch, err := service.ReadDevicePools(ctx, f.account.AccountID, []poolconfigurations.AssignmentTarget{target})
+		require.NoError(t, err)
+		manual, err := service.CheckConfiguration(ctx, f.account.AccountID, "", target)
+		require.NoError(t, err)
+		for _, reading := range []poolconfigurations.CheckResult{batch[0], manual} {
+			require.True(t, reading.UnsupportedPoolSettings)
+			require.Len(t, reading.Reported, 1)
+			require.Equal(t, "container.worker", reading.Reported[0].Username)
+		}
+	}
+	device.disabledBackup = false
 	// An empty container configuration is still inherited, not a failed read.
 	device.pools = nil
 	results, err = service.ReadDevicePools(ctx, f.account.AccountID, targets)
@@ -495,12 +519,17 @@ func TestReadDevicePoolsInheritsContainerConfigurationWithoutGroups(t *testing.T
 
 type inheritedPoolContainer struct {
 	poolContainer
-	poolReads int
+	disabledBackup bool
+	poolReads      int
 }
 
 func (m *inheritedPoolContainer) GetMiningPools(ctx context.Context) ([]interfaces.MinerConfiguredPool, error) {
 	m.poolReads++
-	return m.poolDevice.GetMiningPools(ctx)
+	pools, err := m.poolDevice.GetMiningPools(ctx)
+	if m.disabledBackup && len(pools) > 1 {
+		pools = pools[:1]
+	}
+	return pools, err
 }
 
 func TestReadDevicePoolsComparesAssignedBoardsWithOneObservation(t *testing.T) {
@@ -528,12 +557,15 @@ func TestReadDevicePoolsComparesAssignedBoardsWithOneObservation(t *testing.T) {
 		device.result.Groups = append(device.result.Groups, sdk.MiningGroup{MACs: []string{board.MacAddress}, Pools: []sdk.MiningGroupPool{{URL: "stratum+tcp://pool.example", Username: "payout", Enabled: true}}})
 	}
 	device.result.Groups[1].Pools[0].Username = "old-worker"
+	device.result.Groups[2].ID = "default"
+	device.result.Groups[2].Pools[0].URLRedacted = true
 	results, err := service.ReadDevicePools(ctx, f.account.AccountID, targets)
 	require.NoError(t, err)
 	require.Len(t, results, 3)
 	require.Equal(t, "verified", results[0].State)
 	require.Equal(t, "different", results[1].State)
-	require.Equal(t, "verified", results[2].State)
+	require.Equal(t, "applied_unverified", results[2].State)
+	require.True(t, results[2].Reported[0].URLRedacted)
 	require.Equal(t, 1, device.observations)
 	require.Zero(t, device.writes)
 	for i, target := range targets {
@@ -563,7 +595,7 @@ func TestReadDevicePoolsComparesAssignedBoardsWithOneObservation(t *testing.T) {
 		require.Equal(t, listed.Assignments[i].OperationID, result.OperationID)
 	}
 	require.Equal(t, 2, device.observations, "one additional controller observation")
-	require.Equal(t, 1, poolReads, "one inherited pool read for the controller")
+	require.Equal(t, 2, poolReads, "one runtime and one stored read shared by all boards")
 	require.Zero(t, device.writes)
 	// A retained managed container assignment must not attach to group pools.
 	op, err := sqlc.New(f.db).CreatePoolConfigurationOperation(ctx, sqlc.CreatePoolConfigurationOperationParams{OperationID: "retained-container", OrganizationID: f.org, ConfigurationID: config.ID, RevisionID: config.RevisionID, ActorID: f.host})

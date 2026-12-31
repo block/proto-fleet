@@ -11,6 +11,7 @@ import { BoardPoolConfigurationCell } from "./BoardPoolConfigurationCell";
 import { OperationResults } from "./OperationResults";
 import { PoolAssignmentFeedback } from "./PoolAssignmentFeedback";
 import { PoolConfigurationCell } from "./PoolConfigurationCell";
+import { PoolStatus } from "./PoolStatus";
 import {
   CheckConfigurationResponseSchema,
   ConfigurationSchema,
@@ -29,15 +30,17 @@ const mocks = vi.hoisted(() => ({
   reviewRetry: vi.fn(),
   accountId: "",
   read: true,
+  manage: true,
 }));
 vi.mock("./api", () => ({
   usePoolConfigurationClient: () => ({ client: mocks, accountId: mocks.accountId, readOnly: false }),
-  usePoolConfigurationPermissions: () => ({ read: mocks.read, change: true }),
+  usePoolConfigurationPermissions: () => ({ read: mocks.read, change: true, manage: mocks.manage }),
 }));
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.accountId = "";
   mocks.read = true;
+  mocks.manage = true;
   usePoolAssignmentProgress.setState({ jobs: [], detailsJobId: undefined, detailsSelection: undefined });
 });
 const operation = (state: string, resultCode: string) =>
@@ -330,12 +333,104 @@ it.each([
   expect(dialog.getByRole("heading", { name: "Backup pool 1" })).toBeVisible();
   expect(dialog.getByText("stratum+tcp://backup.example:3333")).toBeVisible();
   expect(dialog.getByText("backup.worker")).toBeVisible();
+  expect(dialog.queryByRole("button", { name: "Save to library" })).not.toBeInTheDocument();
   expect(mocks.readDevicePools).toHaveBeenCalledWith(
     { accountId: "", targets: [{ kind: board ? "hashboard_installation" : "device", targetId: board ? 101n : 38n }] },
     expect.anything(),
   );
   expect(mocks.getOperation).not.toHaveBeenCalled();
   expect(mocks.reviewRetry).not.toHaveBeenCalled();
+});
+
+it.each(["tcp://", "ssl://", "datum://", "stratum+tcp://", ""])(
+  "shows the pool address for a %s endpoint",
+  (scheme) => {
+    const endpoint = scheme + "pool.example:3333";
+    render(<PoolStatus status="Device configuration" primaryPoolUrl={endpoint} onDetails={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "pool.example:3333" })).toHaveAttribute("title", endpoint);
+  },
+);
+
+it("blocks saving an incomplete URL from both device readings and manual checks", async () => {
+  mocks.accountId = "client";
+  const assignment = create(EquipmentAssignmentSchema, { deviceId: 38n });
+  const reading = (username: string) =>
+    create(CheckConfigurationResponseSchema, {
+      state: "device_configuration",
+      readbackAvailable: true,
+      reportedUrlRedacted: true,
+      reported: [
+        { url: "stratum+tcp://primary.example", username: "primary" },
+        { url: "stratum+tcp://backup.example", username },
+      ],
+    });
+  mocks.readDevicePools.mockResolvedValue({
+    readings: [{ target: { kind: "device", targetId: 38n }, reading: reading("batch.worker") }],
+  });
+  mocks.checkConfiguration.mockResolvedValue(reading("manual.worker"));
+  render(<OperationResults assignments={[assignment]} onOperationChange={vi.fn()} onDismiss={vi.fn()} />);
+  expect(await screen.findByText("batch.worker")).toBeVisible();
+  expect(screen.getByText(/Fleet hid part of a pool URL/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save to library" })).toBeDisabled();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText("manual.worker")).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled());
+  expect(screen.getByRole("button", { name: "Save to library" })).toBeDisabled();
+});
+
+it("requires client library permission and copies only the selected board's pool settings", async () => {
+  mocks.accountId = "client";
+  mocks.manage = false;
+  const assignments = [101n, 102n].map((installationId) =>
+    create(EquipmentAssignmentSchema, { deviceId: 5n, installationId, deviceName: `Board ${installationId}` }),
+  );
+  mocks.readDevicePools.mockResolvedValue({
+    readings: assignments.map(({ installationId }) => ({
+      target: { kind: "hashboard_installation", targetId: installationId },
+      reading: create(CheckConfigurationResponseSchema, {
+        state: "device_configuration",
+        readbackAvailable: true,
+        unsupportedPoolSettings: installationId === 101n,
+        reportedUrlRedacted: installationId === 101n,
+        reported: [{ url: "stratum+tcp://pool.example", username: `client.${installationId}` }],
+      }),
+    })),
+  });
+  const results = (unavailable = false) => (
+    <OperationResults
+      unavailable={unavailable}
+      assignments={assignments}
+      onOperationChange={vi.fn()}
+      onDismiss={vi.fn()}
+    />
+  );
+  const view = render(results());
+  expect(await screen.findByText("client.102")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Save to library" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/cannot save disabled pools/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Fleet hid part/)).not.toBeInTheDocument();
+  mocks.manage = true;
+  view.rerender(results());
+  const unsupported = within(screen.getByRole("region", { name: "Board 101" }));
+  expect(unsupported.getByText("client.101")).toBeVisible();
+  expect(unsupported.getByText(/cannot save disabled pools, share weights/)).toBeVisible();
+  expect(unsupported.getByRole("button", { name: "Save to library" })).toBeDisabled();
+  const board = within(screen.getByRole("region", { name: "Board 102" }));
+  const user = userEvent.setup();
+  await user.click(board.getByRole("button", { name: "Save to library" }));
+  expect(screen.getByLabelText("Username")).toHaveValue("client.102");
+  expect(screen.getByLabelText("Pool password (optional)")).toHaveValue("");
+  expect(screen.getByText(/default for future allocations/)).toBeVisible();
+  await user.type(screen.getByLabelText("Name"), "My copy");
+  view.rerender(results(true));
+  expect(screen.getByRole("alert")).toHaveTextContent(/could not refresh the assignment/);
+  expect(screen.getByLabelText("Name")).toHaveValue("My copy");
+  expect(screen.getByRole("button", { name: "Save configuration" })).toBeDisabled();
+  view.rerender(results());
+  expect(screen.getByRole("button", { name: "Save configuration" })).toBeEnabled();
+  expect(screen.getByLabelText("Name")).toHaveValue("My copy");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByText("client.101")).toBeVisible();
 });
 
 it("shows each board only under its current assignment's operation", async () => {

@@ -36,7 +36,8 @@ func TestRapidRecallRetiresPreparedClientCleanupAndCompletesHostCleanup(t *testi
 	info, err := session.GetInfo(ctx)
 	require.NoError(t, err)
 	accounts := hostedaccounts.NewService(f.conn, nil)
-	require.NoError(t, accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, &pb.AssignAccountAssetsRequest{AccountId: rootID, ChildAccountId: clientID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: boards[0]}}}))
+	_, assignErr := accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, &pb.AssignAccountAssetsRequest{AccountId: rootID, ChildAccountId: clientID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: boards[0]}}})
+	require.NoError(t, assignErr)
 	var clientPolicy uuid.UUID
 	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT transition_id FROM pool_lifecycle_transition WHERE asset_kind=7 AND asset_id=$1 ORDER BY created_at DESC LIMIT 1`, boards[0]).Scan(&clientPolicy))
 	require.NoError(t, worker.ProcessLifecycle(ctx, clientPolicy))
@@ -44,7 +45,8 @@ func TestRapidRecallRetiresPreparedClientCleanupAndCompletesHostCleanup(t *testi
 	prepared := f.state(t)
 	require.True(t, prepared.Step.Valid)
 	require.Empty(t, firmware.receipts, "the old client cleanup has prepared but has not sent its request")
-	require.NoError(t, accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, &pb.AssignAccountAssetsRequest{AccountId: rootID, ChildAccountId: clientID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL, Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: boards[0], ExpectedRevision: 1}}}))
+	_, assignErr = accounts.AssignAssets(ctx, info.UserID, info.OrganizationID, &pb.AssignAccountAssetsRequest{AccountId: rootID, ChildAccountId: clientID, Intent: pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL, Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: boards[0], ExpectedRevision: 1}}})
+	require.NoError(t, assignErr)
 	var hostPolicy uuid.UUID
 	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT transition_id FROM pool_lifecycle_transition WHERE asset_kind=7 AND asset_id=$1 ORDER BY created_at DESC LIMIT 1`, boards[0]).Scan(&hostPolicy))
 	require.NotEqual(t, clientPolicy, hostPolicy)
