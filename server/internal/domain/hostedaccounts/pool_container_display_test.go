@@ -95,6 +95,31 @@ func TestWholeContainerPoolStatusAppearsOnEveryBoard(t *testing.T) {
 					assertBoards("verified")
 				}
 				require.Equal(t, 1, device.writes)
+				if !operator {
+					hostModule := func() *hostedpb.AccountAsset {
+						t.Helper()
+						page, err := f.svc.ListAssets(t.Context(), f.host, f.org, &hostedpb.ListAccountAssetsRequest{
+							AccountId: f.root, OwnerAccountId: &f.account.AccountID,
+						})
+						require.NoError(t, err)
+						require.Len(t, page.Assets, 1)
+						return page.Assets[0]
+					}
+					asset := hostModule()
+					require.NotNil(t, asset.AssignedPoolName)
+					require.Equal(t, config.Name, asset.GetAssignedPoolName())
+					require.False(t, asset.MixedPoolConfigurations)
+					if !clear {
+						require.NoError(t, q.MarkMiningGroupObservationPending(ctx, sqlc.MarkMiningGroupObservationPendingParams{OrganizationID: f.org, DeviceID: controller}))
+						require.Equal(t, config.Name, hostModule().GetAssignedPoolName(), "a refresh does not retire the container assignment")
+
+						// A sibling without confirmed membership prevents a safe summary.
+						_, err = f.db.ExecContext(ctx, `INSERT INTO container_module(tank_id,position,first_seen_at,last_seen_at,state)
+							SELECT tank_id,99,now(),now(),'unknown' FROM container_module WHERE id=$1`, module)
+						require.NoError(t, err)
+						require.Nil(t, hostModule().AssignedPoolName, "incomplete inventory must not imply no saved assignment")
+					}
+				}
 				// The other workspace must not see this owner's container policy.
 				otherCtx := authn.SetInfo(t.Context(), &session.Info{UserID: f.host, OrganizationID: f.org, AuthMethod: session.AuthMethodSession})
 				otherAccount := ""

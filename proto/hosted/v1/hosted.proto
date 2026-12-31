@@ -477,6 +477,11 @@ message AccountAsset {
   // Host-only eligibility hint. All boards must be held directly by the client.
   // Sync rechecks the current allocation, site policy and permissions.
   bool can_sync_pools = 27;
+  // Host administration shows the saved assignment, without device verification
+  // or access to the client's pool settings. Absent when the name is private.
+  // An empty name means no saved assignment or a module with mixed assignments.
+  optional string assigned_pool_name = 28;
+  bool mixed_pool_configurations = 29;
 }
 message MiningAssetReference {
   MiningAssetKind kind = 1 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];

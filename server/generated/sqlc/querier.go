@@ -1563,6 +1563,9 @@ type Querier interface {
 	// Bounded to the caller's rule UIDs so orphan rows (see SweepAlertRuleConfigs)
 	// never inflate the list path.
 	ListAlertRuleConfigs(ctx context.Context, arg ListAlertRuleConfigsParams) ([]ListAlertRuleConfigsRow, error)
+	// Bind the second read to the site, device and allocation that ListAssets
+	// authorized. A missing row means unavailable, not an empty assignment.
+	ListAllocatedPoolNames(ctx context.Context, arg ListAllocatedPoolNamesParams) ([]ListAllocatedPoolNamesRow, error)
 	// SetHostedAccountAsset and the retirement trigger both use CURRENT_TIMESTAMP.
 	// Match the same transaction and the exact kept allocation, including for
 	// earlier allocations. An older tombstone or a later reassignment cannot match.

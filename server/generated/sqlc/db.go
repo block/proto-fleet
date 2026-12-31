@@ -2175,6 +2175,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listAlertRuleConfigsStmt, err = db.PrepareContext(ctx, listAlertRuleConfigs); err != nil {
 		return nil, fmt.Errorf("error preparing query ListAlertRuleConfigs: %w", err)
 	}
+	if q.listAllocatedPoolNamesStmt, err = db.PrepareContext(ctx, listAllocatedPoolNames); err != nil {
+		return nil, fmt.Errorf("error preparing query ListAllocatedPoolNames: %w", err)
+	}
 	if q.listAllocationPoolSourcesStmt, err = db.PrepareContext(ctx, listAllocationPoolSources); err != nil {
 		return nil, fmt.Errorf("error preparing query ListAllocationPoolSources: %w", err)
 	}
@@ -7826,6 +7829,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listAlertRuleConfigsStmt: %w", cerr)
 		}
 	}
+	if q.listAllocatedPoolNamesStmt != nil {
+		if cerr := q.listAllocatedPoolNamesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listAllocatedPoolNamesStmt: %w", cerr)
+		}
+	}
 	if q.listAllocationPoolSourcesStmt != nil {
 		if cerr := q.listAllocationPoolSourcesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listAllocationPoolSourcesStmt: %w", cerr)
@@ -12017,6 +12025,7 @@ type Queries struct {
 	listAlertMaintenanceWindowsStmt                             *sql.Stmt
 	listAlertRoutePoliciesStmt                                  *sql.Stmt
 	listAlertRuleConfigsStmt                                    *sql.Stmt
+	listAllocatedPoolNamesStmt                                  *sql.Stmt
 	listAllocationPoolSourcesStmt                               *sql.Stmt
 	listApiKeysByOrganizationStmt                               *sql.Stmt
 	listAssignmentsForRoleStmt                                  *sql.Stmt
@@ -13427,6 +13436,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listAlertMaintenanceWindowsStmt:                             q.listAlertMaintenanceWindowsStmt,
 		listAlertRoutePoliciesStmt:                                  q.listAlertRoutePoliciesStmt,
 		listAlertRuleConfigsStmt:                                    q.listAlertRuleConfigsStmt,
+		listAllocatedPoolNamesStmt:                                  q.listAllocatedPoolNamesStmt,
 		listAllocationPoolSourcesStmt:                               q.listAllocationPoolSourcesStmt,
 		listApiKeysByOrganizationStmt:                               q.listApiKeysByOrganizationStmt,
 		listAssignmentsForRoleStmt:                                  q.listAssignmentsForRoleStmt,
