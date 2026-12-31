@@ -194,12 +194,19 @@ describe("Fleet account assignment", () => {
       const user = userEvent.setup();
       await openAllocation(user);
       await screen.findByText(
-        reason === "missing" ? /no longer available or accessible/ : /Only available, unallocated assets/,
+        reason === "missing" ? /check the status of each hashboard/i : /Only available, unallocated assets/,
       );
       expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Allocate 2 assets" })).toBeDisabled();
       expect(calls.some((call) => call.method === "AssignAccountAssets")).toBe(false);
     },
   );
+  it("keeps the miner guidance when only the miner is missing from a mixed selection", async () => {
+    mount({ assets: [rows[1]] });
+    await openAllocation(userEvent.setup());
+    expect(await screen.findByText(/no longer available or accessible/)).toBeVisible();
+    expect(screen.queryByText(/hashboard/i)).not.toBeInTheDocument();
+  });
+
   it("requires a fresh selection after an assignment conflict", async () => {
     const { calls } = mount({ failure: true });
     const user = userEvent.setup();
