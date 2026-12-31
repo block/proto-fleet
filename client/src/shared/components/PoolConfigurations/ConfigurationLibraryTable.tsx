@@ -60,7 +60,9 @@ export function ConfigurationLibraryTable<T extends LibraryConfiguration>({
           component: (configuration) => (
             <div className="flex flex-col items-start">
               <div className="sr-only">View configuration details for</div>
-              <span className="break-words text-text-primary group-focus-visible:underline">{configuration.name}</span>
+              <span className="max-w-full break-words text-text-primary group-focus-visible:underline">
+                {configuration.name}
+              </span>
               {stackAssigned ? (
                 <span className="text-200 text-text-primary-50">{configuration.assignedCount.toString()} assigned</span>
               ) : null}

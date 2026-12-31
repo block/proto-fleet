@@ -10,10 +10,14 @@ const mocks = vi.hoisted(() => ({
   client: { listConfigurations: vi.fn(), listOperations: vi.fn(), setDefaultConfiguration: vi.fn() },
   manage: true,
   readOnly: false,
-  isPhone: false,
+  viewport: "desktop" as "desktop" | "tablet" | "phone",
 }));
 vi.mock("@/shared/hooks/useWindowDimensions", () => ({
-  useWindowDimensions: () => ({ isPhone: mocks.isPhone, isDesktop: !mocks.isPhone }),
+  useWindowDimensions: () => ({
+    isPhone: mocks.viewport === "phone",
+    isTablet: mocks.viewport === "tablet",
+    isDesktop: mocks.viewport === "desktop",
+  }),
 }));
 vi.mock("./api", () => ({
   usePoolConfigurationClient: () => ({ client: mocks.client, accountId: "customer", readOnly: mocks.readOnly }),
@@ -24,13 +28,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.manage = true;
   mocks.readOnly = false;
-  mocks.isPhone = false;
+  mocks.viewport = "desktop";
   mocks.client.listConfigurations.mockResolvedValue({
     configurations: [
       create(ConfigurationSchema, {
         configurationId: "first",
         name: "Primary",
         version: 2n,
+        assignedCount: 7n,
         isDefault: true,
         pools: [
           { url: "stratum+tcp://pool:3333", username: "account.worker" },
@@ -58,8 +63,8 @@ it("shows only the primary pool username in the read-only library", async () => 
   expect(within(row).queryByText("backup.worker")).not.toBeInTheDocument();
 });
 
-it("shows the username with the primary pool URL on phones", async () => {
-  mocks.isPhone = true;
+it.each(["phone", "tablet"] as const)("stacks pool and assignment details at the %s breakpoint", async (viewport) => {
+  mocks.viewport = viewport;
   render(
     <MemoryRouter>
       <ConfigurationLibrary />
@@ -67,6 +72,9 @@ it("shows the username with the primary pool URL on phones", async () => {
   );
   const pool = await screen.findByRole("cell", { name: /stratum\+tcp:\/\/pool:3333/ });
   expect(pool).toHaveTextContent("account.worker");
+  const name = screen.getByRole("cell", { name: /View configuration details for Primary/ });
+  expect(name).toHaveTextContent("7 assigned");
+  expect(screen.queryByRole("columnheader", { name: "Assigned equipment" })).not.toBeInTheDocument();
   expect(screen.queryByRole("columnheader", { name: "Username" })).not.toBeInTheDocument();
 });
 
