@@ -422,6 +422,21 @@ message CurtailmentTargetRollup {
     int32 total          = 8;
     int32 unavailable    = 9;
     repeated CurtailmentUnavailableReason unavailable_reasons = 10;
+    // All targets that failed to curtail or to restore. A target that failed to curtail
+    // counts also after its restore, because its event then completes with failures.
+    int32 failure_count = 11;
+    // Why these targets failed: at most ten groups, the largest first.
+    repeated CurtailmentFailureReason failure_reasons = 12;
+}
+
+// CurtailmentFailureReason groups the targets that failed in one phase for the same
+// reason.
+message CurtailmentFailureReason {
+    CurtailmentTargetPhase phase = 1;
+    string reason = 2;
+    int32  count  = 3;
+    // Names of at most three of these devices, for display.
+    repeated string device_names = 4;
 }
 
 // CurtailmentUnavailableReason summarizes why targets are unavailable.

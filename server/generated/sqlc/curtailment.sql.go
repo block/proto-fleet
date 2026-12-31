@@ -2894,6 +2894,87 @@ func (q *Queries) ListCurtailmentEventsForOrg(ctx context.Context, arg ListCurta
 	return items, nil
 }
 
+const listCurtailmentFailureReasons = `-- name: ListCurtailmentFailureReasons :many
+WITH failed AS (
+    SELECT ce.event_uuid,
+        CASE WHEN ct.state = 'restore_failed' AND ct.desired_state = 'active' THEN 'restore' ELSE 'curtail' END AS phase,
+        COALESCE(NULLIF(CASE WHEN ct.state = 'restore_failed' THEN ct.last_error ELSE ct.curtail_last_error END, ''), 'unknown') AS reason,
+        COALESCE(NULLIF(d.custom_name, ''), NULLIF(d.serial_number, ''), ct.device_identifier) AS device_name
+    FROM curtailment_event ce
+    JOIN curtailment_target ct ON ct.curtailment_event_id = ce.id
+    LEFT JOIN device d ON d.org_id = ce.org_id
+        AND d.device_identifier = ct.device_identifier
+        AND d.deleted_at IS NULL
+    WHERE ce.org_id = $1
+        AND ce.event_uuid = ANY($2::UUID[])
+        AND (ct.state = 'restore_failed'
+             OR (ct.state IN ('resolved', 'released') AND ct.curtail_state = 'restore_failed'))
+),
+grouped AS (
+    SELECT event_uuid, phase, reason,
+        COUNT(*) AS device_count,
+        (ARRAY_AGG(device_name ORDER BY device_name))[1:3] AS device_names,
+        SUM(COUNT(*)) OVER (PARTITION BY event_uuid) AS event_failures,
+        ROW_NUMBER() OVER (PARTITION BY event_uuid ORDER BY COUNT(*) DESC, phase, reason) AS position
+    FROM failed
+    GROUP BY event_uuid, phase, reason
+)
+SELECT event_uuid, phase::TEXT AS phase, reason::TEXT AS reason,
+    device_count::BIGINT AS device_count, device_names::TEXT[] AS device_names,
+    event_failures::BIGINT AS event_failures
+FROM grouped
+WHERE position <= 10
+ORDER BY event_uuid, position
+`
+
+type ListCurtailmentFailureReasonsParams struct {
+	OrgID      int64
+	EventUuids []uuid.UUID
+}
+
+type ListCurtailmentFailureReasonsRow struct {
+	EventUuid     uuid.UUID
+	Phase         string
+	Reason        string
+	DeviceCount   int64
+	DeviceNames   []string
+	EventFailures int64
+}
+
+// Groups the failed targets of each event by phase and reason. The rule is the one
+// that completes an event with failures: a target that failed to curtail stays
+// failed after its restore. The limits keep the response small if many devices
+// fail for different reasons.
+func (q *Queries) ListCurtailmentFailureReasons(ctx context.Context, arg ListCurtailmentFailureReasonsParams) ([]ListCurtailmentFailureReasonsRow, error) {
+	rows, err := q.query(ctx, q.listCurtailmentFailureReasonsStmt, listCurtailmentFailureReasons, arg.OrgID, pq.Array(arg.EventUuids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCurtailmentFailureReasonsRow
+	for rows.Next() {
+		var i ListCurtailmentFailureReasonsRow
+		if err := rows.Scan(
+			&i.EventUuid,
+			&i.Phase,
+			&i.Reason,
+			&i.DeviceCount,
+			pq.Array(&i.DeviceNames),
+			&i.EventFailures,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCurtailmentGroupScopeCoverage = `-- name: ListCurtailmentGroupScopeCoverage :many
 WITH selected_groups AS (
     SELECT ds.id

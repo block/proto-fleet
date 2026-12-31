@@ -21,6 +21,7 @@ import type {
   ActiveCurtailmentUnavailableReasonCount,
 } from "@/protoFleet/api/curtailmentTypes";
 import { formatCurtailmentKw as formatKw } from "@/protoFleet/api/curtailmentUtils";
+import CurtailmentFailureList from "@/protoFleet/features/energy/CurtailmentFailureList";
 
 import { Alert, Success } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
@@ -403,7 +404,8 @@ function shouldShowCurtailProgress(
   // dispatchableCount keeps rollup-less events hidden, while unavailableCount
   // lets all-unavailable live rollups still explain why no targets can move.
   return (
-    curtailProgressDisplayStates.has(displayState) && (progress.dispatchableCount > 0 || progress.unavailableCount > 0)
+    curtailProgressDisplayStates.has(displayState) &&
+    (progress.dispatchableCount > 0 || progress.unavailableCount > 0 || progress.failedCount > 0)
   );
 }
 
@@ -440,11 +442,11 @@ function getCurtailRemainingSeconds(
 }
 
 function getCurtailProgressSegments(progress: ActiveCurtailmentCurtailProgress): Segment[] {
-  if (progress.dispatchableCount <= 0) {
+  if (progress.dispatchableCount + progress.failedCount <= 0) {
     return [];
   }
 
-  return [
+  const segments: Segment[] = [
     { name: "Curtailed", status: "OK", count: progress.confirmedCount },
     {
       name: "Curtailing",
@@ -452,10 +454,17 @@ function getCurtailProgressSegments(progress: ActiveCurtailmentCurtailProgress):
       count: progress.sentCount + progress.pendingCount + progress.driftedCount,
     },
   ];
+
+  if (progress.failedCount > 0) {
+    segments.push({ name: "Failed", status: "CRITICAL", count: progress.failedCount });
+  }
+
+  return segments;
 }
 
 function getCurtailProgressSummary(progress: ActiveCurtailmentCurtailProgress): string {
-  if (progress.dispatchableCount <= 0 && progress.unavailableCount > 0) {
+  const targetCount = progress.dispatchableCount + progress.failedCount;
+  if (targetCount <= 0 && progress.unavailableCount > 0) {
     return "No dispatchable miners";
   }
 
@@ -464,7 +473,7 @@ function getCurtailProgressSummary(progress: ActiveCurtailmentCurtailProgress): 
   }
 
   return `${progress.confirmedCount.toLocaleString()} of ${formatMinerCount(
-    progress.dispatchableCount,
+    targetCount,
   )} curtailed (${progress.percent}%)`;
 }
 
@@ -485,7 +494,7 @@ function getRestoreProgressSegments(progress: ActiveCurtailmentRestoreProgress):
   ];
 
   if (progress.failedCount > 0) {
-    segments.push({ name: "Failed to restore", status: "CRITICAL", count: progress.failedCount });
+    segments.push({ name: "Failed", status: "CRITICAL", count: progress.failedCount });
   }
 
   return segments;
@@ -750,7 +759,7 @@ export default function ActiveCurtailmentStatus({
     displayFlags.isRestored ||
     Boolean(event.endedAt) ||
     (remainingRestoreSeconds > 0 && estimatedCompletion !== unavailableTimeLabel);
-  const restoreFailureValue = formatMinerCount(compliance.restoreFailedCount);
+  const failureValue = formatMinerCount(event.failures?.count ?? compliance.restoreFailedCount);
   const statusIcon =
     displayState === "unknown" ? (
       <Alert className="text-text-primary-50" />
@@ -800,7 +809,7 @@ export default function ActiveCurtailmentStatus({
               <StatBlock label="Restore" value={formatRestoreProfile(event)} />
               <StatBlock label={restoreTimeLabel} value={restoreTimeValue} />
               {displayFlags.isRestoreIncomplete ? (
-                <StatBlock label="Failed to restore" value={restoreFailureValue} />
+                <StatBlock label="Failed" value={failureValue} />
               ) : shouldRenderRestoreCompletion ? (
                 <StatBlock label={restoreCompletionLabel} value={restoreCompletionValue} />
               ) : null}
@@ -846,6 +855,8 @@ export default function ActiveCurtailmentStatus({
             unavailableReasonCounts={event.unavailableReasonCounts}
           />
         ) : null}
+
+        {event.failures ? <CurtailmentFailureList failures={event.failures} className="mt-4" /> : null}
 
         {event.isAutomationOwned ? (
           <div className="mt-6 rounded-lg bg-intent-warning-10 px-4 py-3 text-300 text-text-primary">

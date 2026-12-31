@@ -25,6 +25,7 @@ import {
   type AdminTerminateCurtailmentOptions as TerminateRecoveryOptions,
   useCurtailmentApi,
 } from "@/protoFleet/api/useCurtailmentApi";
+import { useCurtailmentFailures } from "@/protoFleet/api/useCurtailmentFailures";
 import { useCurtailmentPolling } from "@/protoFleet/api/useCurtailmentPolling";
 import useCurtailmentResponseProfiles from "@/protoFleet/api/useCurtailmentResponseProfiles";
 import useInfrastructureDevices from "@/protoFleet/api/useInfrastructureDevices";
@@ -285,6 +286,10 @@ function CurtailmentManagementPanel({
   const recoveryStopError = getRecoveryStopErrorMessage(stopError, activeEvent?.isAutomationOwned, canUseRecovery);
   const errorMessage =
     (modalMode === null ? (startError ?? updateError) : null) ?? recoveryStopError ?? adminTerminateError ?? loadError;
+  const [viewedHistoryEvent, setViewedHistoryEvent] = useState<CurtailmentHistoryEvent>();
+  const viewedEventFailures = useCurtailmentFailures(
+    viewedHistoryEvent?.state === "completedWithFailures" ? viewedHistoryEvent.id : undefined,
+  );
   const isInitialLoading = isLoading && !activeEvent && historyEvents.length === 0;
   const isStopConfirmationSubmitting =
     pendingStopConfirmation !== null && stoppingEventId === pendingStopConfirmation.eventId;
@@ -703,6 +708,8 @@ function CurtailmentManagementPanel({
             hasNextPage={historyHasNextPage}
             hasPreviousPage={historyHasPreviousPage}
             selectedStatusFilters={historyStatusFilters}
+            onViewEvent={setViewedHistoryEvent}
+            viewedEventFailures={viewedEventFailures}
             onPageChange={handleHistoryPageChange}
             onStatusFiltersChange={handleHistoryStatusFiltersChange}
             onManageActiveEvent={enableManage ? openHistoryManageModal : undefined}

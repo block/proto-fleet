@@ -41,7 +41,7 @@ func (r *Reconciler) observeActive(ctx context.Context, ev *models.Event) {
 	}
 	airflowReopened := false
 	deferredDrifted := make([]*models.Target, 0)
-	r.failUnsupportedTargets(cmdCtx, ev, targets)
+	r.applyCommandFailures(cmdCtx, ev, targets)
 	if len(targets) > 0 {
 		deviceIDs := make([]string, 0, len(targets))
 		for _, t := range targets {

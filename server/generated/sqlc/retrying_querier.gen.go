@@ -8294,6 +8294,18 @@ func (q *retryingQuerier) ListCurtailmentEventsForOrg(ctx context.Context, arg L
 	return result, err
 }
 
+func (q *retryingQuerier) ListCurtailmentFailureReasons(ctx context.Context, arg ListCurtailmentFailureReasonsParams) ([]ListCurtailmentFailureReasonsRow, error) {
+	var result []ListCurtailmentFailureReasonsRow
+	err := q.retrier.RetryQuery(ctx, "ListCurtailmentFailureReasons", func() error {
+		callResult, callErr := q.next.ListCurtailmentFailureReasons(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListCurtailmentGroupScopeCoverage(ctx context.Context, arg ListCurtailmentGroupScopeCoverageParams) ([]ListCurtailmentGroupScopeCoverageRow, error) {
 	var result []ListCurtailmentGroupScopeCoverageRow
 	err := q.retrier.RetryQuery(ctx, "ListCurtailmentGroupScopeCoverage", func() error {

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import {
   type ActiveCurtailmentEvent,
+  type CurtailmentFailureDetails,
   type CurtailmentHistoryEvent,
   type CurtailmentPlanPreview,
   type CurtailmentResponseProfileOption,
@@ -34,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   updateCurtailment: vi.fn(),
   useHasPermission: vi.fn(),
   useCurtailmentApi: vi.fn(),
+  useCurtailmentFailures: vi.fn(),
   useCurtailmentResponseProfiles: vi.fn(),
   useInfrastructureDevices: vi.fn(),
 }));
@@ -41,6 +43,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/protoFleet/api/useCurtailmentApi", () => ({
   adminTerminateReasonRequiredMessage: "Enter a reason before terminating the event.",
   useCurtailmentApi: (options?: unknown) => mocks.useCurtailmentApi(options),
+}));
+
+vi.mock("@/protoFleet/api/useCurtailmentFailures", () => ({
+  useCurtailmentFailures: mocks.useCurtailmentFailures,
 }));
 
 vi.mock("@/protoFleet/api/useCurtailmentResponseProfiles", () => ({
@@ -132,6 +138,8 @@ vi.mock("@/protoFleet/features/energy/CurtailmentHistory", () => ({
     onStatusFiltersChange,
     onStopActiveEvent,
     onStopActiveEventRequested,
+    onViewEvent,
+    viewedEventFailures,
   }: {
     currentPage?: number;
     events: CurtailmentHistoryEvent[];
@@ -145,8 +153,16 @@ vi.mock("@/protoFleet/features/energy/CurtailmentHistory", () => ({
     onStatusFiltersChange?: (filters: string[]) => void;
     onStopActiveEvent?: (event: CurtailmentHistoryEvent) => void | Promise<unknown>;
     onStopActiveEventRequested?: (event: CurtailmentHistoryEvent) => void;
+    onViewEvent?: (event: CurtailmentHistoryEvent) => void;
+    viewedEventFailures?: CurtailmentFailureDetails;
   }) => (
     <div data-testid="curtailment-history">
+      {events.map((event) => (
+        <button key={event.id} type="button" onClick={() => onViewEvent?.(event)}>
+          {`View ${event.state} event`}
+        </button>
+      ))}
+      <div data-testid="viewed-failures">{viewedEventFailures?.failures?.count}</div>
       <div data-testid="history-page">{currentPage}</div>
       <div data-testid="history-page-size">{pageSize}</div>
       <div data-testid="history-has-next">{String(hasNextPage)}</div>
@@ -385,6 +401,10 @@ function createApiResult(overrides: Partial<UseCurtailmentApiResult> = {}): UseC
 describe("CurtailmentManagementPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.useCurtailmentFailures.mockImplementation((eventId?: string): CurtailmentFailureDetails => ({
+      failures: eventId ? { count: 3, reasons: [] } : undefined,
+      loadFailed: false,
+    }));
     mocks.activeSite.current = { kind: "all" };
     mocks.listSites.mockImplementation(({ onSuccess, onFinally } = {}) => {
       onSuccess?.([{ site: { id: 101n, name: "Austin, TX" } }]);
@@ -429,6 +449,21 @@ describe("CurtailmentManagementPanel", () => {
       setDeviceEnabled: vi.fn(),
       deleteDevice: vi.fn(),
     });
+  });
+
+  it("reads the failures of a viewed event only if it completed with failures", async () => {
+    const user = userEvent.setup();
+    const historyEvents = ["completed", "completedWithFailures"].map(
+      (state) => ({ ...historyEvent, id: state, state }) as CurtailmentHistoryEvent,
+    );
+    mocks.useCurtailmentApi.mockReturnValue(createApiResult({ historyEvents }));
+    render(<CurtailmentManagementPanel />);
+
+    await user.click(screen.getByRole("button", { name: "View completed event" }));
+    expect(screen.getByTestId("viewed-failures")).toBeEmptyDOMElement();
+    await user.click(screen.getByRole("button", { name: "View completedWithFailures event" }));
+    expect(screen.getByTestId("viewed-failures")).toHaveTextContent("3");
+    expect(mocks.useCurtailmentFailures).toHaveBeenLastCalledWith("completedWithFailures");
   });
 
   it("loads site names and passes them to curtailment hooks when the operator can read sites", async () => {

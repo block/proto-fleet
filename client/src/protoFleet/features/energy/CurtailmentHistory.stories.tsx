@@ -1,7 +1,9 @@
 import type { ReactElement } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 
 import type { CurtailmentHistoryEvent } from "@/protoFleet/api/curtailmentTypes";
+import { curtailmentFailures } from "@/protoFleet/features/energy/ActiveCurtailmentStatus.fixtures";
 import CurtailmentHistory from "@/protoFleet/features/energy/CurtailmentHistory";
 import { mockCurtailmentHistoryEvents } from "@/protoFleet/features/energy/CurtailmentHistory.fixtures";
 
@@ -43,6 +45,17 @@ function CurtailmentHistoryStory(): ReactElement {
 
 export const Default: Story = {
   render: () => <CurtailmentHistoryStory />,
+};
+
+export const WithFailures: Story = {
+  name: "Completed with failures",
+  args: {
+    events: mockCurtailmentHistoryEvents.filter(({ state }) => state === "completedWithFailures"),
+    viewedEventFailures: { failures: curtailmentFailures, loadFailed: false },
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByText("High price zone"));
+  },
 };
 
 export const Empty: Story = {

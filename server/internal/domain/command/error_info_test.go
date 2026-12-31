@@ -135,6 +135,23 @@ func TestSanitizedErrorInfo_TruncatesLongFleetErrorMessage(t *testing.T) {
 
 // The curtailment reconciler does not repeat a command after this answer. A Fleet
 // Node reports it without evidence that nothing reached the miner.
+func TestResultReasonOmitsTheErrorCode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"refusal":     {fleeterror.NewFailedPreconditionError("failed to curtail device: the container is already stopped"), "failed to curtail device: the container is already stopped"},
+		"device text": {errors.New("secret: from the device"), genericWorkerErrorMessage},
+		"success":     {nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := ResultReason(sanitizedErrorInfo(tc.err).String); got != tc.want {
+				t.Fatalf("expected %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
+
 func TestResultUnsupportedReadsTheStoredErrorCode(t *testing.T) {
 	unsupported := fleeterror.NewUnimplementedErrorf("command not supported: %s", "[unsupported] pause")
 	for name, tc := range map[string]struct {

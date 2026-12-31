@@ -1609,9 +1609,11 @@ func TestHandler_GetCurtailmentEvent_UsesBoundedSnapshotAndFullTargetRollup(t *t
 		},
 		targetRollupByUUID: map[uuid.UUID]*models.TargetRollup{
 			eventUUID: {
-				Resolved:      1,
-				RestoreFailed: 1,
-				Total:         2,
+				Resolved:       1,
+				RestoreFailed:  1,
+				Total:          2,
+				FailureCount:   2,
+				FailureReasons: []models.TargetFailureReason{{Phase: models.TargetPhaseCurtail, Reason: "isolated boards still mine", Count: 1, DeviceNames: []string{"CT1 North"}}},
 			},
 		},
 		targetNextPageToken: "next-target-page",
@@ -1632,6 +1634,12 @@ func TestHandler_GetCurtailmentEvent_UsesBoundedSnapshotAndFullTargetRollup(t *t
 	assert.Equal(t, int32(1), rollup.Resolved)
 	assert.Equal(t, int32(1), rollup.RestoreFailed)
 	assert.Equal(t, int32(2), rollup.Total)
+	assert.Equal(t, int32(2), rollup.FailureCount)
+	require.Len(t, rollup.FailureReasons, 1)
+	assert.Equal(t, pb.CurtailmentTargetPhase_CURTAILMENT_TARGET_PHASE_CURTAIL, rollup.FailureReasons[0].Phase)
+	assert.Equal(t, "isolated boards still mine", rollup.FailureReasons[0].Reason)
+	assert.Equal(t, int32(1), rollup.FailureReasons[0].Count)
+	assert.Equal(t, []string{"CT1 North"}, rollup.FailureReasons[0].DeviceNames)
 
 	require.NotNil(t, resp.Msg.Event.DecisionSnapshot)
 	snapshot := resp.Msg.Event.DecisionSnapshot.AsMap()

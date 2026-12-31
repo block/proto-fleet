@@ -41,10 +41,11 @@ func (r *Reconciler) claimDispatchTargets(ctx context.Context, ev *models.Event,
 	return out, true
 }
 
-// failUnsupportedTargets ends the attempt of each device that does not support the
-// command. Command admission refuses most of them, but only a Fleet Node can ask the
-// firmware of its miners, so that answer comes after dispatch.
-func (r *Reconciler) failUnsupportedTargets(ctx context.Context, ev *models.Event, targets []*models.Target) {
+// applyCommandFailures keeps the stored error of each failed command, because it tells
+// more than a confirmation timeout. It also ends the attempt of each device that does
+// not support the command. Command admission refuses most of them, but only a Fleet
+// Node can ask the firmware of its miners, so that answer comes after dispatch.
+func (r *Reconciler) applyCommandFailures(ctx context.Context, ev *models.Event, targets []*models.Target) {
 	store, ok := r.store.(interfaces.CurtailmentCommandResultStore)
 	if !ok || !slices.ContainsFunc(targets, func(target *models.Target) bool { return target.State == models.TargetStateDispatched }) {
 		return
@@ -56,12 +57,18 @@ func (r *Reconciler) failUnsupportedTargets(ctx context.Context, ev *models.Even
 	}
 	var ended []string
 	for _, target := range targets {
-		if reason := failures[target.DeviceIdentifier]; target.State == models.TargetStateDispatched && command.ResultUnsupported(reason) {
-			r.recordDispatchedObservationFailure(ctx, ev, target, reason, models.TargetStateRestoreFailed)
-			// Another process can confirm the target first. Then it is still live.
-			if target.State == models.TargetStateRestoreFailed {
-				ended = append(ended, target.DeviceIdentifier)
-			}
+		errorInfo := failures[target.DeviceIdentifier]
+		if target.State != models.TargetStateDispatched || errorInfo == "" {
+			continue
+		}
+		target.CommandError = command.ResultReason(errorInfo)
+		if !command.ResultUnsupported(errorInfo) {
+			continue
+		}
+		r.recordDispatchedObservationFailure(ctx, ev, target, target.CommandError, models.TargetStateRestoreFailed)
+		// Another process can confirm the target first. Then it is still live.
+		if target.State == models.TargetStateRestoreFailed {
+			ended = append(ended, target.DeviceIdentifier)
 		}
 	}
 	if len(ended) == 0 {
@@ -74,7 +81,7 @@ func (r *Reconciler) failUnsupportedTargets(ctx context.Context, ev *models.Even
 }
 
 func (r *Reconciler) confirmDispatchedTargets(ctx context.Context, ev *models.Event, targets []*models.Target, desired string) {
-	r.failUnsupportedTargets(ctx, ev, targets)
+	r.applyCommandFailures(ctx, ev, targets)
 	var ids []string
 	for _, target := range targets {
 		if target.State == models.TargetStateDispatched && (target.DesiredState == desired || (target.DesiredState == "" && desired == models.DesiredStateCurtailed)) {
@@ -127,10 +134,13 @@ func (r *Reconciler) confirmTarget(ctx context.Context, ev *models.Event, target
 	if !observed {
 		if target.LastDispatchedAt != nil && timeoutSec > 0 && r.now().Sub(*target.LastDispatchedAt) > time.Duration(timeoutSec)*time.Second {
 			reason := "curtail telemetry timeout"
-			switch {
-			case restore:
+			if restore {
 				reason = "restore telemetry timeout"
-			case candidate.ContainerStopped:
+			}
+			if target.CommandError != "" {
+				reason = target.CommandError
+			}
+			if !restore && candidate.ContainerStopped {
 				// The stop worked, and no stop command reaches isolated boards.
 				reason = "the container stopped, but isolated boards still mine"
 				if target.RetryCount+1 >= isolatedBoardsStopAttempts {

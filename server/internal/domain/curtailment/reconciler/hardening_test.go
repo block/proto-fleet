@@ -306,10 +306,12 @@ func TestUnsupportedAnswerAfterDispatchEndsTheAttempt(t *testing.T) {
 	}
 
 	require.NotNil(t, target.LastError)
-	assert.Equal(t, unsupported, *target.LastError)
+	assert.Equal(t, "command not supported: [unsupported] pause", *target.LastError)
 	assert.Equal(t, models.TargetStateRestoreFailed, target.State)
 	assert.Equal(t, int32(1), target.RetryCount)
 	assert.NotEqual(t, models.TargetStateRestoreFailed, slow.State, "another failure can be temporary")
+	require.NotNil(t, slow.LastError)
+	assert.Equal(t, "no route to host", *slow.LastError, "the stored error tells more than a timeout")
 	assert.Equal(t, models.TargetStateConfirmed, rig.State)
 
 	assert.Equal(t, []string{"node-miner"}, store.clearedRefusals)
@@ -318,7 +320,7 @@ func TestUnsupportedAnswerAfterDispatchEndsTheAttempt(t *testing.T) {
 	// the evidence that its restore needs.
 	stale := *target
 	stale.State, target.State, store.clearedRefusals = models.TargetStateDispatched, models.TargetStateConfirmed, nil
-	reconciler.failUnsupportedTargets(context.Background(), event, []*models.Target{&stale})
+	reconciler.applyCommandFailures(context.Background(), event, []*models.Target{&stale})
 	assert.Equal(t, models.TargetStateConfirmed, target.State)
 	assert.Empty(t, store.clearedRefusals)
 

@@ -70,6 +70,14 @@ func sanitizedErrorInfo(err error) sql.NullString {
 	return boundedErrorInfo(genericWorkerErrorMessage)
 }
 
+// ResultReason returns a stored result without Fleet's error code, for an operator.
+func ResultReason(errorInfo string) string {
+	if _, reason, found := strings.Cut(errorInfo, ": "); found {
+		return reason
+	}
+	return errorInfo
+}
+
 // ResultUnsupported reports a stored result of a device that does not support the
 // command, so a retry cannot succeed. sanitizedErrorInfo writes Fleet's own error
 // code first, and never text from the device.

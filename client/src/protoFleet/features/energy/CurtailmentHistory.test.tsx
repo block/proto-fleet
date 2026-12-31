@@ -252,6 +252,35 @@ describe("CurtailmentHistory", () => {
     expect(within(modal).queryByText(`Created ${expectedCreatedAt}`)).not.toBeInTheDocument();
   });
 
+  it("tells in the details why an event completed with failures", async () => {
+    const user = userEvent.setup();
+    const onViewEvent = vi.fn();
+    const failures = {
+      count: 1,
+      reasons: [
+        { phase: "curtail" as const, reason: "isolated boards still mine", count: 1, deviceNames: ["CT1 West"] },
+      ],
+    };
+    const { rerender } = render(<CurtailmentHistory events={mockCurtailmentHistoryEvents} onViewEvent={onViewEvent} />);
+
+    await user.click(screen.getByTestId("curtailment-history-row-curt-1034"));
+    expect(onViewEvent).toHaveBeenCalledWith(expect.objectContaining({ id: "curt-1034" }));
+    const modal = within(screen.getByTestId("modal"));
+    expect(modal.queryByText("Failures")).not.toBeInTheDocument();
+
+    rerender(
+      <CurtailmentHistory
+        events={mockCurtailmentHistoryEvents}
+        viewedEventFailures={{ failures, loadFailed: false }}
+      />,
+    );
+    expect(modal.getByText("Failures")).toBeVisible();
+    expect(modal.getByRole("listitem")).toHaveTextContent("Failed to curtail CT1 West: isolated boards still mine");
+
+    rerender(<CurtailmentHistory events={mockCurtailmentHistoryEvents} viewedEventFailures={{ loadFailed: true }} />);
+    expect(modal.getByText("Failure details are unavailable.")).toBeVisible();
+  });
+
   it("renders injected active rows with their display state", async () => {
     const user = userEvent.setup();
     const curtailingPendingEvent = {

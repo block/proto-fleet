@@ -2259,6 +2259,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listCurtailmentEventsForOrgStmt, err = db.PrepareContext(ctx, listCurtailmentEventsForOrg); err != nil {
 		return nil, fmt.Errorf("error preparing query ListCurtailmentEventsForOrg: %w", err)
 	}
+	if q.listCurtailmentFailureReasonsStmt, err = db.PrepareContext(ctx, listCurtailmentFailureReasons); err != nil {
+		return nil, fmt.Errorf("error preparing query ListCurtailmentFailureReasons: %w", err)
+	}
 	if q.listCurtailmentGroupScopeCoverageStmt, err = db.PrepareContext(ctx, listCurtailmentGroupScopeCoverage); err != nil {
 		return nil, fmt.Errorf("error preparing query ListCurtailmentGroupScopeCoverage: %w", err)
 	}
@@ -7975,6 +7978,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listCurtailmentEventsForOrgStmt: %w", cerr)
 		}
 	}
+	if q.listCurtailmentFailureReasonsStmt != nil {
+		if cerr := q.listCurtailmentFailureReasonsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listCurtailmentFailureReasonsStmt: %w", cerr)
+		}
+	}
 	if q.listCurtailmentGroupScopeCoverageStmt != nil {
 		if cerr := q.listCurtailmentGroupScopeCoverageStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listCurtailmentGroupScopeCoverageStmt: %w", cerr)
@@ -12069,6 +12077,7 @@ type Queries struct {
 	listCurtailmentBuildingScopeCoverageStmt                    *sql.Stmt
 	listCurtailmentCandidatesByOrgStmt                          *sql.Stmt
 	listCurtailmentEventsForOrgStmt                             *sql.Stmt
+	listCurtailmentFailureReasonsStmt                           *sql.Stmt
 	listCurtailmentGroupScopeCoverageStmt                       *sql.Stmt
 	listCurtailmentRackScopeCoverageStmt                        *sql.Stmt
 	listCurtailmentResponseProfileDeviceSitesByOrgStmt          *sql.Stmt
@@ -13482,6 +13491,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listCurtailmentBuildingScopeCoverageStmt:                    q.listCurtailmentBuildingScopeCoverageStmt,
 		listCurtailmentCandidatesByOrgStmt:                          q.listCurtailmentCandidatesByOrgStmt,
 		listCurtailmentEventsForOrgStmt:                             q.listCurtailmentEventsForOrgStmt,
+		listCurtailmentFailureReasonsStmt:                           q.listCurtailmentFailureReasonsStmt,
 		listCurtailmentGroupScopeCoverageStmt:                       q.listCurtailmentGroupScopeCoverageStmt,
 		listCurtailmentRackScopeCoverageStmt:                        q.listCurtailmentRackScopeCoverageStmt,
 		listCurtailmentResponseProfileDeviceSitesByOrgStmt:          q.listCurtailmentResponseProfileDeviceSitesByOrgStmt,

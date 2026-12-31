@@ -81,6 +81,12 @@ reports failures even when that later restore succeeds. Deleted all-paired
 topology restore targets terminalize as failures; live temporarily unavailable
 policy targets can remain parked until commandable.
 
+The target rollup of an event explains its failures. `failure_count` is the number of
+targets that failed to curtail or to restore. A target that failed to curtail counts
+also after its restore. `failure_reasons` groups these targets by phase and reason, and
+contains the names of some devices. If the last command of a target failed, its reason
+is the stored error of this command. If not, the reason is a confirmation timeout.
+
 A full-fleet event or an all-paired policy also curtails the containers in its
 scope. A container is one target, and its power is the facility power. A fixed-kW
 event uses the stored device class to skip containers, with the reason

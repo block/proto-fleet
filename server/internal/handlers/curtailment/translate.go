@@ -1137,6 +1137,16 @@ func targetRollupProto(rollup *models.TargetRollup) *pb.CurtailmentTargetRollup 
 		})
 	}
 
+	failureReasons := make([]*pb.CurtailmentFailureReason, 0, len(rollup.FailureReasons))
+	for _, failure := range rollup.FailureReasons {
+		failureReasons = append(failureReasons, &pb.CurtailmentFailureReason{
+			Phase:       targetPhaseProto(failure.Phase),
+			Reason:      failure.Reason,
+			Count:       int64ToInt32Saturating(failure.Count),
+			DeviceNames: failure.DeviceNames,
+		})
+	}
+
 	return &pb.CurtailmentTargetRollup{
 		Pending:            int64ToInt32Saturating(rollup.Pending),
 		Dispatched:         int64ToInt32Saturating(rollup.Dispatched),
@@ -1148,6 +1158,8 @@ func targetRollupProto(rollup *models.TargetRollup) *pb.CurtailmentTargetRollup 
 		Unavailable:        int64ToInt32Saturating(rollup.Unavailable),
 		Total:              int64ToInt32Saturating(rollup.Total),
 		UnavailableReasons: unavailableReasons,
+		FailureCount:       int64ToInt32Saturating(rollup.FailureCount),
+		FailureReasons:     failureReasons,
 	}
 }
 
