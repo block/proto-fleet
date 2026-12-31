@@ -17,7 +17,9 @@ vi.mock("@/protoOS/store/useMinerStore", () => ({
   default: (select: (state: unknown) => unknown) =>
     select({ systemInfo: { data: { identity: { deviceId: "ct1" } } }, connectionGeneration: 1 }),
 }));
-vi.mock("@/shared/hooks/useWindowDimensions", () => ({ useWindowDimensions: () => ({ isPhone: false }) }));
+vi.mock("@/shared/hooks/useWindowDimensions", () => ({
+  useWindowDimensions: () => ({ isPhone: false, isDesktop: true }),
+}));
 vi.mock("@/protoOS/features/poolAssignment/poolWriteLock", () => ({
   withPoolWriteLock: (_controller: string, signal: AbortSignal, write: (signal: AbortSignal) => Promise<void>) =>
     write(signal),
@@ -176,7 +178,8 @@ test("opens pool details, recent updates and read-only equipment from the primar
     limitReached: false,
   });
   render(<PoolConfigurationLibrary service={service} configuration={configuration} onReload={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("cell", { name: local.pools[0].url }));
+  expect(await screen.findByRole("cell", { name: local.pools[0].username })).toBeVisible();
+  fireEvent.click(screen.getByRole("cell", { name: local.pools[0].url }));
   const details = await screen.findByRole("dialog", { name: "Pool configuration" });
   expect(within(details).getByText("Username: full.account.worker")).toBeInTheDocument();
   expect(await within(details).findByText("Transfer into this group · 2 equipment")).toBeInTheDocument();

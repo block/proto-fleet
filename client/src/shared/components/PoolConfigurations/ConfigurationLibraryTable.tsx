@@ -6,10 +6,18 @@ import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 export interface LibraryConfiguration {
   configurationId: string;
   name: string;
-  pools: ReadonlyArray<{ url: string }>;
+  pools: ReadonlyArray<{ url: string; username: string }>;
   isDefault?: boolean;
   assignedCount: bigint | number;
 }
+
+type Column = "name" | "destination" | "username" | "assigned" | "actions";
+
+const primaryUsername = (configuration: LibraryConfiguration) => (
+  <span className="break-all whitespace-pre-wrap" data-dd-privacy="mask">
+    {configuration.pools[0]?.username || INACTIVE_PLACEHOLDER}
+  </span>
+);
 
 export function ConfigurationLibraryTable<T extends LibraryConfiguration>({
   configurations,
@@ -22,30 +30,40 @@ export function ConfigurationLibraryTable<T extends LibraryConfiguration>({
   renderActions?: (configuration: T) => ReactNode;
   emptyState: ReactNode;
 }) {
-  const { isPhone } = useWindowDimensions();
-  const columns: Array<"name" | "destination" | "assigned" | "actions"> = ["name", "destination"];
-  if (!isPhone) columns.push("assigned");
+  const { isPhone, isTablet, isDesktop } = useWindowDimensions();
+  const stackAssigned = isPhone || isTablet;
+  const columns: Column[] = ["name", "destination"];
+  if (isDesktop) columns.push("username");
+  if (!stackAssigned) columns.push("assigned");
   if (renderActions) columns.push("actions");
   return (
-    <List<T, string, "name" | "destination" | "assigned" | "actions">
+    <List<T, string, Column>
       items={configurations}
       itemKey="configurationId"
       itemSelectable={false}
       onRowClick={onView}
       stickyFirstColumn={false}
       applyColumnWidthsToCells
-      tableClassName="mb-0"
+      tableClassName="mb-0 w-full"
       activeCols={columns}
-      colTitles={{ name: "Name", destination: "Primary pool", assigned: "Assigned equipment", actions: "" }}
+      colTitles={{
+        name: "Name",
+        destination: "Primary pool",
+        username: "Username",
+        assigned: "Assigned equipment",
+        actions: "",
+      }}
       colConfig={{
         name: {
-          width: "w-1/3 min-w-40 phone:min-w-24",
+          width: "w-auto phone:w-1/3",
           allowWrap: true,
           component: (configuration) => (
             <div className="flex flex-col items-start">
               <div className="sr-only">View configuration details for</div>
-              <span className="break-words text-text-primary group-focus-visible:underline">{configuration.name}</span>
-              {isPhone ? (
+              <span className="max-w-full break-words text-text-primary group-focus-visible:underline">
+                {configuration.name}
+              </span>
+              {stackAssigned ? (
                 <span className="text-200 text-text-primary-50">{configuration.assignedCount.toString()} assigned</span>
               ) : null}
               {configuration.isDefault ? <span className="text-200 text-text-primary-50">Default</span> : null}
@@ -58,17 +76,27 @@ export function ConfigurationLibraryTable<T extends LibraryConfiguration>({
           ),
         },
         destination: {
-          width: "w-1/3 min-w-56 phone:min-w-24",
+          width: "w-auto",
           allowWrap: true,
           component: (configuration) => (
-            <span className="break-all">{configuration.pools[0]?.url || INACTIVE_PLACEHOLDER}</span>
+            <>
+              <span className="break-all">{configuration.pools[0]?.url || INACTIVE_PLACEHOLDER}</span>
+              {!isDesktop && configuration.pools[0]?.username ? (
+                <div className="text-200 text-text-primary-50">Username: {primaryUsername(configuration)}</div>
+              ) : null}
+            </>
           ),
         },
+        username: {
+          width: "w-auto",
+          allowWrap: true,
+          component: primaryUsername,
+        },
         assigned: {
-          width: "w-1/3 min-w-40 phone:min-w-20",
+          width: "w-44",
           component: (configuration) => <span>{configuration.assignedCount.toString()}</span>,
         },
-        actions: { width: "w-12", component: (configuration) => renderActions?.(configuration) },
+        actions: { width: "w-16", component: (configuration) => renderActions?.(configuration) },
       }}
       noDataElement={emptyState}
     />
