@@ -373,8 +373,9 @@ type Querier interface {
 	// event before a write began, the event did not stop it. Clear the dispatch
 	// evidence, so that no restore starts it. Without a final answer, assume a stop: the
 	// queue sends a command again if only a read failed. A dispatching target can be
-	// sending a new command now, so it keeps its restore. The caller resets the live
-	// targets in the same transaction.
+	// sending a new command now, so it keeps its restore. If another event gave up on
+	// its own stop and ended first, it left that restore to this event. The caller
+	// resets the live targets in the same transaction.
 	ClearRefusedContainerCurtails(ctx context.Context, arg ClearRefusedContainerCurtailsParams) error
 	// Clears an assigned pair, advancing its generation; the row stays so the
 	// generation survives. Returns nothing when the pair was not assigned.

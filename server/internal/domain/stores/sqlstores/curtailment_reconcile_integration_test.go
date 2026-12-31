@@ -485,6 +485,7 @@ func TestSQLCurtailmentStore_OnlyRefusedStopsCancelTheRestoreOfAContainer(t *tes
 		runsAgain              bool    // the queue sends the last command again
 		state                  models.TargetState
 		possiblySent, restored bool
+		other                  models.EventState // of an event that gave up on a stop
 		cleared                bool
 	}{
 		"refused":                         {answers: []error{refused}, cleared: true},
@@ -500,6 +501,9 @@ func TestSQLCurtailmentStore_OnlyRefusedStopsCancelTheRestoreOfAContainer(t *tes
 		"possibly sent":                   {answers: []error{refused}, possiblySent: true},
 		"restored before":                 {answers: []error{refused}, restored: true},
 		"miner":                           {answers: []error{refused}},
+		"another event will restore it":   {answers: []error{refused}, other: models.EventStateActive, cleared: true},
+		"another event left it to us":     {answers: []error{refused}, other: models.EventStateRestoring},
+		"an old event did not restore it": {answers: []error{refused}, other: models.EventStateCompletedWithFailures, cleared: true},
 	}
 	run := func(t *testing.T, name string, departs bool) {
 		tc := cases[name]
@@ -520,9 +524,25 @@ func TestSQLCurtailmentStore_OnlyRefusedStopsCancelTheRestoreOfAContainer(t *tes
 				_, err = groups.AddDevicesToCollection(ctx, user.OrganizationID, groupID, []string{device.ID})
 				require.NoError(t, err)
 			}
+			other := curtailmentStoreTestEvent(user.OrganizationID, user.DatabaseID, uuid.New(), models.EventStateActive, "other")
+			if tc.other != "" {
+				gaveUp, err := store.InsertEventWithTargets(ctx, other, []models.InsertTargetParams{curtailmentStoreTestTarget(device.ID, models.TargetStateRestoreFailed, models.DesiredStateCurtailed)})
+				require.NoError(t, err)
+				_, err = fixture.DB.ExecContext(ctx, `UPDATE curtailment_target SET curtail_dispatched_at=now() WHERE curtailment_event_id=$1`, gaveUp.ID)
+				require.NoError(t, err)
+				if tc.other == models.EventStateCompletedWithFailures {
+					_, err = fixture.DB.ExecContext(ctx, `UPDATE curtailment_event SET state=$2,ended_at=now()-interval '1 day' WHERE id=$1`, gaveUp.ID, tc.other)
+					require.NoError(t, err)
+				}
+			}
 			event, err := store.InsertEventWithTargets(ctx, params,
 				[]models.InsertTargetParams{curtailmentStoreTestTarget(device.ID, models.TargetStateConfirmed, models.DesiredStateCurtailed)})
 			require.NoError(t, err)
+			if tc.other == models.EventStateRestoring {
+				// It ends first, and skips the container because this event controls it.
+				_, err = store.BeginRestoreTransition(ctx, user.OrganizationID, other.EventUUID, interfaces.BeginRestoreTransitionParams{})
+				require.NoError(t, err)
+			}
 			for _, answer := range tc.answers {
 				batch := uuid.NewString()
 				require.NoError(t, q.CreateQueueMessage(ctx, sqlc.CreateQueueMessageParams{CommandBatchLogUuid: batch, CommandType: "Curtail", DeviceID: device.DatabaseID, Status: sqlc.QueueStatusEnumPROCESSING}))
