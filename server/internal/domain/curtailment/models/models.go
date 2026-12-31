@@ -517,8 +517,8 @@ type Candidate struct {
 	// IsContainer reports a container controller, such as a CT1, by its stored
 	// device class.
 	IsContainer bool
-	// ContainerStopped reports that the controller of a container said, in the
-	// sample at LatestMetricsAt, that no board mines. This ranks above power.
+	// ContainerStopped reports that a container was stopped in the sample at
+	// LatestMetricsAt. Isolated boards can still mine. This ranks above power.
 	// Pumps and fans run on after a stop, so when few boards were mining, power
 	// cannot show a stop or a start.
 	ContainerStopped bool

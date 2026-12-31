@@ -410,9 +410,15 @@ func (r *Reconciler) curtailBatchIntervalElapsed(ev *models.Event) bool {
 	return ev.LastCurtailPendingDispatchAt == nil || r.now().Sub(*ev.LastCurtailPendingDispatchAt) >= interval
 }
 
+// containerIdle reports a stopped container in which no board hashes. Isolated
+// boards can mine on after a stop. Then power must show how much load is left.
+func containerIdle(stopped bool, hashRateHS *float64) bool {
+	return stopped && (hashRateHS == nil || *hashRateHS <= 0)
+}
+
 // candidateCurtailed is isCurtailed for the stored state of a device.
 func candidateCurtailed(c *models.Candidate, target *models.Target, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
-	return c.ContainerStopped ||
+	return containerIdle(c.ContainerStopped, c.LatestHashRateHS) ||
 		isCurtailed(c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, driftThresholdFactor, requirePositiveEvidence)
 }
 

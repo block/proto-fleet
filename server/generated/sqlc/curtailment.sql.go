@@ -2526,7 +2526,12 @@ SELECT
     -- COALESCE: sqlc generates non-nullable string; empty-string is the
     -- "unknown status" sentinel the service treats as stale. NULL
     -- pairing_status normalizes to UNPAIRED below.
-    COALESCE(ds.status::text, ''::text)::text AS device_status,
+    -- A container that stopped after its status was stored must not become a
+    -- target, because the restore would start it. These are the statuses that
+    -- selection can admit.
+    CASE WHEN dd.device_class = 2 AND lm.health = 'health_healthy_inactive'
+            AND ds.status IN ('ACTIVE', 'ERROR', 'UNKNOWN', 'MAINTENANCE') THEN 'INACTIVE'
+        ELSE COALESCE(ds.status::text, ''::text) END::text AS device_status,
     CASE WHEN dp.id IS NOT NULL THEN dp.pairing_status::text ELSE 'UNPAIRED' END AS pairing_status,
     lm.time            AS latest_metrics_at,
     lm.power_w         AS latest_power_w,

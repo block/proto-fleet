@@ -122,7 +122,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 	fanPower := 0.0
 	targetLoad := 0.0
 	for _, b := range s.eachBoard() {
-		if b.isMining() {
+		if b.drawsPower() {
 			targetLoad += b.targetWatts()
 		}
 	}
@@ -150,7 +150,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 		for _, m := range tank.Modules {
 			power := 0.0
 			for _, slot := range m.Slots {
-				if slot.Board != nil && slot.Board.isMining() {
+				if slot.Board != nil && slot.Board.drawsPower() {
 					power += s.boardSample(slot.Board).Power
 				}
 			}

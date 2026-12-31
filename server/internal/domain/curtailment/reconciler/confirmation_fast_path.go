@@ -390,7 +390,7 @@ func (r *Reconciler) confirmationUpdateFromSample(
 		if item.ForceIncludeAllPairedMiners && !curtailment.IsAllPairedPolicyPairingStatus(item.PairingStatus) {
 			return interfaces.ConfirmationUpdate{}, false
 		}
-		if !containerStopped && !isCurtailed(powerW, item.BaselinePowerW, hashRateHS, r.cfg.DriftThresholdFactor, true) {
+		if !containerIdle(containerStopped, hashRateHS) && !isCurtailed(powerW, item.BaselinePowerW, hashRateHS, r.cfg.DriftThresholdFactor, true) {
 			return interfaces.ConfirmationUpdate{}, false
 		}
 		update.Phase = models.TargetPhaseCurtail

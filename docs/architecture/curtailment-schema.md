@@ -90,7 +90,8 @@ Fleet compares power with half of the baseline to confirm a stop or a restore. F
 a container, a report from the controller that no board mines has priority: the
 stop is confirmed, and the restore is not. This report comes from the same metrics
 sample as the power, not from the device status. Pumps and fans continue to operate
-after a stop. If few boards were mining, power cannot show the difference. See
+after a stop. If few boards were mining, power cannot show the difference. If
+isolated boards still mine, only the power can confirm the stop. See
 [container curtailment](../development/ct1-grpc.md#container-curtailment) for the
 controls and the necessary versions.
 

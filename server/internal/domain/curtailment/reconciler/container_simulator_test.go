@@ -510,21 +510,50 @@ func TestCT1WithAnOldControllerIsNeverSuspended(t *testing.T) {
 // The controller reports a container as mining while an isolated board runs. If
 // an event selected it, the restore would start every other board.
 func TestCT1StoppedByAnOperatorStaysStopped(t *testing.T) {
-	f := newContainerCurtailment(t)
-	mining := mdk.NewMiningServiceClient(f.controller)
-	board, _, _ := strings.Cut(f.boards(), "=")
-	_, err := mining.SetIsolation(t.Context(), &mdk.SetIsolationRequest{Isolated: true, Scope: &mdk.BoardScope{Identifiers: []string{board}}})
-	require.NoError(t, err)
-	require.NoError(t, f.operator(sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(false)}))
-	status, err := mining.GetMiningStatus(t.Context(), &mdk.GetMiningStatusRequest{})
-	require.NoError(t, err)
-	require.True(t, status.Mining)
-	boards := f.boards()
+	for _, oldStatus := range []bool{false, true} {
+		t.Run(fmt.Sprintf("old status %t", oldStatus), func(t *testing.T) {
+			f := newContainerCurtailment(t)
+			f.poll()
+			mining := mdk.NewMiningServiceClient(f.controller)
+			board, _, _ := strings.Cut(f.boards(), "=")
+			_, err := mining.SetIsolation(t.Context(), &mdk.SetIsolationRequest{Isolated: true, Scope: &mdk.BoardScope{Identifiers: []string{board}}})
+			require.NoError(t, err)
+			f.skipStatus = oldStatus
+			require.NoError(t, f.operator(sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(false)}))
+			status, err := mining.GetMiningStatus(t.Context(), &mdk.GetMiningStatusRequest{})
+			require.NoError(t, err)
+			require.True(t, status.Mining)
+			boards := f.boards()
 
+			event := f.start()
+			f.tick(event, 3, allConfirmed)
+			f.stop(event)
+			require.Equal(t, []string{"ContainerMining SUCCESS"}, f.commandsSent(), "the event must not send a command to the container")
+			require.Equal(t, boards, f.boards())
+		})
+	}
+}
+
+// Isolated boards mine on in a container that reports a stop. If they are most of
+// the load, Fleet must not say that the container is curtailed.
+func TestCT1WithManyIsolatedBoardsIsNotConfirmed(t *testing.T) {
+	f := newContainerCurtailment(t)
+	var macs []string
+	for _, board := range strings.Fields(f.boards()) {
+		mac, _, _ := strings.Cut(board, "=")
+		macs = append(macs, mac)
+	}
+	_, err := mdk.NewMiningServiceClient(f.controller).SetIsolation(t.Context(), &mdk.SetIsolationRequest{Isolated: true, Scope: &mdk.BoardScope{Identifiers: macs[:len(macs)*3/4]}})
+	require.NoError(t, err)
+	before, boards := f.poll(), f.boards()
 	event := f.start()
-	f.tick(event, 3, allConfirmed)
+	for range 4 {
+		f.tick(event, 1, func(_ *models.Event, targets []*models.Target) bool {
+			require.False(t, allConfirmed(nil, targets), "%.0f of %.0f kW remain", f.poll(), before)
+			return true
+		})
+	}
 	f.stop(event)
-	require.Equal(t, []string{"ContainerMining SUCCESS"}, f.commandsSent(), "the event must not send a command to the container")
 	require.Equal(t, boards, f.boards())
 }
 
@@ -533,15 +562,18 @@ func TestCT1StoppedByAnOperatorStaysStopped(t *testing.T) {
 func TestAContainerIsConfirmedByItsReportedState(t *testing.T) {
 	r, now, power, baseline := &Reconciler{cfg: Config{DriftThresholdFactor: 0.5}, now: time.Now}, time.Now(), 27_000.0, 40_000.0
 	for name, tc := range map[string]struct {
-		container, stopped, curtailed bool
+		container, stopped  bool
+		hashRate            float64
+		curtailed, restored bool
 	}{
-		"stopped container":            {true, true, true},
-		"mining container":             {true, false, false},
-		"miner that still draws power": {false, true, false},
+		"stopped container":                 {true, true, 0, true, false},
+		"stopped, but isolated boards mine": {true, true, 200e12, false, false},
+		"mining container":                  {true, false, 800e12, false, true},
+		"miner that still draws power":      {false, true, 0, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			stored := &models.Candidate{ContainerStopped: tc.container && tc.stopped, LatestMetricsAt: &now, LatestPowerW: &power}
-			live := telemetry.SampleResult{FlightStart: now, Metrics: modelsV2.DeviceMetrics{Health: modelsV2.HealthHealthyActive, PowerW: &modelsV2.MetricValue{Value: power}}}
+			stored := &models.Candidate{ContainerStopped: tc.container && tc.stopped, LatestMetricsAt: &now, LatestPowerW: &power, LatestHashRateHS: &tc.hashRate}
+			live := telemetry.SampleResult{FlightStart: now, Metrics: modelsV2.DeviceMetrics{Health: modelsV2.HealthHealthyActive, PowerW: &modelsV2.MetricValue{Value: power}, HashrateHS: &modelsV2.MetricValue{Value: tc.hashRate}}}
 			if tc.stopped {
 				live.Metrics.Health = modelsV2.HealthHealthyInactive
 			}
@@ -555,8 +587,8 @@ func TestAContainerIsConfirmedByItsReportedState(t *testing.T) {
 			}
 			require.Equal(t, tc.curtailed, candidateCurtailed(stored, target, 0.5, true))
 			require.Equal(t, tc.curtailed, confirms(models.DesiredStateCurtailed))
-			require.Equal(t, !tc.curtailed, candidateRestored(stored, target, 0.5))
-			require.Equal(t, !tc.curtailed, confirms(models.DesiredStateActive))
+			require.Equal(t, tc.restored, candidateRestored(stored, target, 0.5))
+			require.Equal(t, tc.restored, confirms(models.DesiredStateActive))
 		})
 	}
 }

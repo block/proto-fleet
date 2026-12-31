@@ -21,15 +21,19 @@ func TestSQLCurtailmentStore_ListCandidatesReportsContainers(t *testing.T) {
 	miner := fixture.CreateDevice(user.OrganizationID, "proto").ID
 	container := fixture.CreateDevice(user.OrganizationID, "proto").ID
 	stopped := fixture.CreateDevice(user.OrganizationID, "proto").ID
+	offline := fixture.CreateDevice(user.OrganizationID, "proto").ID
+	unknown := fixture.CreateDevice(user.OrganizationID, "proto").ID
 	_, err := fixture.DB.ExecContext(t.Context(), `
 		UPDATE discovered_device SET device_class = 2
-		WHERE id IN (SELECT discovered_device_id FROM device WHERE device_identifier IN ($1, $2))`, container, stopped)
+		WHERE id IN (SELECT discovered_device_id FROM device WHERE device_identifier IN ($1, $2, $3, $4))`, container, stopped, offline, unknown)
 	require.NoError(t, err)
 	// Fleet stores the status separately, so here each status is out of date.
 	for _, device := range []struct{ id, status, before, now string }{
-		{miner, "INACTIVE", "health_healthy_inactive", "health_healthy_inactive"},
+		{miner, "ACTIVE", "health_healthy_active", "health_healthy_inactive"},
 		{container, "INACTIVE", "health_healthy_inactive", "health_healthy_active"},
 		{stopped, "ACTIVE", "health_healthy_active", "health_healthy_inactive"},
+		{offline, "OFFLINE", "health_healthy_active", "health_healthy_inactive"},
+		{unknown, "UNKNOWN", "health_healthy_active", "health_healthy_inactive"},
 	} {
 		_, err = fixture.DB.ExecContext(t.Context(), `
 			INSERT INTO device_metrics(time, device_identifier, power_w, health)
@@ -46,11 +50,13 @@ func TestSQLCurtailmentStore_ListCandidatesReportsContainers(t *testing.T) {
 		t.Context(), interfaces.ListCandidatesParams{OrgID: user.OrganizationID})
 	require.NoError(t, err)
 
-	isContainer, containerStopped := map[string]bool{}, map[string]bool{}
+	isContainer, containerStopped, status := map[string]bool{}, map[string]bool{}, map[string]string{}
 	for _, candidate := range candidates {
 		isContainer[candidate.DeviceIdentifier] = candidate.IsContainer
 		containerStopped[candidate.DeviceIdentifier] = candidate.ContainerStopped
+		status[candidate.DeviceIdentifier] = candidate.DeviceStatus
 	}
-	assert.Equal(t, map[string]bool{miner: false, container: true, stopped: true}, isContainer)
-	assert.Equal(t, map[string]bool{miner: false, container: false, stopped: true}, containerStopped)
+	assert.Equal(t, map[string]bool{miner: false, container: true, stopped: true, offline: true, unknown: true}, isContainer)
+	assert.Equal(t, map[string]bool{miner: false, container: false, stopped: true, offline: true, unknown: true}, containerStopped)
+	assert.Equal(t, map[string]string{miner: "ACTIVE", container: "INACTIVE", stopped: "INACTIVE", offline: "OFFLINE", unknown: "INACTIVE"}, status, "an event must not select a container that has just stopped")
 }
