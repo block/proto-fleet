@@ -554,7 +554,7 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 					response.Assets = append(response.Assets, e.asset(row))
 				}
 			}
-			return response, nil
+			return e.withAllocatedPoolNames(ctx, q, response)
 		}
 
 		ownerID := int64(0)
@@ -608,7 +608,7 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 		for _, row := range rows {
 			response.Assets = append(response.Assets, e.asset(sqlc.ListHostedAccountMiningAssetsRow(row)))
 		}
-		return response, nil
+		return e.withAllocatedPoolNames(ctx, q, response)
 	})
 }
 

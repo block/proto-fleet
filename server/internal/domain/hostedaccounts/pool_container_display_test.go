@@ -95,6 +95,16 @@ func TestWholeContainerPoolStatusAppearsOnEveryBoard(t *testing.T) {
 					assertBoards("verified")
 				}
 				require.Equal(t, 1, device.writes)
+				if !operator {
+					page, err := f.svc.ListAssets(t.Context(), f.host, f.org, &hostedpb.ListAccountAssetsRequest{
+						AccountId: f.root, OwnerAccountId: &f.account.AccountID,
+					})
+					require.NoError(t, err)
+					require.Len(t, page.Assets, 1)
+					require.NotNil(t, page.Assets[0].AssignedPoolName)
+					require.Equal(t, config.Name, page.Assets[0].GetAssignedPoolName())
+					require.False(t, page.Assets[0].MixedPoolConfigurations)
+				}
 				// The other workspace must not see this owner's container policy.
 				otherCtx := authn.SetInfo(t.Context(), &session.Info{UserID: f.host, OrganizationID: f.org, AuthMethod: session.AuthMethodSession})
 				otherAccount := ""

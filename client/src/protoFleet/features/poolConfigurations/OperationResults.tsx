@@ -33,8 +33,7 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const keyFor = (target: { kind: string; targetId: bigint }) => `${target.kind}:${target.targetId}`;
-const allocationAccessMessage =
-  "You don’t have access to view this hardware’s pool configuration. Pool configurations are only visible in the account the hardware is allocated to.";
+const allocationAccessMessage = "You don’t have access to view this hardware’s pool configuration.";
 const assignmentTarget = (a: EquipmentAssignment) => ({
   kind: a.installationId ? "hashboard_installation" : a.hashboardId ? "hashboard" : "device",
   targetId: a.installationId || a.hashboardId || a.deviceId,

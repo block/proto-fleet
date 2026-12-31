@@ -218,6 +218,12 @@ child access. Host or direct-parent authority can manage permitted allocations
 and child ceilings without access to the child's private pools, team or keys.
 The host's physical fleet operations continue under organization permissions.
 
+In the hosting root, `ListAccountAssets` shows the saved pool assignment name
+to host administrators with `pool:read` and physical read access at the site.
+This includes equipment allocated to subclients. The response excludes pool
+settings and credentials. This permission does not grant access to the client's
+pool library or permission to change the assignment.
+
 The Access page can create a grant to the direct parent and edit existing
 ancestor grants. A subclient's first hosting-root grant cannot be created there
 because the API does not expose the required root metadata.

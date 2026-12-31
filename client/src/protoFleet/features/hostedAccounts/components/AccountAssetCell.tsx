@@ -16,6 +16,16 @@ import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 export function AccountAssetCell({ asset, column }: { asset: AccountAsset; column: AssetColumn }) {
   const unit = useTemperatureUnit();
+  if (column === "poolConfiguration" && asset.assignedPoolName !== undefined) {
+    const label = asset.mixedPoolConfigurations
+      ? "Mixed configurations"
+      : asset.assignedPoolName || "No saved assignment";
+    return (
+      <span className="block truncate" title={label}>
+        {label}
+      </span>
+    );
+  }
   if (column === "poolConfiguration")
     return asset.kind === MiningAssetKind.MINER ? (
       <PoolConfigurationCell deviceId={asset.id} />

@@ -48,7 +48,11 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function mount(entry = managementPath, suspended = false) {
+function mount(
+  entry = managementPath,
+  suspended = false,
+  pool?: { assignedPoolName: string; mixedPoolConfigurations?: boolean },
+) {
   const calls: { method: string; body: Record<string, unknown>; account: string | null }[] = [];
   const child = { accountId: childId, parentAccountId: rootId, name: "Customer", depth: 1, suspended };
   let allocated = false;
@@ -87,7 +91,14 @@ function mount(entry = managementPath, suspended = false) {
           available: true,
           outsidePolicy: true,
         },
-        { kind: "MINING_ASSET_KIND_MINER", id: "4", revision: "1", name: "Existing allocation", available: true },
+        {
+          kind: pool?.mixedPoolConfigurations ? "MINING_ASSET_KIND_MODULE" : "MINING_ASSET_KIND_MINER",
+          id: "4",
+          revision: "1",
+          name: "Existing allocation",
+          available: true,
+          ...pool,
+        },
       ].map((asset) => ({
         ...asset,
         ownerAccountId: asset.id === "4" || (allocated && asset.id === "1") ? childId : rootId,
@@ -151,6 +162,20 @@ async function openPicker(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("customer allocation picker", () => {
+  it.each([
+    { pool: { assignedPoolName: "Customer pool" }, label: "Customer pool" },
+    { pool: { assignedPoolName: "" }, label: "No saved assignment" },
+    { pool: { assignedPoolName: "", mixedPoolConfigurations: true }, label: "Mixed configurations" },
+  ])("shows $label without opening the client pool library", async ({ pool, label }) => {
+    useFleetStore.getState().auth.setPermissions(["pool:read", "pool:manage", "miner:update_pools"]);
+    const { calls } = mount(managementPath, false, pool);
+    const row = await screen.findByRole("row", { name: /Existing allocation/ });
+    expect(within(row).getByText(label)).toBeVisible();
+    expect(within(row).queryByRole("button", { name: label })).not.toBeInTheDocument();
+    expect(within(row).queryByText("Unavailable")).not.toBeInTheDocument();
+    expect(calls.some((call) => call.method === "GetAssignments")).toBe(false);
+  });
+
   it("explains private pool configurations in host administration", async () => {
     const { calls } = mount();
     const user = userEvent.setup();

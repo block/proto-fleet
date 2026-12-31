@@ -7964,6 +7964,18 @@ func (q *retryingQuerier) ListAlertRuleConfigs(ctx context.Context, arg ListAler
 	return result, err
 }
 
+func (q *retryingQuerier) ListAllocatedPoolNames(ctx context.Context, arg ListAllocatedPoolNamesParams) ([]ListAllocatedPoolNamesRow, error) {
+	var result []ListAllocatedPoolNamesRow
+	err := q.retrier.RetryQuery(ctx, "ListAllocatedPoolNames", func() error {
+		callResult, callErr := q.next.ListAllocatedPoolNames(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListAllocationPoolSources(ctx context.Context, arg ListAllocationPoolSourcesParams) ([]ListAllocationPoolSourcesRow, error) {
 	var result []ListAllocationPoolSourcesRow
 	err := q.retrier.RetryQuery(ctx, "ListAllocationPoolSources", func() error {
