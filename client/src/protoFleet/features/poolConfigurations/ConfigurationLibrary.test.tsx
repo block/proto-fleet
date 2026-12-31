@@ -10,8 +10,11 @@ const mocks = vi.hoisted(() => ({
   client: { listConfigurations: vi.fn(), listOperations: vi.fn(), setDefaultConfiguration: vi.fn() },
   manage: true,
   readOnly: false,
+  isPhone: false,
 }));
-vi.mock("@/shared/hooks/useWindowDimensions", () => ({ useWindowDimensions: () => ({ isPhone: false }) }));
+vi.mock("@/shared/hooks/useWindowDimensions", () => ({
+  useWindowDimensions: () => ({ isPhone: mocks.isPhone, isDesktop: !mocks.isPhone }),
+}));
 vi.mock("./api", () => ({
   usePoolConfigurationClient: () => ({ client: mocks.client, accountId: "customer", readOnly: mocks.readOnly }),
   usePoolConfigurationPermissions: () => ({ manage: mocks.manage, change: true }),
@@ -21,15 +24,50 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.manage = true;
   mocks.readOnly = false;
+  mocks.isPhone = false;
   mocks.client.listConfigurations.mockResolvedValue({
     configurations: [
-      create(ConfigurationSchema, { configurationId: "first", name: "Primary", version: 2n, isDefault: true }),
+      create(ConfigurationSchema, {
+        configurationId: "first",
+        name: "Primary",
+        version: 2n,
+        isDefault: true,
+        pools: [
+          { url: "stratum+tcp://pool:3333", username: "account.worker" },
+          { url: "stratum+tcp://backup:3333", username: "backup.worker" },
+        ],
+      }),
       create(ConfigurationSchema, { configurationId: "second", name: "Alternative", version: 3n }),
     ],
     nextPageToken: "",
   });
   mocks.client.setDefaultConfiguration.mockResolvedValue({});
   mocks.client.listOperations.mockResolvedValue({ operations: [], nextPageToken: "" });
+});
+
+it("shows only the primary pool username in the read-only library", async () => {
+  mocks.readOnly = true;
+  render(
+    <MemoryRouter>
+      <ConfigurationLibrary />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByRole("columnheader", { name: "Username" })).toBeVisible();
+  const row = screen.getByRole("row", { name: /View configuration details for Primary/ });
+  expect(within(row).getByRole("cell", { name: "account.worker" })).toBeVisible();
+  expect(within(row).queryByText("backup.worker")).not.toBeInTheDocument();
+});
+
+it("shows the username with the primary pool URL on phones", async () => {
+  mocks.isPhone = true;
+  render(
+    <MemoryRouter>
+      <ConfigurationLibrary />
+    </MemoryRouter>,
+  );
+  const pool = await screen.findByRole("cell", { name: /stratum\+tcp:\/\/pool:3333/ });
+  expect(pool).toHaveTextContent("account.worker");
+  expect(screen.queryByRole("columnheader", { name: "Username" })).not.toBeInTheDocument();
 });
 
 it("shows the default and changes it using the selected account and version", async () => {
