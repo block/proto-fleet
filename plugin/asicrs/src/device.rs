@@ -799,14 +799,18 @@ impl AsicRsDevice {
         let pool_groups = result.map_err(|_| anyhow::anyhow!("get_pools timed out"))?;
 
         let mut pools = Vec::new();
-        for (i, group) in pool_groups.iter().enumerate() {
+        let mut fallback_priority: i32 = 0;
+        for group in &pool_groups {
             for pool in &group.pools {
+                let slot_priority = fallback_priority;
+                fallback_priority += 1;
                 let url = pool.url.as_ref().map(|u| u.to_string()).unwrap_or_default();
                 if url.is_empty() {
                     continue; // skip unconfigured pool slots
                 }
+                let priority = pool.position.map(i32::from).unwrap_or(slot_priority);
                 pools.push(pb::ConfiguredPool {
-                    priority: i as i32,
+                    priority,
                     url,
                     username: pool.user.clone().unwrap_or_default(),
                 });
@@ -2292,5 +2296,266 @@ mod tests {
 
         // Assert
         assert!(matches!(strategy, WriteAccessProbeStrategy::None));
+    }
+
+    #[derive(Debug)]
+    struct PoolFixtureMiner {
+        groups: Vec<asic_rs_core::data::pool::PoolGroupData>,
+    }
+
+    impl asic_rs_core::traits::miner::GetIP for PoolFixtureMiner {
+        fn get_ip(&self) -> std::net::IpAddr {
+            "127.0.0.1".parse().unwrap()
+        }
+    }
+
+    impl asic_rs_core::traits::miner::GetDeviceInfo for PoolFixtureMiner {
+        fn get_device_info(&self) -> asic_rs_core::data::device::DeviceInfo {
+            asic_rs_core::data::device::DeviceInfo {
+                make: "MicroBT".into(),
+                model: "M50S".into(),
+                hardware: asic_rs_core::data::device::MinerHardware::default(),
+                firmware: "WhatsMiner".into(),
+                algo: asic_rs_core::data::device::HashAlgorithm::SHA256,
+            }
+        }
+    }
+
+    impl asic_rs_core::traits::miner::GetDataLocations for PoolFixtureMiner {
+        fn get_locations(
+            &self,
+            _field: asic_rs_core::data::collector::DataField,
+        ) -> Vec<asic_rs_core::data::collector::DataLocation> {
+            Vec::new()
+        }
+    }
+
+    impl asic_rs_core::traits::miner::CollectData for PoolFixtureMiner {
+        fn get_collector(&self) -> asic_rs_core::data::collector::DataCollector<'_> {
+            asic_rs_core::data::collector::DataCollector::new(self)
+        }
+    }
+
+    impl asic_rs_core::traits::miner::GetConfigsLocations for PoolFixtureMiner {
+        fn get_configs_locations(
+            &self,
+            _field: asic_rs_core::config::collector::ConfigField,
+        ) -> Vec<asic_rs_core::config::collector::ConfigLocation> {
+            Vec::new()
+        }
+    }
+
+    impl asic_rs_core::traits::miner::CollectConfigs for PoolFixtureMiner {
+        fn get_config_collector(&self) -> asic_rs_core::config::collector::ConfigCollector<'_> {
+            asic_rs_core::config::collector::ConfigCollector::new(self)
+        }
+    }
+
+    #[tonic::async_trait]
+    impl APIClient for PoolFixtureMiner {
+        async fn get_api_result(
+            &self,
+            _command: &MinerCommand,
+        ) -> anyhow::Result<serde_json::Value> {
+            anyhow::bail!("fixture has no network commands")
+        }
+    }
+
+    impl asic_rs_core::traits::miner::GetPools for PoolFixtureMiner {
+        fn parse_pools(
+            &self,
+            _data: &std::collections::HashMap<
+                asic_rs_core::data::collector::DataField,
+                serde_json::Value,
+            >,
+        ) -> Vec<asic_rs_core::data::pool::PoolGroupData> {
+            self.groups.clone()
+        }
+    }
+
+    macro_rules! default_pool_fixture_traits {
+        ($($trait:ident),*) => {
+            $(impl asic_rs_core::traits::miner::$trait for PoolFixtureMiner {})*
+        };
+    }
+
+    default_pool_fixture_traits!(
+        GetMAC,
+        GetHostname,
+        GetApiVersion,
+        GetFirmwareVersion,
+        GetControlBoardVersion,
+        GetSerialNumber,
+        GetHashboards,
+        GetHashrate,
+        GetExpectedHashrate,
+        GetFans,
+        GetPsuFans,
+        GetFluidTemperature,
+        GetWattage,
+        GetTuningTarget,
+        GetLightFlashing,
+        GetMessages,
+        GetUptime,
+        GetIsMining,
+        HasAuth,
+        HasDefaultAuth,
+        UpgradeFirmware,
+        SupportsTuningConfig,
+        SupportsFanConfig
+    );
+
+    macro_rules! unsupported_pool_fixture_controls {
+        ($($trait:ident => $method:ident),*) => {
+            $(impl asic_rs_core::traits::miner::$trait for PoolFixtureMiner {
+                fn $method(&self) -> bool { false }
+            })*
+        };
+    }
+
+    impl asic_rs_core::traits::miner::SupportsPoolsConfig for PoolFixtureMiner {
+        fn supports_pools_config(&self) -> bool {
+            true
+        }
+    }
+
+    unsupported_pool_fixture_controls!(
+        SetFaultLight => supports_set_fault_light,
+        SetPowerLimit => supports_set_power_limit,
+        Restart => supports_restart,
+        Pause => supports_pause,
+        Resume => supports_resume,
+        ChangePassword => supports_change_password,
+        FactoryReset => supports_factory_reset,
+        ReadLogs => supports_read_logs,
+        SupportsScalingConfig => supports_scaling_config
+    );
+
+    fn device_with_pool_groups(
+        groups: Vec<asic_rs_core::data::pool::PoolGroupData>,
+    ) -> AsicRsDevice {
+        let mut caps = Capabilities::new();
+        caps.insert(CAP_GET_MINING_POOLS.into(), true);
+        AsicRsDevice::new(
+            "pool-miner".into(),
+            pb::DeviceInfo::default(),
+            caps,
+            Some(Box::new(PoolFixtureMiner { groups })),
+            Duration::from_secs(30),
+            Arc::new(MinerFactory::new()),
+            None,
+        )
+    }
+
+    fn make_pool_data(
+        position: Option<u16>,
+        url: Option<&str>,
+        user: Option<&str>,
+    ) -> asic_rs_core::data::pool::PoolData {
+        asic_rs_core::data::pool::PoolData {
+            position,
+            url: url.map(|u| PoolURL::from(u.to_string())),
+            accepted_shares: None,
+            rejected_shares: None,
+            active: None,
+            alive: None,
+            user: user.map(String::from),
+        }
+    }
+
+    #[tokio::test]
+    async fn get_mining_pools_preserves_failover_pool_positions_in_single_group() {
+        let device = device_with_pool_groups(vec![asic_rs_core::data::pool::PoolGroupData {
+            name: "default".into(),
+            quota: 1,
+            pools: vec![
+                make_pool_data(
+                    Some(0),
+                    Some("stratum+tcp://pool0.example.com:3333"),
+                    Some("worker.0"),
+                ),
+                make_pool_data(
+                    Some(1),
+                    Some("stratum+tcp://pool1.example.com:3333"),
+                    Some("worker.1"),
+                ),
+                make_pool_data(
+                    Some(2),
+                    Some("stratum+tcp://pool2.example.com:3333"),
+                    Some("worker.2"),
+                ),
+            ],
+        }]);
+
+        let pools = device.get_mining_pools().await.unwrap();
+        assert_eq!(pools.len(), 3);
+        assert_eq!(pools[0].priority, 0);
+        assert_eq!(pools[0].url, "stratum+tcp://pool0.example.com:3333");
+        assert_eq!(pools[0].username, "worker.0");
+        assert_eq!(pools[1].priority, 1);
+        assert_eq!(pools[1].url, "stratum+tcp://pool1.example.com:3333");
+        assert_eq!(pools[1].username, "worker.1");
+        assert_eq!(pools[2].priority, 2);
+        assert_eq!(pools[2].url, "stratum+tcp://pool2.example.com:3333");
+        assert_eq!(pools[2].username, "worker.2");
+    }
+
+    #[tokio::test]
+    async fn get_mining_pools_falls_back_to_sequential_index_when_position_is_none() {
+        let device = device_with_pool_groups(vec![
+            asic_rs_core::data::pool::PoolGroupData {
+                name: "group-0".into(),
+                quota: 1,
+                pools: vec![
+                    make_pool_data(
+                        None,
+                        Some("stratum+tcp://pool0.example.com:3333"),
+                        Some("worker.0"),
+                    ),
+                    make_pool_data(None, None, None),
+                    make_pool_data(
+                        None,
+                        Some("stratum+tcp://pool2.example.com:3333"),
+                        Some("worker.2"),
+                    ),
+                ],
+            },
+            asic_rs_core::data::pool::PoolGroupData {
+                name: "group-1".into(),
+                quota: 1,
+                pools: vec![make_pool_data(
+                    None,
+                    Some("stratum+tcp://pool3.example.com:3333"),
+                    Some("worker.3"),
+                )],
+            },
+        ]);
+
+        let pools = device.get_mining_pools().await.unwrap();
+        assert_eq!(pools.len(), 3);
+        assert_eq!(pools[0].priority, 0);
+        assert_eq!(pools[1].priority, 2);
+        assert_eq!(pools[2].priority, 3);
+    }
+
+    #[tokio::test]
+    async fn get_mining_pools_handles_empty_groups_and_single_pool() {
+        let empty = device_with_pool_groups(vec![]);
+        assert!(empty.get_mining_pools().await.unwrap().is_empty());
+
+        let single = device_with_pool_groups(vec![asic_rs_core::data::pool::PoolGroupData {
+            name: "default".into(),
+            quota: 1,
+            pools: vec![make_pool_data(
+                Some(0),
+                Some("stratum+tcp://pool0.example.com:3333"),
+                Some("worker.0"),
+            )],
+        }]);
+        let pools = single.get_mining_pools().await.unwrap();
+        assert_eq!(pools.len(), 1);
+        assert_eq!(pools[0].priority, 0);
+        assert_eq!(pools[0].url, "stratum+tcp://pool0.example.com:3333");
+        assert_eq!(pools[0].username, "worker.0");
     }
 }
