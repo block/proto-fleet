@@ -77,6 +77,11 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 				require.Equal(t, command.CurtailUnsupportedFilterName, out.Skipped[0].FilterName, "the reconciler must not retry this")
 				require.Contains(t, out.Skipped[0].Reason, tc.refusal)
 			}
+			containers, err := filter.ContainerCurtailReadiness(t.Context(), in.OrganizationID, in.DeviceIdentifiers)
+			require.NoError(t, err)
+			require.Len(t, containers, 1, "a preview must not name the rig")
+			require.NotEmpty(t, containers[identifier].Name)
+			require.Equal(t, tc.refusal == "", containers[identifier].Refusal == "")
 			// A container that is already off must always be able to restart.
 			in.CommandType = commandtype.Uncurtail
 			out, err = filter.Apply(t.Context(), in)

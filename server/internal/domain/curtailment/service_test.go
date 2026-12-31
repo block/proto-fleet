@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -2239,7 +2240,7 @@ func TestService_Preview_CountsAContainerOnlyForTheFullSite(t *testing.T) {
 	require.Len(t, plan.Selected, 1)
 	assert.Equal(t, "rig", plan.Selected[0].DeviceIdentifier)
 	assert.InDelta(t, 3.0, plan.EstimatedReductionKW, 0.001)
-	assert.Equal(t, []SkippedDevice{{"ct1", SkipCurtailFullUnsupported}}, plan.Skipped)
+	assert.Equal(t, []SkippedDevice{{"ct1", SkipContainerNeedsFullShutdown}}, plan.Skipped)
 
 	req.Mode, req.TargetKW = models.ModeFullFleet, 0
 	plan, err = NewService(store).Preview(t.Context(), req)
@@ -2247,6 +2248,60 @@ func TestService_Preview_CountsAContainerOnlyForTheFullSite(t *testing.T) {
 	assert.Len(t, plan.Selected, 2)
 	assert.InDelta(t, 957.0, plan.EstimatedReductionKW, 0.001)
 	assert.Empty(t, plan.Skipped)
+}
+
+type fakeContainerReadiness map[string]models.ContainerCurtailReadiness
+
+func (f fakeContainerReadiness) ContainerCurtailReadiness(context.Context, int64, []string) (map[string]models.ContainerCurtailReadiness, error) {
+	return f, nil
+}
+
+func TestService_Preview_ExcludesContainersThatFleetCannotCurtail(t *testing.T) {
+	t.Parallel()
+
+	const orgID = int64(1)
+	container := func(id, status string) *models.Candidate {
+		c := miner(id, status, "PAIRED", 954_000, 100)
+		c.IsContainer = true
+		return c
+	}
+	refused := models.ContainerCurtailReadiness{Name: "refused", Refusal: "needs an update"}
+	readiness := fakeContainerReadiness{"ct1-old": refused, "ct1-off": refused, "ct1": {Name: "ready"}}
+
+	for _, tc := range []struct {
+		name        string
+		allPaired   bool
+		skipped     []SkippedDevice
+		unavailable int
+	}{
+		{name: "full fleet", skipped: []SkippedDevice{{"ct1-off", SkipUnreachableResidualLoad}, {"ct1-old", SkipContainerNotReady}}},
+		{name: "all paired", allPaired: true, skipped: []SkippedDevice{{"ct1-old", SkipContainerNotReady}}, unavailable: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newFakeStore()
+			store.orgConfigByOrg[orgID] = defaultOrgConfig(orgID)
+			store.candidatesByOrg[orgID] = []*models.Candidate{
+				container("ct1-old", "ACTIVE"), container("ct1-off", "OFFLINE"), container("ct1", "ACTIVE"), minerWithEff("rig", 3000, 100, 20),
+			}
+			svc := NewService(store, WithContainerReadiness(readiness))
+			start := validStartRequest(orgID)
+			start.Mode, start.TargetKW, start.ForceIncludeAllPairedMiners = models.ModeFullFleet, 0, tc.allPaired
+			start.CanUseAdminControls = true
+
+			plan, err := svc.Preview(t.Context(), start.PreviewRequest)
+			require.NoError(t, err)
+			assert.Equal(t, tc.skipped, plan.Skipped)
+			assert.InDelta(t, 957.0, plan.EstimatedReductionKW, 0.001)
+			assert.Equal(t, 2+tc.unavailable, plan.PolicyTargetCount)
+			assert.Equal(t, tc.unavailable, plan.UnavailableTargetCount)
+
+			// The event keeps the container, and its failed target tells that it still runs.
+			started, err := svc.Start(t.Context(), start)
+			require.NoError(t, err)
+			assert.True(t, slices.ContainsFunc(started.Selected, func(d SelectedDevice) bool { return d.DeviceIdentifier == "ct1-old" }))
+		})
+	}
 }
 
 // TestService_Preview_DualSignalCountersPropagateIntoInsufficientLoadDetail

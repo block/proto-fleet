@@ -308,6 +308,12 @@ func TestToPreviewResponse_AllPairedUsesBoundedCounts(t *testing.T) {
 		},
 		Skipped: []curtailment.SkippedDevice{
 			{DeviceIdentifier: "unpaired", Reason: curtailment.SkipPairing},
+			{DeviceIdentifier: "ct1-old", Reason: curtailment.SkipContainerNotReady},
+			{DeviceIdentifier: "ct1-busy", Reason: curtailment.SkipActiveEvent},
+		},
+		Containers: map[string]models.ContainerCurtailReadiness{
+			"ct1-old":  {Name: "CT1-A", Refusal: "needs an update"},
+			"ct1-busy": {Name: "CT1-B", Refusal: "needs an update"},
 		},
 		EstimatedReductionKW:   3,
 		PolicyTargetCount:      2,
@@ -322,7 +328,12 @@ func TestToPreviewResponse_AllPairedUsesBoundedCounts(t *testing.T) {
 	resp := toPreviewResponse(plan, req)
 	require.NotNil(t, resp)
 	assert.Empty(t, resp.GetCandidates())
-	assert.Empty(t, resp.GetSkippedCandidates())
+	// The summary leaves out miners, but an operator must know about a container.
+	require.Len(t, resp.GetSkippedCandidates(), 2)
+	assert.Equal(t, "CT1-A", resp.GetSkippedCandidates()[0].GetContainerName())
+	assert.Equal(t, "needs an update", resp.GetSkippedCandidates()[0].GetDescription())
+	assert.Equal(t, "CT1-B", resp.GetSkippedCandidates()[1].GetContainerName())
+	assert.Empty(t, resp.GetSkippedCandidates()[1].GetDescription(), "the other event is the reason")
 	assert.Equal(t, uint32(2), resp.GetPolicyTargetCount())
 	assert.Equal(t, uint32(1), resp.GetUnavailableTargetCount())
 	assert.Equal(t, 3.0, resp.GetEstimatedReductionKw())

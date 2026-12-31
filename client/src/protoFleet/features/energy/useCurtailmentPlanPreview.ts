@@ -3,6 +3,7 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 
 import { curtailmentClient } from "@/protoFleet/api/clients";
 import { formatCurtailmentDuration, formatCurtailmentPlanScopeLabel } from "@/protoFleet/api/curtailmentDisplayUtils";
+import { describeSkippedContainers } from "@/protoFleet/api/curtailmentMappers";
 import { curtailmentNumericFieldLimits } from "@/protoFleet/api/curtailmentNumericFields";
 import {
   isResponseProfileExecutionConflict,
@@ -92,11 +93,16 @@ interface CurtailmentPlanPreviewSource {
   selectedMinerCount: number;
   facilityFanDeviceCount?: number;
   unavailableMinerCount?: number;
+  skippedContainers?: string[];
   targetKw?: number;
   estimatedReductionKw: number;
 }
 
-const emptyCandidatesPreviewError = "No miners match this curtailment.";
+function getEmptyPreviewError({ skippedCandidates }: PreviewCurtailmentPlanResponse): string {
+  return ["No miners match this curtailment", ...describeSkippedContainers(skippedCandidates)]
+    .map((sentence) => `${sentence}.`)
+    .join(" ");
+}
 
 function parseNumber(value: string | undefined, isValid: (value: number) => boolean): number | undefined {
   const trimmed = value?.trim() ?? "";
@@ -285,6 +291,7 @@ export function createCurtailmentPlanPreview(
       source.unavailableMinerCount !== undefined && Number.isFinite(source.unavailableMinerCount)
         ? source.unavailableMinerCount
         : undefined,
+    skippedContainers: source.skippedContainers,
     targetKw,
     estimatedReductionKw,
     curtailEstimate: estimateCurtailDuration(values, selectedMinerCount),
@@ -307,6 +314,7 @@ function toCurtailmentPlanPreview(
   return createCurtailmentPlanPreview(values, {
     selectedMinerCount: response.policyTargetCount > 0 ? response.policyTargetCount : response.candidates.length,
     unavailableMinerCount: response.unavailableTargetCount,
+    skippedContainers: describeSkippedContainers(response.skippedCandidates),
     targetKw,
     estimatedReductionKw: response.estimatedReductionKw,
   });
@@ -410,7 +418,7 @@ export function useCurtailmentPlanPreview({
               response: undefined,
               responseRequestKey: undefined,
               responseRequestValues: undefined,
-              previewError: emptyCandidatesPreviewError,
+              previewError: getEmptyPreviewError(response),
               isPreviewLoading: false,
               requestKey: requestState.requestKey,
             });
@@ -492,7 +500,7 @@ export function useCurtailmentPlanPreview({
               response: undefined,
               responseRequestKey: undefined,
               responseRequestValues: undefined,
-              previewError: emptyCandidatesPreviewError,
+              previewError: getEmptyPreviewError(response),
               isPreviewLoading: false,
               requestKey: requestState.requestKey,
             });

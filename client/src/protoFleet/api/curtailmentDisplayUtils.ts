@@ -597,6 +597,13 @@ export function formatCurtailmentMinerCount(minerCount: number): string {
   return `${minerCount.toLocaleString()} ${pluralize(minerCount, "miner")}`;
 }
 
+// Names the first few devices of a group and counts the others.
+export function formatCurtailmentDeviceNames(deviceNames: string[], count: number): string {
+  const unnamedCount = count - deviceNames.length;
+  const names = deviceNames.join(", ");
+  return unnamedCount > 0 ? `${names} and ${unnamedCount.toLocaleString()} more` : names;
+}
+
 export function formatCurtailmentFacilityFanCount(deviceCount: number): string {
   return `${deviceCount.toLocaleString()} ${pluralize(deviceCount, "device")}`;
 }

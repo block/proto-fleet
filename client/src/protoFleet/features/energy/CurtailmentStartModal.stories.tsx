@@ -198,6 +198,23 @@ export const FullFleet: Story = {
   ),
 };
 
+export const SkippedContainers: Story = {
+  name: "Full shutdown preview with containers that cannot stop",
+  render: () => (
+    <ModalStory
+      initialValues={{ ...configuredValues, curtailmentMode: "fullFleet", targetKw: "" }}
+      preview={{
+        ...preview,
+        targetKw: 45,
+        skippedContainers: [
+          "Excludes CT1-A, CT1-B, CT1-C and 4 more: the controller software needs an update to 0.2.36 or later before the next event",
+          "Excludes CT1-H: offline",
+        ],
+      }}
+    />
+  ),
+};
+
 export const RestrictedSavedProfile: Story = {
   name: "Operator with inherited all-paired targeting",
   beforeEach: () => {

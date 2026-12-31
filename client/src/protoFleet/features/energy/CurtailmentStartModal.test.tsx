@@ -1922,6 +1922,20 @@ describe("CurtailmentStartModal", () => {
     expect(screen.getAllByText("Curtail 2 miners, 1 device from selected miners immediately")).toHaveLength(2);
   });
 
+  it("shows the containers that the curtailment does not stop", () => {
+    const skipped = "Excludes CT1-A: the controller software needs an update";
+    mockUseCurtailmentPlanPreview.mockReturnValue({
+      preview: { ...preview, skippedContainers: [skipped] },
+      previewError: undefined,
+      isPreviewLoading: false,
+    });
+
+    renderModal({ initialValues: configuredValues });
+
+    expect(screen.getAllByText(skipped)).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Run curtailment" })).toBeEnabled();
+  });
+
   it("renders singular mixed-scope preview copy without double-counting selected miners", () => {
     mockUseCurtailmentPlanPreview.mockReturnValue({
       preview: {

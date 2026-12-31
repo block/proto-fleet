@@ -1,6 +1,7 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
 import {
+  formatCurtailmentDeviceNames,
   getActiveCurtailmentDisplayState,
   getCurtailmentEventEstimatedReductionKw,
   getCurtailmentEventLiveTargetCount,
@@ -40,6 +41,7 @@ import {
   CurtailmentTargetPhase,
   type CurtailmentEvent as ProtoCurtailmentEvent,
   CurtailmentMode as ProtoCurtailmentMode,
+  type SkippedCandidate,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
 import { getSiteDisplayName, type SiteNameById } from "@/protoFleet/api/siteNames";
 import { timestampToDate } from "@/protoFleet/utils/timestamp";
@@ -71,6 +73,14 @@ const unavailableReasonLabels: Record<string, string> = {
   unknown: "reason unknown",
   updating: "updating",
 };
+
+const skippedContainerReasonLabels: Record<string, string> = {
+  ...unavailableReasonLabels,
+  container_needs_full_shutdown: "only a full shutdown stops containers",
+  // A preview uses this code for inactive miners only.
+  non_actionable_status: "already stopped",
+};
+const maxSkippedContainerNames = 3;
 
 interface ObservedPowerSummary {
   observedReductionKw: number;
@@ -364,6 +374,20 @@ export function getCurtailmentFailures(event: ProtoCurtailmentEvent): Curtailmen
       deviceNames,
     })),
   };
+}
+
+// Many containers can have the same reason, for example an old controller version.
+export function describeSkippedContainers(skippedCandidates: SkippedCandidate[]): string[] {
+  const namesByReason = new Map<string, string[]>();
+  for (const { containerName, description, reason } of skippedCandidates) {
+    if (containerName === "") continue;
+    const label = description || (skippedContainerReasonLabels[reason] ?? reason);
+    namesByReason.set(label, [...(namesByReason.get(label) ?? []), containerName]);
+  }
+  return Array.from(namesByReason, ([reason, names]) => {
+    const devices = formatCurtailmentDeviceNames(names.slice(0, maxSkippedContainerNames), names.length);
+    return `Excludes ${devices}: ${reason}`;
+  });
 }
 
 export function mapActiveCurtailmentEvent(

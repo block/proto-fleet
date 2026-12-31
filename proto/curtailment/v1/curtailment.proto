@@ -501,7 +501,10 @@ message CurtailmentCandidate {
 message SkippedCandidate {
     string device_identifier = 1;
     string reason            = 2;  // canonical exclusion reason (e.g. "phantom_load_no_hash")
-    string description       = 3;  // currently unpopulated; use reason
+    string description       = 3;  // display text for "container_not_ready", else empty
+    // Set for containers only. One container can use about 1 MW, so a client shows the
+    // containers that an event does not stop. An all-paired preview lists only these.
+    string container_name    = 4;
 }
 
 // --- Requests / Responses ---

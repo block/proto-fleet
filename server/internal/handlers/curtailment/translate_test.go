@@ -158,6 +158,7 @@ func TestToInsufficientLoadError_IncludesAllNonZeroCounters(t *testing.T) {
 		ExcludedRebootRequired: 2,
 		ExcludedStale:          7,
 		ExcludedCapabilityMiss: 4,
+		ExcludedContainers:     6,
 		// Other counters intentionally zero.
 	}
 
@@ -183,6 +184,7 @@ func TestToInsufficientLoadError_IncludesAllNonZeroCounters(t *testing.T) {
 		"reboot_required=2",
 		"stale_telemetry=7",
 		"curtail_full_unsupported=4",
+		"container_needs_full_shutdown=6",
 	} {
 		assert.Contains(t, msg, want, "non-zero counter %q must appear in message", want)
 	}

@@ -90,7 +90,12 @@ is the stored error of this command. If not, the reason is a confirmation timeou
 A full-fleet event or an all-paired policy also curtails the containers in its
 scope. A container is one target, and its power is the facility power. A fixed-kW
 event uses the stored device class to skip containers, with the reason
-`curtail_full_unsupported`, because one container can use about 1 MW.
+`container_needs_full_shutdown`, because one container can use about 1 MW.
+
+A preview applies the checks that can refuse a container at dispatch. It skips a refused
+container with the reason `container_not_ready` and removes its power from the estimate.
+A start keeps this container as a target. The target then fails, and the event shows the
+operator that the container continues to operate.
 
 Fleet compares power with half of the baseline to confirm a stop or a restore. For
 a container, a report from the controller that no board mines has priority: the

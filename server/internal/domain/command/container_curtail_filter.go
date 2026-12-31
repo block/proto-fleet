@@ -7,6 +7,7 @@ import (
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
 	"github.com/block/proto-fleet/server/internal/domain/miner/remotenode"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -32,29 +33,35 @@ func (f *ContainerCurtailFilter) Apply(ctx context.Context, in CommandFilterInpu
 	if in.CommandType != commandtype.Curtail || len(in.DeviceIdentifiers) == 0 {
 		return CommandFilterOutput{Kept: in.DeviceIdentifiers}, nil
 	}
-	containers, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) ([]sqlc.ListContainerCurtailReadinessRow, error) {
-		return q.ListContainerCurtailReadiness(ctx, sqlc.ListContainerCurtailReadinessParams{
-			OrgID: in.OrganizationID, DeviceIdentifiers: in.DeviceIdentifiers,
-		})
-	})
+	containers, err := f.ContainerCurtailReadiness(ctx, in.OrganizationID, in.DeviceIdentifiers)
 	if err != nil {
 		return CommandFilterOutput{}, err
 	}
-	refusals := make(map[string]string, len(containers))
-	for _, container := range containers {
-		if reason := f.refusal(container); reason != "" {
-			refusals[container.DeviceIdentifier] = reason
-		}
-	}
 	var out CommandFilterOutput
 	for _, identifier := range in.DeviceIdentifiers {
-		if reason := refusals[identifier]; reason != "" {
+		if reason := containers[identifier].Refusal; reason != "" {
 			out.Skipped = append(out.Skipped, SkippedDevice{DeviceIdentifier: identifier, FilterName: f.Name(), Reason: reason})
 			continue
 		}
 		out.Kept = append(out.Kept, identifier)
 	}
 	return out, nil
+}
+
+// ContainerCurtailReadiness returns the containers among these devices. A preview uses
+// it too, so that the operator sees a refusal before the event starts.
+func (f *ContainerCurtailFilter) ContainerCurtailReadiness(ctx context.Context, orgID int64, deviceIdentifiers []string) (map[string]models.ContainerCurtailReadiness, error) {
+	rows, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) ([]sqlc.ListContainerCurtailReadinessRow, error) {
+		return q.ListContainerCurtailReadiness(ctx, sqlc.ListContainerCurtailReadinessParams{OrgID: orgID, DeviceIdentifiers: deviceIdentifiers})
+	})
+	if err != nil {
+		return nil, err
+	}
+	containers := make(map[string]models.ContainerCurtailReadiness, len(rows))
+	for _, row := range rows {
+		containers[row.DeviceIdentifier] = models.ContainerCurtailReadiness{Name: row.Name, Refusal: f.refusal(row)}
+	}
+	return containers, nil
 }
 
 func (f *ContainerCurtailFilter) refusal(container sqlc.ListContainerCurtailReadinessRow) string {

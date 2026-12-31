@@ -92,6 +92,7 @@ export interface CurtailmentPlanPreview {
   selectedMinerCount: number;
   facilityFanDeviceCount?: number;
   unavailableMinerCount?: number;
+  skippedContainers?: string[];
   targetKw: number;
   estimatedReductionKw: number;
   curtailEstimate: string;

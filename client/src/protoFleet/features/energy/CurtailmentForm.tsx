@@ -319,6 +319,11 @@ function PreviewPane({
               {formatCountLabel(preview.unavailableMinerCount, "miner")} currently unavailable
             </div>
           ) : null}
+          {preview.skippedContainers?.map((text) => (
+            <div key={text} className="text-300 text-text-primary-50">
+              {text}
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -563,6 +568,7 @@ export function CurtailmentForm({
         selectedMinerCount: preview.selectedMinerCount,
         facilityFanDeviceCount: preview.facilityFanDeviceCount,
         unavailableMinerCount: preview.unavailableMinerCount,
+        skippedContainers: preview.skippedContainers,
         targetKw: preview.targetKw,
         estimatedReductionKw: preview.estimatedReductionKw,
       })

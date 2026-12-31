@@ -330,6 +330,12 @@ type TargetRollup struct {
 	FailureReasons []TargetFailureReason
 }
 
+// ContainerCurtailReadiness tells if Fleet can curtail a container now.
+type ContainerCurtailReadiness struct {
+	Name    string
+	Refusal string // Empty if Fleet can curtail the container.
+}
+
 // TargetFailureReason groups the targets that failed in one phase for one reason.
 type TargetFailureReason struct {
 	Phase       TargetPhase

@@ -602,13 +602,18 @@ func toPreviewResponse(plan *curtailment.Plan, req *pb.PreviewCurtailmentPlanReq
 				ReasonSelected:   reasonSelected,
 			}
 		}
-		skipped = make([]*pb.SkippedCandidate, len(plan.Skipped))
-		for i, s := range plan.Skipped {
-			skipped[i] = &pb.SkippedCandidate{
-				DeviceIdentifier: s.DeviceIdentifier,
-				Reason:           string(s.Reason),
-			}
+	}
+	for _, s := range plan.Skipped {
+		container, isContainer := plan.Containers[s.DeviceIdentifier]
+		// An all-paired policy has a summary only, but a container is a large load.
+		if req.GetForceIncludeAllPairedMiners() && !isContainer {
+			continue
 		}
+		candidate := &pb.SkippedCandidate{DeviceIdentifier: s.DeviceIdentifier, Reason: string(s.Reason), ContainerName: container.Name}
+		if s.Reason == curtailment.SkipContainerNotReady {
+			candidate.Description = container.Refusal
+		}
+		skipped = append(skipped, candidate)
 	}
 	resp := &pb.PreviewCurtailmentPlanResponse{
 		Candidates:                candidates,
@@ -707,6 +712,7 @@ func formatExclusionCounters(d *modes.InsufficientLoadDetail) string {
 		{string(curtailment.SkipCooldown), d.ExcludedCooldown},
 		{string(curtailment.SkipActiveEvent), d.ExcludedActiveEvent},
 		{string(curtailment.SkipCurtailFullUnsupported), d.ExcludedCapabilityMiss},
+		{string(curtailment.SkipContainerNeedsFullShutdown), d.ExcludedContainers},
 	}
 	var parts []string
 	for _, c := range all {

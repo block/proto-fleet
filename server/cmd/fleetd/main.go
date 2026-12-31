@@ -641,7 +641,9 @@ func start(config *Config) (result error) {
 		metricsProvider,
 	)
 	var curtailmentMetrics curtailmentDomain.Metrics = metricsProvider
+	containerCurtailFilter := commandDomain.NewContainerCurtailFilter(conn, fleetNodeControlRegistry)
 	curtailmentSvc := curtailmentDomain.NewService(curtailmentStore,
+		curtailmentDomain.WithContainerReadiness(containerCurtailFilter),
 		curtailmentDomain.WithServiceMetrics(curtailmentMetrics),
 		curtailmentDomain.WithAuditLogger(activitySvc),
 		curtailmentDomain.WithFacilityFanController(facilityFanController),
@@ -661,7 +663,7 @@ func start(config *Config) (result error) {
 	// CurtailmentActiveFilter blocks non-curtailment commands on locked
 	// devices; reconciler self-traffic bypasses via ActorCurtailment.
 	commandSvc.RegisterFilter(commandDomain.NewCurtailmentActiveFilter(curtailmentStore))
-	commandSvc.RegisterFilter(commandDomain.NewContainerCurtailFilter(conn, fleetNodeControlRegistry))
+	commandSvc.RegisterFilter(containerCurtailFilter)
 	commandSvc.RegisterFilter(commandDomain.NewReleaseChannelFirmwareFilter(conn))
 
 	scheduleProcessor := scheduleDomain.NewProcessor(scheduleStore, scheduleStore, collectionStore, deviceStore, commandSvc, activitySvc)
