@@ -182,6 +182,7 @@ var ProcedurePermissions = map[string]string{
 	containersv1connect.ContainerServiceGetMiningStatusProcedure:               authz.PermSiteRead,
 	containersv1connect.ContainerServiceGetPowerTargetProcedure:                authz.PermSiteRead,
 	containersv1connect.ContainerServiceSetMiningProcedure:                     authz.PermSiteRead,
+	containersv1connect.ContainerServiceResumeMiningProcedure:                  authz.PermSiteRead,
 	containersv1connect.ContainerServiceSetPowerTargetProcedure:                authz.PermMinerSetPowerTarget,
 	containersv1connect.ContainerServiceGetContainerProcedure:                  authz.PermSiteRead,
 	fleetinventoryv1connect.FleetInventoryServiceGetTankHistoryProcedure:       authz.PermSiteRead,

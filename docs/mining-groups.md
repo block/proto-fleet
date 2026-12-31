@@ -215,7 +215,9 @@ remaining intent. Unused empty groups are removed after reconciliation so they
 do not retain unnecessary pool connections. Groups with custom power/tuning policy cannot be automatically
 split or merged. Container suspension remains an independent interlock. Once groups are enabled,
 Fleet labels its legacy sleep/wake action as applying to the default group only;
-use the controller interface to suspend all groups.
+use the controller interface to suspend all groups. While a container is
+suspended, the menu shows **Resume container mining** in place of the wake action.
+It ends the suspension, and each group returns to its own mining state.
 
 Before dispatch, Fleet saves the encrypted request and its idempotency key.
 After an upgrade, Fleet checks older shared pool steps that lack a record of

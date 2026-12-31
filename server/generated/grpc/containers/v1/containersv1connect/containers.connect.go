@@ -43,6 +43,9 @@ const (
 	// ContainerServiceSetMiningProcedure is the fully-qualified name of the ContainerService's
 	// SetMining RPC.
 	ContainerServiceSetMiningProcedure = "/containers.v1.ContainerService/SetMining"
+	// ContainerServiceResumeMiningProcedure is the fully-qualified name of the ContainerService's
+	// ResumeMining RPC.
+	ContainerServiceResumeMiningProcedure = "/containers.v1.ContainerService/ResumeMining"
 	// ContainerServiceSetPowerTargetProcedure is the fully-qualified name of the ContainerService's
 	// SetPowerTarget RPC.
 	ContainerServiceSetPowerTargetProcedure = "/containers.v1.ContainerService/SetPowerTarget"
@@ -119,6 +122,10 @@ type ContainerServiceClient interface {
 	GetMiningStatus(context.Context, *connect.Request[v1.GetMiningStatusRequest]) (*connect.Response[v1.GetMiningStatusResponse], error)
 	GetPowerTarget(context.Context, *connect.Request[v1.GetPowerTargetRequest]) (*connect.Response[v1.GetPowerTargetResponse], error)
 	SetMining(context.Context, *connect.Request[v1.SetMiningRequest]) (*connect.Response[v1.SetMiningResponse], error)
+	// Ends a container-wide suspension, which an aborted curtailment can leave
+	// behind. Each mining group returns to its own mining state. SetMining cannot
+	// do this, because it changes only the default mining group.
+	ResumeMining(context.Context, *connect.Request[v1.ResumeMiningRequest]) (*connect.Response[v1.ResumeMiningResponse], error)
 	SetPowerTarget(context.Context, *connect.Request[v1.SetPowerTargetRequest]) (*connect.Response[v1.SetPowerTargetResponse], error)
 	GetModuleMiningOptions(context.Context, *connect.Request[v1.GetModuleMiningOptionsRequest]) (*connect.Response[v1.GetModuleMiningOptionsResponse], error)
 	SetModuleMining(context.Context, *connect.Request[v1.SetModuleMiningRequest]) (*connect.Response[v1.SetModuleMiningResponse], error)
@@ -203,6 +210,11 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 		setMining: connect.NewClient[v1.SetMiningRequest, v1.SetMiningResponse](
 			httpClient,
 			baseURL+ContainerServiceSetMiningProcedure,
+			opts...,
+		),
+		resumeMining: connect.NewClient[v1.ResumeMiningRequest, v1.ResumeMiningResponse](
+			httpClient,
+			baseURL+ContainerServiceResumeMiningProcedure,
 			opts...,
 		),
 		setPowerTarget: connect.NewClient[v1.SetPowerTargetRequest, v1.SetPowerTargetResponse](
@@ -328,6 +340,7 @@ type containerServiceClient struct {
 	getMiningStatus           *connect.Client[v1.GetMiningStatusRequest, v1.GetMiningStatusResponse]
 	getPowerTarget            *connect.Client[v1.GetPowerTargetRequest, v1.GetPowerTargetResponse]
 	setMining                 *connect.Client[v1.SetMiningRequest, v1.SetMiningResponse]
+	resumeMining              *connect.Client[v1.ResumeMiningRequest, v1.ResumeMiningResponse]
 	setPowerTarget            *connect.Client[v1.SetPowerTargetRequest, v1.SetPowerTargetResponse]
 	getModuleMiningOptions    *connect.Client[v1.GetModuleMiningOptionsRequest, v1.GetModuleMiningOptionsResponse]
 	setModuleMining           *connect.Client[v1.SetModuleMiningRequest, v1.SetModuleMiningResponse]
@@ -366,6 +379,11 @@ func (c *containerServiceClient) GetPowerTarget(ctx context.Context, req *connec
 // SetMining calls containers.v1.ContainerService.SetMining.
 func (c *containerServiceClient) SetMining(ctx context.Context, req *connect.Request[v1.SetMiningRequest]) (*connect.Response[v1.SetMiningResponse], error) {
 	return c.setMining.CallUnary(ctx, req)
+}
+
+// ResumeMining calls containers.v1.ContainerService.ResumeMining.
+func (c *containerServiceClient) ResumeMining(ctx context.Context, req *connect.Request[v1.ResumeMiningRequest]) (*connect.Response[v1.ResumeMiningResponse], error) {
+	return c.resumeMining.CallUnary(ctx, req)
 }
 
 // SetPowerTarget calls containers.v1.ContainerService.SetPowerTarget.
@@ -488,6 +506,10 @@ type ContainerServiceHandler interface {
 	GetMiningStatus(context.Context, *connect.Request[v1.GetMiningStatusRequest]) (*connect.Response[v1.GetMiningStatusResponse], error)
 	GetPowerTarget(context.Context, *connect.Request[v1.GetPowerTargetRequest]) (*connect.Response[v1.GetPowerTargetResponse], error)
 	SetMining(context.Context, *connect.Request[v1.SetMiningRequest]) (*connect.Response[v1.SetMiningResponse], error)
+	// Ends a container-wide suspension, which an aborted curtailment can leave
+	// behind. Each mining group returns to its own mining state. SetMining cannot
+	// do this, because it changes only the default mining group.
+	ResumeMining(context.Context, *connect.Request[v1.ResumeMiningRequest]) (*connect.Response[v1.ResumeMiningResponse], error)
 	SetPowerTarget(context.Context, *connect.Request[v1.SetPowerTargetRequest]) (*connect.Response[v1.SetPowerTargetResponse], error)
 	GetModuleMiningOptions(context.Context, *connect.Request[v1.GetModuleMiningOptionsRequest]) (*connect.Response[v1.GetModuleMiningOptionsResponse], error)
 	SetModuleMining(context.Context, *connect.Request[v1.SetModuleMiningRequest]) (*connect.Response[v1.SetModuleMiningResponse], error)
@@ -568,6 +590,11 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 	containerServiceSetMiningHandler := connect.NewUnaryHandler(
 		ContainerServiceSetMiningProcedure,
 		svc.SetMining,
+		opts...,
+	)
+	containerServiceResumeMiningHandler := connect.NewUnaryHandler(
+		ContainerServiceResumeMiningProcedure,
+		svc.ResumeMining,
 		opts...,
 	)
 	containerServiceSetPowerTargetHandler := connect.NewUnaryHandler(
@@ -693,6 +720,8 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceGetPowerTargetHandler.ServeHTTP(w, r)
 		case ContainerServiceSetMiningProcedure:
 			containerServiceSetMiningHandler.ServeHTTP(w, r)
+		case ContainerServiceResumeMiningProcedure:
+			containerServiceResumeMiningHandler.ServeHTTP(w, r)
 		case ContainerServiceSetPowerTargetProcedure:
 			containerServiceSetPowerTargetHandler.ServeHTTP(w, r)
 		case ContainerServiceGetModuleMiningOptionsProcedure:
@@ -758,6 +787,10 @@ func (UnimplementedContainerServiceHandler) GetPowerTarget(context.Context, *con
 
 func (UnimplementedContainerServiceHandler) SetMining(context.Context, *connect.Request[v1.SetMiningRequest]) (*connect.Response[v1.SetMiningResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.SetMining is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) ResumeMining(context.Context, *connect.Request[v1.ResumeMiningRequest]) (*connect.Response[v1.ResumeMiningResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.ResumeMining is not implemented"))
 }
 
 func (UnimplementedContainerServiceHandler) SetPowerTarget(context.Context, *connect.Request[v1.SetPowerTargetRequest]) (*connect.Response[v1.SetPowerTargetResponse], error) {

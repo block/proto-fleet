@@ -134,6 +134,7 @@ func TestContainerMiningQueuedCommandRetainsAuthorizedSite(t *testing.T) {
 	}{
 		{name: "sleep", req: sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(false)}},
 		{name: "wake", req: sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(true)}},
+		{name: "resume", req: sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume}},
 		{name: "power", req: sdk.ContainerMiningRequest{Action: "set_power_target", Power: &sdk.ContainerPowerTarget{Watts: 100000}}},
 	} {
 		for _, placement := range []string{"different site", "unassigned to assigned", "assigned to unassigned", "unchanged site", "unchanged unassigned"} {

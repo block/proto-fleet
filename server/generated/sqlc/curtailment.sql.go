@@ -1978,6 +1978,7 @@ SELECT DISTINCT ct.device_identifier
 FROM curtailment_target ct
 JOIN curtailment_event ce ON ce.id = ct.curtailment_event_id
 WHERE ce.org_id = $1
+    AND ($2::text IS NULL OR ct.device_identifier = $2::text)
     AND ce.state IN ('pending', 'active', 'restoring')
     AND ct.state NOT IN ('resolved', 'restore_failed', 'released')
 UNION
@@ -1985,6 +1986,7 @@ SELECT d.device_identifier
 FROM curtailment_event ce
 JOIN device d ON d.org_id = ce.org_id
     AND d.deleted_at IS NULL
+    AND ($2::text IS NULL OR d.device_identifier = $2::text)
     AND (
         ce.scope_type = 'whole_org'
         OR (
@@ -2110,10 +2112,16 @@ WHERE ce.org_id = $1
     )
 `
 
+type ListActiveCurtailedDevicesByOrgParams struct {
+	OrgID            int64
+	DeviceIdentifier sql.NullString
+}
+
 // Devices locked in a non-terminal event; excluded from candidates to
-// enforce the per-device single-writer rule.
-func (q *Queries) ListActiveCurtailedDevicesByOrg(ctx context.Context, orgID int64) ([]string, error) {
-	rows, err := q.query(ctx, q.listActiveCurtailedDevicesByOrgStmt, listActiveCurtailedDevicesByOrg, orgID)
+// enforce the per-device single-writer rule. A check of one device names it:
+// an event for the whole organization locks each device.
+func (q *Queries) ListActiveCurtailedDevicesByOrg(ctx context.Context, arg ListActiveCurtailedDevicesByOrgParams) ([]string, error) {
+	rows, err := q.query(ctx, q.listActiveCurtailedDevicesByOrgStmt, listActiveCurtailedDevicesByOrg, arg.OrgID, arg.DeviceIdentifier)
 	if err != nil {
 		return nil, err
 	}

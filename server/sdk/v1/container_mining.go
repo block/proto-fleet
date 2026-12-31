@@ -12,6 +12,11 @@ import (
 const CapabilityContainerMining = "container_mining"
 const containerMiningPowerTarget = "power_target"
 
+// ContainerMiningResume ends a container-wide suspension. Each mining group
+// returns to its own mining intent, which set_mining cannot do: it changes only
+// the default group.
+const ContainerMiningResume = "resume"
+
 // ContainerMiningRequest is a closed controller operation, never a raw HTTP path.
 // Container-wide mining retains firmware default-group and isolated-board semantics.
 type ContainerMiningRequest struct {
@@ -54,6 +59,10 @@ func (r ContainerMiningRequest) Validate() error {
 	case "set_mining":
 		if r.Mining == nil || r.Power != nil {
 			return fmt.Errorf("explicit mining state required")
+		}
+	case ContainerMiningResume:
+		if r.Mining != nil || r.Power != nil {
+			return fmt.Errorf("unexpected fields on container resume")
 		}
 	case "set_power_target":
 		if r.Mining != nil || r.Power == nil {
@@ -99,7 +108,7 @@ func (r ContainerMiningResult) Validate(req ContainerMiningRequest) error {
 				return fmt.Errorf("invalid power limits")
 			}
 		}
-	case "set_mining", "set_power_target":
+	case "set_mining", "set_power_target", ContainerMiningResume:
 		if r.Status != nil || r.Power != nil {
 			return fmt.Errorf("unexpected fields on container write result")
 		}

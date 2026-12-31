@@ -3,7 +3,11 @@ import { create } from "@bufbuild/protobuf";
 import type { Meta, StoryObj } from "@storybook/react";
 import { CONTAINER_ACTIONS } from "./containerActions";
 import ContainerCard from "./ContainerCard";
-import { ContainerSchema, TankHealthSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import {
+  ContainerSchema,
+  MiningGroupObservationSchema,
+  TankHealthSchema,
+} from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import BuildingList from "@/protoFleet/features/fleetManagement/components/BuildingList/BuildingList";
 import { useFleetStore } from "@/protoFleet/store";
 
@@ -48,6 +52,10 @@ const meta = {
               headers: { "Content-Type": "application/json" },
             });
           }
+          if (url.endsWith("/mininggroups.v1.MiningGroupService/GetState")) {
+            const state = { enabled: true, suspended: true, observedAt: new Date().toISOString() };
+            return new Response(JSON.stringify(state), { headers: { "Content-Type": "application/json" } });
+          }
           if (url.includes("/containers.v1.ContainerService/")) {
             if (context.parameters.containerUnavailable) {
               return new Response(JSON.stringify({ code: "unavailable", message: "Controller unavailable" }), {
@@ -56,7 +64,11 @@ const meta = {
               });
             }
             const body =
-              input instanceof Request ? await input.clone().json() : init?.body ? JSON.parse(String(init.body)) : {};
+              input instanceof Request
+                ? await input.clone().json()
+                : init?.body
+                  ? JSON.parse(new TextDecoder().decode(init.body as Uint8Array))
+                  : {};
             if (url.endsWith("/SetMining")) mining = body.mining;
             const result = url.endsWith("/GetMiningStatus")
               ? { mining }
@@ -96,6 +108,15 @@ export const List: Story = {
 };
 export const SleepingGrid: Story = { ...Grid, parameters: { containerMining: false } };
 export const SleepingList: Story = { ...List, parameters: { containerMining: false } };
+export const PausedGrid: Story = {
+  ...SleepingGrid,
+  args: {
+    container: create(ContainerSchema, {
+      ...container,
+      miningGroups: create(MiningGroupObservationSchema, { supported: true, enabled: true }),
+    }),
+  },
+};
 export const UnavailableGrid: Story = { ...Grid, parameters: { containerUnavailable: true } };
 export const UnavailableList: Story = { ...List, parameters: { containerUnavailable: true } };
 export const Remote: Story = { ...UnavailableGrid };

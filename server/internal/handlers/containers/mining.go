@@ -23,6 +23,8 @@ func authorizeContainerMining(ctx context.Context, site *int64, req sdk.Containe
 		} else {
 			permissions = append(permissions, authz.PermMinerStopMining)
 		}
+	case sdk.ContainerMiningResume:
+		permissions = append(permissions, authz.PermMinerStartMining)
 	case "set_power_target":
 		permissions = append(permissions, authz.PermMinerSetPowerTarget)
 	}
@@ -63,6 +65,16 @@ func (h *Handler) SetMining(ctx context.Context, req *connect.Request[pb.SetMini
 		return nil, err
 	}
 	return connect.NewResponse(&pb.SetMiningResponse{BatchIdentifier: result.BatchIdentifier}), nil
+}
+func (h *Handler) ResumeMining(ctx context.Context, req *connect.Request[pb.ResumeMiningRequest]) (*connect.Response[pb.ResumeMiningResponse], error) {
+	if h.commands == nil {
+		return nil, fleeterror.NewUnimplementedError("container commands unavailable")
+	}
+	result, err := h.commands.SetContainerMining(ctx, req.Msg.DeviceIdentifier, sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume}, authorizeContainerMining)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.ResumeMiningResponse{BatchIdentifier: result.BatchIdentifier}), nil
 }
 func (h *Handler) SetPowerTarget(ctx context.Context, req *connect.Request[pb.SetPowerTargetRequest]) (*connect.Response[pb.SetPowerTargetResponse], error) {
 	if h.commands == nil {

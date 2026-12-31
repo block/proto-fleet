@@ -378,8 +378,14 @@ func minimumCommandProtocolVersion(mc *gatewaypb.MinerCommand) (gatewaypb.Comman
 		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V10
 	} else if mc.GetVerifyPoolsCleared() != nil {
 		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V9
-	} else if mc.GetContainerMining() != nil {
-		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8
+	} else if mining := mc.GetContainerMining(); mining != nil {
+		// An undecodable request takes the newer minimum.
+		version = ContainerCurtailCommandProtocolVersion
+		if r, err := sdk.DecodeContainerMiningRequest(mining.Request); err == nil {
+			version = ContainerMiningCommandVersion(r)
+		}
+	} else if (mc.GetCurtail() != nil || mc.GetUncurtail() != nil) && mc.GetTarget().GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		version = ContainerCurtailCommandProtocolVersion
 	} else if mc.GetMiningGroups() != nil {
 		request, err := sdk.DecodeMiningGroupRequest(mc.GetMiningGroups().Request)
 		if err != nil {

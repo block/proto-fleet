@@ -242,7 +242,7 @@ func TestFeedMappingRetainsHealthAtPowerCut(t *testing.T) {
 				t.Fatalf("after %v, recorded an unobserved %s reading: %v", elapsed, metric, value)
 			}
 		}
-		startBoard(board)
+		s.startBoard(board)
 		s.advance(now)
 		if board.State != miningStateDisconnected || !s.boardSample(board).Timestamp.Equal(lastOnline) {
 			t.Fatalf("after %v, the feed cut must still apply after a mining write", elapsed)

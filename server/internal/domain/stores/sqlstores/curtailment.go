@@ -99,7 +99,7 @@ func (s *SQLCurtailmentStore) GetOrgConfig(ctx context.Context, orgID int64) (*m
 }
 
 func (s *SQLCurtailmentStore) ListActiveCurtailedDevices(ctx context.Context, orgID int64) ([]string, error) {
-	devices, err := s.GetQueries(ctx).ListActiveCurtailedDevicesByOrg(ctx, orgID)
+	devices, err := s.GetQueries(ctx).ListActiveCurtailedDevicesByOrg(ctx, sqlc.ListActiveCurtailedDevicesByOrgParams{OrgID: orgID})
 	if err != nil {
 		return nil, fleeterror.NewInternalErrorf("failed to list active curtailed devices: %v", err)
 	}

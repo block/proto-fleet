@@ -899,6 +899,31 @@ and disconnect settings retain their presence and values.
 Global start/stop retains the firmware semantics: with mining groups enabled it
 changes only the default group; isolated boards retain their individual state.
 
+**Resume container mining** ends a container-wide suspension. It requires the
+start-mining permission and node protocol V24. It does not change the mining state
+of a group. If the container is not suspended, the plugin sends no write.
+If the container is stopped and has mining groups, the menu reads the live state
+from the controller. It then shows the resume action or the wake action. If this read
+fails, the menu shows neither action.
+
+Fleet checks the curtailment lock when it accepts a mining command for a container, a
+tank, or a module. It checks the lock again immediately before it sends the command,
+because an event can start in between.
+
+### Container curtailment
+
+No single control stops all boards in both modes. The plugin thus reads the
+mining-group mode before each curtail or restore command.
+
+| Mining groups | Curtail | Restore |
+| --- | --- | --- |
+| Disabled | `StopMining`. Isolated boards continue. | `StartMining` |
+| Enabled | `SetContainerMiningSuspended`. All groups and isolated boards stop. | The same call ends the suspension. Each group keeps its own mining state. |
+
+If the plugin cannot read the mode, it sends no command. A repeated command does
+not send a second suspension write, because each accepted write advances the state
+revision of the controller. A node-owned controller requires node protocol V24.
+
 ## Allocation and mining-group mode
 
 Allocating or delegating CT1 hashboards requires a supported, enabled mining-group
