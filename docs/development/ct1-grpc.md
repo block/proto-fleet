@@ -932,6 +932,10 @@ immediately and shows the reason in these conditions:
   With an older version, one board that goes offline during the event prevents the
   start of the container.
 
+Fleet reads the mining-group mode about once per minute. Thus the plugin checks the
+live mode and software version again before it suspends a container. If it refuses,
+the container continues to mine, and Fleet tries again with a newer mode.
+
 The controller reports a container as mining while an isolated board mines. If only
 isolated boards mine, the plugin reports the container as stopped. Thus an event
 does not select, and does not start, a container that an operator stopped.

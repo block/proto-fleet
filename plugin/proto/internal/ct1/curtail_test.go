@@ -24,14 +24,15 @@ type curtailFixture struct {
 	capability    *mdk.MiningGroupCapability
 	capabilityErr error
 	suspendErr    error
+	version       string
 	ignoreSuspend bool
 	writes        []string
 	revisions     []int64
 	keys          map[string]bool
 }
 
-func (*curtailFixture) GetSystemInfo(context.Context, *mdk.GetSystemInfoRequest) (*mdk.GetSystemInfoResponse, error) {
-	return &mdk.GetSystemInfoResponse{Info: &mdk.SystemInfo{Id: "ct1", Model: "CT1"}}, nil
+func (f *curtailFixture) GetSystemInfo(context.Context, *mdk.GetSystemInfoRequest) (*mdk.GetSystemInfoResponse, error) {
+	return &mdk.GetSystemInfoResponse{Info: &mdk.SystemInfo{Id: "ct1", Model: "CT1", Version: f.version}}, nil
 }
 func (f *curtailFixture) StartMining(context.Context, *mdk.StartMiningRequest) (*mdk.StartMiningResponse, error) {
 	f.writes = append(f.writes, "start")
@@ -112,6 +113,26 @@ func TestCurtailSuspendsEveryMiningGroupOnce(t *testing.T) {
 	require.Equal(t, []string{"suspend", "resume"}, f.writes, "a repeated command must not advance the controller's revision")
 	require.Equal(t, []int64{7, 8}, f.revisions)
 	require.Len(t, f.keys, 2, "each change needs its own idempotency key")
+}
+
+// An older controller can fail to end a suspension, so the plugin must not start
+// one. It must still end one, and it must accept a container that is suspended.
+func TestCurtailNeverSuspendsAnOlderController(t *testing.T) {
+	d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{Enabled: true, StateRevision: 7})
+	f.version = "0.2.35"
+	err := d.Curtail(t.Context(), fullCurtailment)
+	require.ErrorContains(t, err, "update it to 0.2.36 or later")
+	require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+	require.Empty(t, f.writes)
+
+	f.capability.Suspended = true
+	require.NoError(t, d.Curtail(t.Context(), fullCurtailment))
+	require.NoError(t, d.Uncurtail(t.Context(), sdk.UncurtailRequest{}))
+	require.Equal(t, []string{"resume"}, f.writes)
+
+	f.capability.Enabled = false
+	require.NoError(t, d.Curtail(t.Context(), fullCurtailment))
+	require.Equal(t, []string{"resume", "stop"}, f.writes, "stop and start work on every version")
 }
 
 // Resume must not start a group, or a whole container, that was stopped on

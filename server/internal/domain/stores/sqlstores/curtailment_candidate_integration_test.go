@@ -20,18 +20,37 @@ func TestSQLCurtailmentStore_ListCandidatesReportsContainers(t *testing.T) {
 	user := fixture.CreateSuperAdminUser()
 	miner := fixture.CreateDevice(user.OrganizationID, "proto").ID
 	container := fixture.CreateDevice(user.OrganizationID, "proto").ID
+	stopped := fixture.CreateDevice(user.OrganizationID, "proto").ID
 	_, err := fixture.DB.ExecContext(t.Context(), `
 		UPDATE discovered_device SET device_class = 2
-		WHERE id = (SELECT discovered_device_id FROM device WHERE device_identifier = $1)`, container)
+		WHERE id IN (SELECT discovered_device_id FROM device WHERE device_identifier IN ($1, $2))`, container, stopped)
 	require.NoError(t, err)
+	// Fleet stores the status separately, so here each status is out of date.
+	for _, device := range []struct{ id, status, before, now string }{
+		{miner, "INACTIVE", "health_healthy_inactive", "health_healthy_inactive"},
+		{container, "INACTIVE", "health_healthy_inactive", "health_healthy_active"},
+		{stopped, "ACTIVE", "health_healthy_active", "health_healthy_inactive"},
+	} {
+		_, err = fixture.DB.ExecContext(t.Context(), `
+			INSERT INTO device_metrics(time, device_identifier, power_w, health)
+			VALUES (now() - interval '1 minute', $1, 27000, $2), (now(), $1, 27000, $3)`, device.id, device.before, device.now)
+		require.NoError(t, err)
+		_, err = fixture.DB.ExecContext(t.Context(), `
+			INSERT INTO device_status(device_id, status, status_timestamp)
+			SELECT id, $2::device_status_enum, now() FROM device WHERE device_identifier = $1
+			ON CONFLICT (device_id) DO UPDATE SET status = EXCLUDED.status`, device.id, device.status)
+		require.NoError(t, err)
+	}
 
 	candidates, err := sqlstores.NewSQLCurtailmentStore(fixture.DB).ListCandidates(
 		t.Context(), interfaces.ListCandidatesParams{OrgID: user.OrganizationID})
 	require.NoError(t, err)
 
-	isContainer := map[string]bool{}
+	isContainer, containerStopped := map[string]bool{}, map[string]bool{}
 	for _, candidate := range candidates {
 		isContainer[candidate.DeviceIdentifier] = candidate.IsContainer
+		containerStopped[candidate.DeviceIdentifier] = candidate.ContainerStopped
 	}
-	assert.Equal(t, map[string]bool{miner: false, container: true}, isContainer)
+	assert.Equal(t, map[string]bool{miner: false, container: true, stopped: true}, isContainer)
+	assert.Equal(t, map[string]bool{miner: false, container: false, stopped: true}, containerStopped)
 }

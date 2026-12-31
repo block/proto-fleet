@@ -2114,7 +2114,8 @@ WITH latest_metrics AS (
         device_metrics.device_identifier,
         device_metrics.time,
         device_metrics.power_w,
-        device_metrics.hash_rate_hs
+        device_metrics.hash_rate_hs,
+        device_metrics.health
     FROM device_metrics
     INNER JOIN device d2 ON device_metrics.device_identifier = d2.device_identifier
         AND d2.deleted_at IS NULL
@@ -2140,6 +2141,9 @@ SELECT
     dd.driver_name,
     COALESCE(dd.model, '') AS model,
     COALESCE(dd.device_class = 2, FALSE)::BOOLEAN AS is_container,
+    -- Use the health in the sample. Fleet stores the device status separately,
+    -- so the status can be older than the power that it would be compared with.
+    COALESCE(dd.device_class = 2 AND lm.health = 'health_healthy_inactive', FALSE)::BOOLEAN AS container_stopped,
     -- COALESCE: sqlc generates non-nullable string; empty-string is the
     -- "unknown status" sentinel the service treats as stale. NULL
     -- pairing_status normalizes to UNPAIRED below.

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
+	"strings"
 )
 
 const CapabilityContainerMining = "container_mining"
@@ -16,6 +18,27 @@ const containerMiningPowerTarget = "power_target"
 // returns to its own mining intent, which set_mining cannot do: it changes only
 // the default group.
 const ContainerMiningResume = "resume"
+
+// ContainerGroupCurtailMinVersion is the first controller release that starts a
+// container with mining groups again while one of its hashboards is missing.
+// With an older release, one board that goes offline during an event keeps the
+// whole container off.
+const ContainerGroupCurtailMinVersion = "0.2.36"
+
+// ContainerGroupCurtailNeedsUpdate reports a controller release that is older
+// than ContainerGroupCurtailMinVersion. A development build without a release
+// number passes.
+func ContainerGroupCurtailNeedsUpdate(version string) bool {
+	release, ok := releaseNumber(version)
+	minimum, _ := releaseNumber(ContainerGroupCurtailMinVersion)
+	return ok && slices.Compare(release[:], minimum[:]) < 0
+}
+
+// releaseNumber ignores a suffix: v0.2.36-5-g1a2b3c4 is a build after v0.2.36.
+func releaseNumber(version string) (release [3]int, ok bool) {
+	_, err := fmt.Sscanf(strings.TrimPrefix(strings.TrimSpace(version), "v"), "%d.%d.%d", &release[0], &release[1], &release[2])
+	return release, err == nil
+}
 
 // ContainerMiningRequest is a closed controller operation, never a raw HTTP path.
 // Container-wide mining retains firmware default-group and isolated-board semantics.

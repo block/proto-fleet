@@ -370,7 +370,7 @@ func (r *Reconciler) confirmationUpdateFromSample(
 	}
 
 	powerW, hashRateHS := sampleMeasurements(sample.Metrics)
-	// The live form of curtailment.ContainerReportsStopped.
+	// The live form of Candidate.ContainerStopped.
 	containerStopped := sample.Metrics.Container != nil && sample.Metrics.Health == modelsV2.HealthHealthyInactive
 	now := r.now()
 	update := interfaces.ConfirmationUpdate{

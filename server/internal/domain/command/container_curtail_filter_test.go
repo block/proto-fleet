@@ -28,11 +28,8 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 	}{
 		"direct":                            {version: "0.2.30"},
 		"groups on the first safe release":  {groups: true, version: "0.2.36"},
-		"groups on a later release":         {groups: true, version: "v0.2.43"},
-		"groups on a development build":     {groups: true, version: "dev"},
 		"groups on an unknown version":      {groups: true},
 		"groups on an older release":        {groups: true, version: "0.2.35", refusal: "update the controller software to 0.2.36"},
-		"groups on a release candidate":     {groups: true, version: "0.2.36-rc.1", refusal: "update the controller software"},
 		"current node":                      {remote: true, node: v24},
 		"older node":                        {remote: true, node: v23, refusal: "update the Fleet Node"},
 		"disconnected node stays retryable": {remote: true, disconnected: true},

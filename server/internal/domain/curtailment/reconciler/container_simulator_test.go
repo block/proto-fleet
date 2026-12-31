@@ -45,6 +45,8 @@ import (
 const (
 	simulatedContainer = "ct1-curtail"
 	stubbedRig         = "rig"
+	// Fleet stored this version at pairing. The controller is newer now.
+	pairedVersion = "0.2.35"
 )
 
 // stubMiner is a conventional miner at the site of the container.
@@ -92,11 +94,14 @@ type containerCurtailment struct {
 	commands                        *command.Service
 	reconciler                      *Reconciler
 	now                             time.Time
+	// Fleet stores the status and the mining-group mode apart from the metrics,
+	// so each can be missing or old.
+	skipStatus, skipMode bool
 }
 
-func newContainerCurtailment(t *testing.T) *containerCurtailment {
+func newContainerCurtailment(t *testing.T, env ...string) *containerCurtailment {
 	t.Helper()
-	info, manager := startCurtailmentSimulator(t)
+	info, manager := startCurtailmentSimulator(t, env...)
 	conn := dbtest.GetTestDB(t)
 	q := sqlc.New(conn)
 	f := &containerCurtailment{t: t, conn: conn, now: time.Now()}
@@ -114,7 +119,7 @@ func newContainerCurtailment(t *testing.T) *containerCurtailment {
 	pair := func(identifier, model string, class int32, address, mac string) int64 {
 		discovered, err := q.UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
 			OrgID: f.orgID, DeviceIdentifier: identifier, DriverName: "proto", DeviceClass: class, IpAddress: address, Port: "8080", UrlScheme: "http", IsActive: true,
-			Model: sql.NullString{String: model, Valid: true}, Manufacturer: sql.NullString{String: "Proto", Valid: true}, FirmwareVersion: sql.NullString{String: "0.2.36", Valid: true},
+			Model: sql.NullString{String: model, Valid: true}, Manufacturer: sql.NullString{String: "Proto", Valid: true}, FirmwareVersion: sql.NullString{String: pairedVersion, Valid: true},
 		})
 		require.NoError(t, err)
 		id, err := q.InsertDevice(t.Context(), sqlc.InsertDeviceParams{OrgID: f.orgID, DiscoveredDeviceID: discovered, DeviceIdentifier: identifier, MacAddress: mac})
@@ -161,11 +166,12 @@ func newContainerCurtailment(t *testing.T) *containerCurtailment {
 	return f
 }
 
-func startCurtailmentSimulator(t *testing.T) (sdk.DeviceInfo, *plugins.Manager) {
+func startCurtailmentSimulator(t *testing.T, env ...string) (sdk.DeviceInfo, *plugins.Manager) {
 	t.Helper()
 	simulator, pluginDir := ct1sim.Build(t)
 	process := exec.CommandContext(t.Context(), simulator)
 	process.Env = append(os.Environ(), "HTTP_PORT=0", "GRPC_PORT=0", "LISTEN_ADDRESS=127.0.0.1", "SERVER_ID="+simulatedContainer, "CT1_DEMO_MODULE_STATES=false")
+	process.Env = append(process.Env, env...)
 	stderr, err := process.StderrPipe()
 	require.NoError(t, err)
 	require.NoError(t, process.Start())
@@ -196,7 +202,7 @@ func startCurtailmentSimulator(t *testing.T) (sdk.DeviceInfo, *plugins.Manager) 
 	manager := plugins.NewManager(&plugins.Config{Enabled: true, PluginsDir: pluginDir, MaxStartupTimeSeconds: 10, ShutdownGracePeriodSeconds: 5, LogLevel: "error"})
 	t.Cleanup(func() { require.NoError(t, manager.Shutdown(context.Background())) })
 	require.NoError(t, manager.LoadPlugins(t.Context()))
-	return sdk.DeviceInfo{DeviceClass: sdk.DeviceClassContainer, Host: "127.0.0.1", Port: listening["HTTP"], URLScheme: "http", RPCPort: listening["gRPC"], SerialNumber: simulatedContainer, Manufacturer: "Proto", Model: "CT1"}, manager
+	return sdk.DeviceInfo{DeviceClass: sdk.DeviceClassContainer, Host: "127.0.0.1", Port: listening["HTTP"], URLScheme: "http", RPCPort: listening["gRPC"], SerialNumber: simulatedContainer, Manufacturer: "Proto", Model: "CT1", FirmwareVersion: pairedVersion}, manager
 }
 
 // poll stores one observation, as the telemetry service and the mining-group
@@ -208,7 +214,11 @@ func (f *containerCurtailment) poll() float64 {
 	metrics := mappers.SDKDeviceMetricsToV2(observed)
 	metrics.DeviceIdentifier = simulatedContainer
 	require.NoError(f.t, f.telemetry.StoreDeviceMetrics(f.t.Context(), metrics))
-	f.setStopped(f.deviceID, observed.Health == sdk.HealthHealthyInactive)
+	_, err = f.conn.ExecContext(f.t.Context(), `UPDATE discovered_device SET firmware_version=$2 WHERE device_identifier=$1 AND $2<>''`, simulatedContainer, metrics.FirmwareVersion)
+	require.NoError(f.t, err)
+	if !f.skipStatus {
+		f.setStopped(f.deviceID, observed.Health == sdk.HealthHealthyInactive)
+	}
 	power, hashRate := 3500.0, 200e12
 	if f.rig.curtailed.Load() {
 		power, hashRate = 60, 0
@@ -216,10 +226,12 @@ func (f *containerCurtailment) poll() float64 {
 	_, err = f.conn.ExecContext(f.t.Context(), `INSERT INTO device_metrics(time,device_identifier,power_w,hash_rate_hs) VALUES(clock_timestamp(),$1,$2,$3)`, stubbedRig, power, hashRate)
 	require.NoError(f.t, err)
 	f.setStopped(f.rigID, f.rig.curtailed.Load())
-	mode, err := json.Marshal(f.groups(sdk.MiningGroupRequest{Action: "observe"}))
-	require.NoError(f.t, err)
-	_, err = f.conn.ExecContext(f.t.Context(), `INSERT INTO container_mining_group_state(device_id,organization_id,observed) VALUES($1,$2,$3) ON CONFLICT(device_id) DO UPDATE SET observed=EXCLUDED.observed`, f.deviceID, f.orgID, mode)
-	require.NoError(f.t, err)
+	if !f.skipMode {
+		mode, err := json.Marshal(f.groups(sdk.MiningGroupRequest{Action: "observe"}))
+		require.NoError(f.t, err)
+		_, err = f.conn.ExecContext(f.t.Context(), `INSERT INTO container_mining_group_state(device_id,organization_id,observed) VALUES($1,$2,$3) ON CONFLICT(device_id) DO UPDATE SET observed=EXCLUDED.observed`, f.deviceID, f.orgID, mode)
+		require.NoError(f.t, err)
+	}
 	require.NotNil(f.t, observed.PowerW)
 	return observed.PowerW.Value / 1000
 }
@@ -458,6 +470,43 @@ func TestCT1WithFewMiningBoardsIsConfirmedByItsReportedState(t *testing.T) {
 	require.Len(t, targets, 2)
 }
 
+// The status that Fleet stores can be older than the metrics. If it decided, Fleet
+// would not see that the container mines again.
+func TestCT1ThatMinesAgainIsStoppedAgain(t *testing.T) {
+	f := newContainerCurtailment(t)
+	event := f.start()
+	f.tick(event, 5, allConfirmed)
+	f.skipStatus = true
+	_, err := mdk.NewMiningServiceClient(f.controller).StartMining(t.Context(), &mdk.StartMiningRequest{})
+	require.NoError(t, err)
+	f.poll()
+	f.tick(event, 5, func(*models.Event, []*models.Target) bool { return len(f.commandsSent()) == 2 })
+	require.NotContains(t, f.boards(), "MINING_STATE_MINING")
+}
+
+// Fleet reads the mining-group mode once per minute. Until then, only the plugin
+// can see that this controller could fail to start the container again.
+func TestCT1WithAnOldControllerIsNeverSuspended(t *testing.T) {
+	f := newContainerCurtailment(t, "CT1_VERSION=0.2.35")
+	f.enableGroups()
+	boards := f.boards()
+	f.skipMode = true
+	_, err := f.conn.ExecContext(t.Context(), `DELETE FROM container_mining_group_state WHERE device_id=$1`, f.deviceID)
+	require.NoError(t, err)
+	event := f.start()
+	f.tick(event, 1, func(*models.Event, []*models.Target) bool { return true })
+	require.Equal(t, boards, f.boards())
+
+	f.skipMode = false
+	f.tick(event, 5, func(_ *models.Event, targets []*models.Target) bool {
+		return slices.ContainsFunc(targets, func(target *models.Target) bool {
+			return target.State == models.TargetStateRestoreFailed && target.LastError != nil && strings.Contains(*target.LastError, "0.2.36")
+		})
+	})
+	require.Equal(t, boards, f.boards())
+	require.True(t, f.rig.curtailed.Load(), "the other miners must stop as usual")
+}
+
 // The controller reports a container as mining while an isolated board runs. If
 // an event selected it, the restore would start every other board.
 func TestCT1StoppedByAnOperatorStaysStopped(t *testing.T) {
@@ -491,10 +540,10 @@ func TestAContainerIsConfirmedByItsReportedState(t *testing.T) {
 		"miner that still draws power": {false, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			stored := &models.Candidate{IsContainer: tc.container, DeviceStatus: "ACTIVE", LatestMetricsAt: &now, LatestPowerW: &power}
+			stored := &models.Candidate{ContainerStopped: tc.container && tc.stopped, LatestMetricsAt: &now, LatestPowerW: &power}
 			live := telemetry.SampleResult{FlightStart: now, Metrics: modelsV2.DeviceMetrics{Health: modelsV2.HealthHealthyActive, PowerW: &modelsV2.MetricValue{Value: power}}}
 			if tc.stopped {
-				stored.DeviceStatus, live.Metrics.Health = "INACTIVE", modelsV2.HealthHealthyInactive
+				live.Metrics.Health = modelsV2.HealthHealthyInactive
 			}
 			if tc.container {
 				live.Metrics.Container = &sdk.ContainerSnapshot{}
@@ -510,6 +559,4 @@ func TestAContainerIsConfirmedByItsReportedState(t *testing.T) {
 			require.Equal(t, !tc.curtailed, confirms(models.DesiredStateActive))
 		})
 	}
-	stored := &models.Candidate{IsContainer: true, DeviceStatus: "INACTIVE"}
-	require.False(t, candidateCurtailed(stored, &models.Target{BaselinePowerW: &baseline}, 0.5, true), "an old status is not evidence")
 }

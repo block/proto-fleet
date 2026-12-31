@@ -4,25 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
-
-	"golang.org/x/mod/semver"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
 	"github.com/block/proto-fleet/server/internal/domain/miner/remotenode"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
-
-// minGroupCurtailVersion is the first controller release that starts a
-// container with mining groups again while one of its hashboards is missing.
-// With an older release, one board that goes offline during an event keeps the
-// whole container off.
-const minGroupCurtailVersion = "v0.2.36"
 
 // ContainerCurtailFilter refuses to curtail a container that Fleet cannot stop,
 // or cannot reliably start again. Its skips are final, so the reconciler fails
-// the target at once and the operator sees the reason.
+// the target at once and the operator sees the reason. Fleet can learn late that
+// a container has mining groups, so the plugin checks the live mode and version
+// again before it suspends one.
 type ContainerCurtailFilter struct {
 	conn     *sql.DB
 	protocol CommandProtocolChecker
@@ -68,10 +62,8 @@ func (f *ContainerCurtailFilter) refusal(container sqlc.ListContainerCurtailRead
 		f.protocol.CommandProtocolUpgradeRequiredForDispatch(container.FleetNodeID.Int64, remotenode.ContainerCurtailCommandProtocolVersion) {
 		return "update the Fleet Node to curtail this container"
 	}
-	// A development build has no release version. Let it through.
-	version := "v" + strings.TrimPrefix(strings.TrimSpace(container.ControllerVersion), "v")
-	if container.MiningGroupsEnabled && semver.IsValid(version) && semver.Compare(version, minGroupCurtailVersion) < 0 {
-		return fmt.Sprintf("update the controller software to %s or later to curtail a container with mining groups", strings.TrimPrefix(minGroupCurtailVersion, "v"))
+	if container.MiningGroupsEnabled && sdk.ContainerGroupCurtailNeedsUpdate(container.ControllerVersion) {
+		return fmt.Sprintf("update the controller software to %s or later to curtail a container with mining groups", sdk.ContainerGroupCurtailMinVersion)
 	}
 	return ""
 }

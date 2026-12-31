@@ -412,13 +412,13 @@ func (r *Reconciler) curtailBatchIntervalElapsed(ev *models.Event) bool {
 
 // candidateCurtailed is isCurtailed for the stored state of a device.
 func candidateCurtailed(c *models.Candidate, target *models.Target, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
-	return curtailment.ContainerReportsStopped(c) ||
+	return c.ContainerStopped ||
 		isCurtailed(c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, driftThresholdFactor, requirePositiveEvidence)
 }
 
 // candidateRestored is isRestored for the stored state of a device.
 func candidateRestored(c *models.Candidate, target *models.Target, restoreThresholdFactor float64) bool {
-	return !curtailment.ContainerReportsStopped(c) &&
+	return !c.ContainerStopped &&
 		isRestored(c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, restoreThresholdFactor)
 }
 

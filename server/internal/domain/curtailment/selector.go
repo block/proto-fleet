@@ -413,13 +413,6 @@ func AllPairedPolicyTargetState(c *models.Candidate, includeMaintenance bool) (m
 	}
 }
 
-// ContainerReportsStopped reports that the controller of a container says that no
-// board mines. This ranks above power. Pumps and fans run on after a stop, so when
-// few boards were mining, power cannot show a stop or a start.
-func ContainerReportsStopped(c *models.Candidate) bool {
-	return c.IsContainer && c.DeviceStatus == deviceStatusInactive && c.LatestMetricsAt != nil
-}
-
 func IsAllPairedPolicyPairingStatus(status string) bool {
 	switch status {
 	case "PAIRED", "DEFAULT_PASSWORD", pairingStatusAuthenticationNeeded:
