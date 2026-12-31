@@ -430,8 +430,8 @@ func (r *Reconciler) curtailBatchIntervalElapsed(ev *models.Event) bool {
 }
 
 const (
-	// containerMiningThresholdFactor limits the load of a container that still
-	// reports mining. Half of the baseline fits a miner, which is on or off, but
+	// containerMiningThresholdFactor limits the load of a container in which boards
+	// can still mine, also isolated boards. Half of the baseline fits a miner, which is on or off, but
 	// half of a container is about 0.5 MW. Zero does not fit: one board that does
 	// not stop must not fail the whole container.
 	containerMiningThresholdFactor = 0.1
@@ -442,14 +442,13 @@ const (
 
 // isDeviceCurtailed is isCurtailed with the report of a container controller. A
 // stopped container in which no board hashes is curtailed at any power, because
-// pumps and fans run on. Isolated boards can mine on after a stop. Then power must
-// show how much load is left. The plugin reports a stop without a hashrate only if
-// no board mines.
+// pumps and fans run on. The plugin reports a stop without a hashrate only if no
+// board mines. In all other conditions, power must show how much load is left.
 func isDeviceCurtailed(container, stopped bool, powerW, baselinePowerW, hashRateHS *float64, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
 	if stopped && (hashRateHS == nil || *hashRateHS <= 0) {
 		return true
 	}
-	if container && !stopped {
+	if container {
 		driftThresholdFactor = min(driftThresholdFactor, containerMiningThresholdFactor)
 	}
 	return isCurtailed(powerW, baselinePowerW, hashRateHS, driftThresholdFactor, requirePositiveEvidence)

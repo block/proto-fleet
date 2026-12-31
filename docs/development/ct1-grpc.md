@@ -926,8 +926,9 @@ revision of the controller.
 
 Before a stop, the plugin reads the live state. Fleet selects containers from
 readings that can be a minute old, and an operator can stop one after the last
-reading. If the container is already stopped or suspended, the plugin refuses the
-command. Fleet uses this refusal as evidence that the event did not stop the
+reading. While mining groups are disabled, the plugin refuses to stop a container that
+is already stopped. While they are enabled, it refuses to suspend a container that is
+already suspended. Fleet uses this refusal as evidence that the event did not stop the
 container, so the end of the event does not start it.
 
 While mining groups are disabled, the restore starts each board that is not
@@ -966,17 +967,22 @@ immediately.
 
 The controller reports a container as mining while an isolated board mines. If only
 isolated boards mine, the plugin reports the container as stopped. Thus an event
-does not select, and does not start, a container that an operator stopped. Three more
-rules prevent an incorrect answer:
+does not select, and does not start, a container that an operator stopped.
 
-- The board map never shows a board of the second controller as isolated. If no
-  other board mines, the plugin reads the isolation list that both controllers
-  share. If it cannot read the list, it reports that the boards mine. An event can
-  then select the container, but the plugin sends no stop until it can read the list.
-- If the plugin cannot read the mining status, the board map decides.
-- If isolated boards mine without a hashrate from the last two minutes, the plugin
-  reports that the boards mine. A stop without a hashrate tells Fleet that no board
-  mines, and Fleet then confirms the stop at any power.
+The plugin reports a stop only if all these conditions are true:
+
+- The plugin can read the mining status.
+- Neither the board map nor the status shows a board that mines and is not isolated.
+  Each of them can be incomplete.
+- If boards of the second controller mine, the isolation list that both controllers
+  share contains them. The board map never shows such a board as isolated.
+- If isolated boards mine, they have a hashrate from the last two minutes. A stop
+  without a hashrate tells Fleet that no board mines, and Fleet then confirms the stop
+  at any power.
+
+If not, the plugin reports that the boards mine. An event can then select the
+container. If the board map shows no board that mines and is not isolated, the plugin
+sends no stop until it can read the status and the list.
 
 ## Allocation and mining-group mode
 

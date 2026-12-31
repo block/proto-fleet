@@ -24,6 +24,7 @@ type curtailFixture struct {
 	mdk.UnimplementedMiningGroupServiceServer
 	mdk.UnimplementedHashboardServiceServer
 	stopped       bool
+	statusErr     error
 	peerBoardMAC  string // the only board that mines, if set
 	isolated      []*mdk.IsolatedBoard
 	isolationErr  error
@@ -52,7 +53,10 @@ func (f *curtailFixture) StopMining(context.Context, *mdk.StopMiningRequest) (*m
 	return &mdk.StopMiningResponse{}, nil
 }
 func (f *curtailFixture) GetMiningStatus(context.Context, *mdk.GetMiningStatusRequest) (*mdk.GetMiningStatusResponse, error) {
-	return &mdk.GetMiningStatusResponse{Mining: !f.stopped}, nil
+	if f.stopped {
+		return &mdk.GetMiningStatusResponse{}, f.statusErr
+	}
+	return &mdk.GetMiningStatusResponse{Mining: true, BoardsByState: map[string]int32{"MINING_STATE_MINING": 1}}, f.statusErr
 }
 func (f *curtailFixture) GetContainerMap(context.Context, *mdk.GetContainerMapRequest) (*mdk.GetContainerMapResponse, error) {
 	board := &mdk.Hashboard{MiningState: mdk.MiningState_MINING_STATE_MINING, Source: mdk.HashboardSource_HASHBOARD_SOURCE_LOCAL}
@@ -167,6 +171,8 @@ func TestCurtailRefusesAContainerThatIsAlreadyStopped(t *testing.T) {
 		"the isolation list is unavailable":  {func(f *curtailFixture) { f.peerBoardMAC, f.isolationErr = peer, unavailable }, "read isolation list"},
 		"another board mines":                {func(f *curtailFixture) { f.peerBoardMAC = peer }, ""},
 		"the list is not necessary to check": {func(f *curtailFixture) { f.isolationErr = unavailable }, ""},
+		"the status is unavailable":          {func(f *curtailFixture) { f.stopped, f.statusErr = true, unavailable }, "mining status unavailable"},
+		"the map shows that a board mines":   {func(f *curtailFixture) { f.statusErr = unavailable }, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{})
@@ -280,11 +286,10 @@ func TestResumeEndsOnlyASuspension(t *testing.T) {
 }
 
 // The controller counts a board under individual test as mining. An operator who
-// stopped the container must not find it started by the end of an event. If the
-// isolation list is unavailable, the board counts: a restore could not be confirmed
-// otherwise, and the stop command checks again. An isolated board without a fresh
-// hashrate also counts: the server reads a stop without a hashrate as proof that no
-// board mines, and confirms it at any power.
+// stopped the container must not find it started by the end of an event. In all
+// uncertain conditions, the container is active: a wrong stop could hide its load,
+// and the stop command checks again. An isolated board needs a fresh hashrate,
+// because the server confirms a stop without a hashrate at any power.
 func TestAStoppedContainerIsNotActive(t *testing.T) {
 	const peerMAC, noReading = "02:c1:00:00:00:02", "null"
 	reading := func(age time.Duration) string {
@@ -299,27 +304,31 @@ func TestAStoppedContainerIsNotActive(t *testing.T) {
 		return fmt.Sprintf(`{"macAddress":%q,"source":"HASHBOARD_SOURCE_REMOTE","miningState":"MINING_STATE_MINING","health":%s}`, peerMAC, health)
 	}
 	peerIsolated := fmt.Sprintf(`{"boards":[{"macAddress":%q}]}`, peerMAC)
-	const mining, stopped, unavailable = `{"mining":true}`, `{"mining":false}`, ""
+	const stopped, unavailable = `{"mining":false}`, ""
+	mining := func(boards int) string {
+		return fmt.Sprintf(`{"mining":true,"boardsByState":{"MINING_STATE_MINING":%d}}`, boards)
+	}
 	for name, tc := range map[string]struct {
 		boards            []string
 		status, isolation string
 		active            bool
 	}{
 		"no board mines":                              {[]string{idle}, stopped, unavailable, false},
-		"only an isolated board mines":                {[]string{idle, isolated}, mining, unavailable, false},
-		"the isolated board has no reading":           {[]string{idle, board("MINING", true, noReading)}, mining, unavailable, true},
-		"the isolated board has an old reading":       {[]string{idle, board("MINING", true, reading(healthMaxAge))}, mining, unavailable, true},
-		"another board mines":                         {[]string{mines, isolated}, mining, unavailable, true},
-		"no board state supports it yet":              {[]string{idle}, mining, unavailable, true},
-		"only an isolated board of a peer mines":      {[]string{idle, peer(reading(0))}, mining, peerIsolated, false},
-		"the isolated board of a peer has no reading": {[]string{idle, peer(noReading)}, mining, peerIsolated, true},
-		"a board of a peer mines":                     {[]string{idle, peer(reading(0))}, mining, `{"boards":[]}`, true},
-		"a board of each controller mines":            {[]string{mines, peer(reading(0))}, mining, peerIsolated, true},
-		"the isolation list is unavailable":           {[]string{idle, peer(reading(0))}, mining, unavailable, true},
-		"no status, and no board mines":               {[]string{idle}, unavailable, unavailable, false},
-		"no status, and an isolated board mines":      {[]string{idle, isolated}, unavailable, unavailable, false},
-		"no status or reading, isolated board mines":  {[]string{idle, board("MINING", true, noReading)}, unavailable, unavailable, true},
-		"no status, and another board mines":          {[]string{mines}, unavailable, unavailable, true},
+		"no board mines, no status":                   {[]string{idle}, unavailable, unavailable, true},
+		"only an isolated board mines":                {[]string{idle, isolated}, mining(1), unavailable, false},
+		"only an isolated board mines, no status":     {[]string{idle, isolated}, unavailable, unavailable, true},
+		"the isolated board has no reading":           {[]string{idle, board("MINING", true, noReading)}, mining(1), unavailable, true},
+		"the isolated board has an old reading":       {[]string{idle, board("MINING", true, reading(healthMaxAge))}, mining(1), unavailable, true},
+		"the status does not show the isolated board": {[]string{idle, board("MINING", true, noReading)}, stopped, unavailable, true},
+		"another board mines":                         {[]string{mines, isolated}, mining(2), unavailable, true},
+		"the map does not show the other board":       {[]string{idle, isolated}, mining(2), unavailable, true},
+		"the status does not show the other board":    {[]string{mines}, stopped, unavailable, true},
+		"no board state supports it yet":              {[]string{idle}, mining(0), unavailable, true},
+		"only an isolated board of a peer mines":      {[]string{idle, peer(reading(0))}, mining(1), peerIsolated, false},
+		"the isolated board of a peer has no reading": {[]string{idle, peer(noReading)}, mining(1), peerIsolated, true},
+		"a board of a peer mines":                     {[]string{idle, peer(reading(0))}, mining(1), `{"boards":[]}`, true},
+		"a board of each controller mines":            {[]string{mines, peer(reading(0))}, mining(2), peerIsolated, true},
+		"the isolation list is unavailable":           {[]string{idle, peer(reading(0))}, mining(1), unavailable, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var slots []string

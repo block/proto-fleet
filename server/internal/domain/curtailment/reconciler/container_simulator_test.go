@@ -603,8 +603,8 @@ func TestCT1StoppedByAnOperatorStaysStopped(t *testing.T) {
 	}
 }
 
-// Isolated boards mine on in a container that reports a stop. If they are most of
-// the load, Fleet must not say that the container is curtailed.
+// Isolated boards mine on in a container that reports a stop. A quarter of the boards
+// is too much load to miss, so Fleet must not say that the container is curtailed.
 func TestCT1WithManyIsolatedBoardsIsNotConfirmed(t *testing.T) {
 	f := newContainerCurtailment(t)
 	var macs []string
@@ -612,7 +612,7 @@ func TestCT1WithManyIsolatedBoardsIsNotConfirmed(t *testing.T) {
 		mac, _, _ := strings.Cut(board, "=")
 		macs = append(macs, mac)
 	}
-	_, err := mdk.NewMiningServiceClient(f.controller).SetIsolation(t.Context(), &mdk.SetIsolationRequest{Isolated: true, Scope: &mdk.BoardScope{Identifiers: macs[:len(macs)*3/4]}})
+	_, err := mdk.NewMiningServiceClient(f.controller).SetIsolation(t.Context(), &mdk.SetIsolationRequest{Isolated: true, Scope: &mdk.BoardScope{Identifiers: macs[:len(macs)/4]}})
 	require.NoError(t, err)
 	before, boards := f.poll(), f.boards()
 	event := f.startDeviceList()
@@ -650,6 +650,7 @@ func TestAContainerIsConfirmedByItsReportedState(t *testing.T) {
 		"stopped container":                 {true, true, 27_000, 40_000, 0, true, false},
 		"stopped, but isolated boards mine": {true, true, 27_000, 40_000, 200e12, false, false},
 		"stopped, a few boards isolated":    {true, true, 60_000, 954_000, 2e15, true, false},
+		"stopped, a third isolated":         {true, true, 320_000, 954_000, 20e15, false, false},
 		"mining container":                  {true, false, 27_000, 40_000, 800e12, false, true},
 		"one of six tanks mines":            {true, false, 181_000, 954_000, 10e15, false, false},
 		"two boards do not stop":            {true, false, 34_000, 954_000, 400e12, true, false},

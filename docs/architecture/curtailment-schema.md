@@ -92,19 +92,17 @@ stop is confirmed, and the restore is not. This report comes from the same metri
 sample as the power, not from the device status. Pumps and fans continue to operate
 after a stop. If few boards were mining, power cannot show the difference.
 
-No stop command reaches isolated boards. While they mine, only the power can confirm
-the stop. If the power falls to the limit, Fleet confirms the stop, and the isolated
-boards mine on. If more power remains, the attempt ends after six confirmation
-timeouts. The target then fails, and its reason names the isolated boards. Fleet
-still restores this container at the end of the event. Until then, operator mining
-commands for it stay locked.
-
-While the controller reports that boards mine, the limit is a tenth of the baseline.
-Half of a container is about 0.5 MW, which is too much load to miss. A limit of zero
-is not practical, because one board that does not stop would fail the full
+In all other conditions, the limit for the stop of a container is a tenth of the
+baseline. Half of a container is about 0.5 MW, which is too much load to miss. A limit
+of zero is not practical, because one board that does not stop would fail the full
 container. The same limit shows if boards start again during an event. The
 controller ignores a repeated `StopMining`. Thus Fleet reports a tank that someone
 starts on the controller, but it cannot stop that tank.
+
+No stop command reaches isolated boards. If they use more than this limit, the attempt
+ends after six confirmation timeouts. The target then fails, and its reason names the
+isolated boards. Fleet still restores this container at the end of the event. Until
+then, operator mining commands for it stay locked.
 
 A container can refuse a curtail command before a write begins, for example because an
 operator already stopped it. If it refused each curtail command of an event, that
