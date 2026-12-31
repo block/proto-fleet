@@ -177,7 +177,8 @@ func setContainerSuspended(ctx context.Context, c *Client, capability *mdk.Minin
 	if err != nil {
 		return err
 	}
-	if result.GetCapability().GetSuspended() != suspended {
+	// A reply without a state confirms nothing, but it reads as "not suspended".
+	if result.GetCapability() == nil || result.Capability.Suspended != suspended {
 		return fmt.Errorf("controller did not confirm the container suspension change")
 	}
 	return nil

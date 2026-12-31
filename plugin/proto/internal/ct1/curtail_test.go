@@ -34,6 +34,7 @@ type curtailFixture struct {
 	groups        []*mdk.MiningGroupRecord
 	version       string
 	ignoreSuspend bool
+	emptyReply    bool
 	writes        []string
 	revisions     []int64
 	keys          map[string]bool
@@ -80,6 +81,9 @@ func (f *curtailFixture) ListMiningGroups(context.Context, *mdk.ListMiningGroups
 func (f *curtailFixture) SetContainerMiningSuspended(_ context.Context, r *mdk.SetContainerMiningSuspendedRequest) (*mdk.SetContainerMiningSuspendedResponse, error) {
 	if f.suspendErr != nil {
 		return nil, f.suspendErr
+	}
+	if f.emptyReply {
+		return &mdk.SetContainerMiningSuspendedResponse{}, nil
 	}
 	name := "resume"
 	if r.Suspended {
@@ -387,6 +391,20 @@ func TestCurtailFailsClosedWhenModeOrResultIsUncertain(t *testing.T) {
 		d, f := newCurtailFixture(t, enabled())
 		f.ignoreSuspend = true
 		require.ErrorContains(t, d.Curtail(t.Context(), fullCurtailment), "did not confirm")
+	})
+	// Without a state, the reply reads as "not suspended". A restore and a resume
+	// request that state, so they must not take the empty reply as a confirmation.
+	t.Run("controller replies without a state", func(t *testing.T) {
+		d, f := newCurtailFixture(t, enabled())
+		f.emptyReply = true
+		require.ErrorContains(t, d.Curtail(t.Context(), fullCurtailment), "did not confirm")
+
+		f.capability.Suspended = true
+		err := d.Uncurtail(t.Context(), sdk.UncurtailRequest{})
+		require.ErrorContains(t, err, "did not confirm")
+		require.Nil(t, sdk.WriteEvidence(err), "the write can have reached the controller")
+		_, err = d.ContainerMining(t.Context(), sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume})
+		require.ErrorContains(t, err, "did not confirm")
 	})
 	t.Run("efficiency level", func(t *testing.T) {
 		d, f := newCurtailFixture(t, enabled())
