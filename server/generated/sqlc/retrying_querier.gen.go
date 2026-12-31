@@ -8612,6 +8612,18 @@ func (q *retryingQuerier) ListExistingDeviceIdentifiers(ctx context.Context, arg
 	return result, err
 }
 
+func (q *retryingQuerier) ListFailedCurtailmentCommands(ctx context.Context, curtailmentEventID int64) ([]ListFailedCurtailmentCommandsRow, error) {
+	var result []ListFailedCurtailmentCommandsRow
+	err := q.retrier.RetryQuery(ctx, "ListFailedCurtailmentCommands", func() error {
+		callResult, callErr := q.next.ListFailedCurtailmentCommands(ctx, curtailmentEventID)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListFirmwareRolloutDevices(ctx context.Context, rolloutID int64) ([]ListFirmwareRolloutDevicesRow, error) {
 	var result []ListFirmwareRolloutDevicesRow
 	err := q.retrier.RetryQuery(ctx, "ListFirmwareRolloutDevices", func() error {

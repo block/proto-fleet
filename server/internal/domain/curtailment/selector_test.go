@@ -286,6 +286,28 @@ func TestDeviceStatusClassifierMatrix(t *testing.T) {
 	}
 }
 
+// No curtail path may select a container. A restore must still reach one that
+// an event already owns.
+func TestContainerIsNotACurtailTarget(t *testing.T) {
+	t.Parallel()
+
+	container := miner("ct1", "ACTIVE", "PAIRED", 954_000, 100)
+	container.IsContainer = true
+
+	eligible, skipped, summary := classifyCandidates([]*models.Candidate{container}, classifyOpts{})
+	assert.Empty(t, eligible)
+	assert.Equal(t, []SkippedDevice{{"ct1", SkipCurtailFullUnsupported}}, skipped)
+	assert.Equal(t, int32(1), summary.ExcludedCapabilityMiss)
+
+	state, reason := AllPairedPolicyTargetState(container, false)
+	assert.Equal(t, models.TargetStateUnavailable, state)
+	assert.Equal(t, "curtail_full_unsupported", reason)
+
+	state, reason = AllPairedPolicyRestoreTargetState(container)
+	assert.Equal(t, models.TargetStatePending, state)
+	assert.Empty(t, reason)
+}
+
 // A pool-less miner is commandable but only dispatchable with a positive
 // power sample: power-vs-baseline is the sole signal that can confirm
 // curtail/restore when hash never rises, so nil/zero power parks the row

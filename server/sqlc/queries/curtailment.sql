@@ -1682,7 +1682,8 @@ WHERE reset.curtailment_event_id = sqlc.arg('curtailment_event_id')
 -- A topology watcher remains active while departed targets restore. Targets
 -- with no possible Curtail send release immediately; an in-flight dispatching
 -- row with retry history may still be sending, so it and every other target
--- enters the normal restore queue conservatively.
+-- enters the normal restore queue conservatively. A failed target follows the
+-- send and ownership rules of ResetCurtailmentTargetsForRestore.
 WITH locked_event AS MATERIALIZED (
     SELECT id
     FROM curtailment_event
@@ -1786,7 +1787,16 @@ FROM locked_event
 WHERE target.curtailment_event_id = locked_event.id
   AND target.device_identifier = ANY(sqlc.arg('device_identifiers')::TEXT[])
   AND target.desired_state = 'curtailed'
-  AND target.state NOT IN ('resolved', 'restore_failed', 'released');
+  AND (target.state NOT IN ('resolved', 'restore_failed', 'released')
+       OR (target.state = 'restore_failed'
+           AND (target.curtail_dispatched_at IS NOT NULL
+                OR target.curtail_possibly_sent
+                OR target.restore_started_at IS NOT NULL)
+           AND NOT EXISTS (
+               SELECT 1 FROM curtailment_target owner
+               WHERE owner.device_identifier = target.device_identifier
+                 AND owner.curtailment_event_id <> target.curtailment_event_id
+                 AND owner.state NOT IN ('resolved', 'restore_failed', 'released'))));
 
 -- name: LockCurtailmentTargetPairingStatusesForWrite :many
 -- Pairing status participates in all-paired topology membership. Lock these
@@ -2126,6 +2136,7 @@ SELECT
     d.device_identifier,
     dd.driver_name,
     COALESCE(dd.model, '') AS model,
+    COALESCE(dd.device_class = 2, FALSE)::BOOLEAN AS is_container,
     -- COALESCE: sqlc generates non-nullable string; empty-string is the
     -- "unknown status" sentinel the service treats as stale. NULL
     -- pairing_status normalizes to UNPAIRED below.

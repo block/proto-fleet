@@ -237,21 +237,20 @@ func TestCurtail_SuppressedActivityContextSkipsCommandActivity(t *testing.T) {
 }
 
 // curtailCapabilityStub keeps the command admission tests focused on queueing;
-// capability-specific cases set the unsupported identifier set explicitly.
-type curtailCapabilityStub struct{ unsupported map[string]bool }
+// capability-specific cases set the unsupported and unknown identifier sets
+// explicitly.
+type curtailCapabilityStub struct{ unsupported, unknown map[string]bool }
 
 func (*curtailCapabilityStub) SetDeviceIdentifierResolver(DeviceIdentifierResolver) {}
-func (c *curtailCapabilityStub) CheckCapabilities(ctx context.Context, selector *pb.DeviceSelector, _ pb.CommandType, orgID int64) (*pb.CheckCommandCapabilitiesResponse, error) {
-	return c.CheckCurtailCapabilities(ctx, selector, sdk.CurtailLevelFull, orgID)
+func (*curtailCapabilityStub) CheckCapabilities(context.Context, *pb.DeviceSelector, pb.CommandType, int64) (*pb.CheckCommandCapabilitiesResponse, error) {
+	panic("CheckCapabilities not used")
 }
-func (c *curtailCapabilityStub) CheckCurtailCapabilities(_ context.Context, selector *pb.DeviceSelector, _ sdk.CurtailLevel, _ int64) (*pb.CheckCommandCapabilitiesResponse, error) {
-	out := &pb.CheckCommandCapabilitiesResponse{}
+func (c *curtailCapabilityStub) CheckCurtailCapabilities(_ context.Context, selector *pb.DeviceSelector, _ sdk.CurtailLevel, _ int64) (CurtailSupport, error) {
+	support := CurtailSupport{Supported: map[string]bool{}, Unsupported: c.unsupported}
 	for _, id := range selector.GetIncludeDevices().GetDeviceIdentifiers() {
-		if !c.unsupported[id] {
-			out.SupportedDeviceIdentifiers = append(out.SupportedDeviceIdentifiers, id)
-		}
+		support.Supported[id] = !c.unsupported[id] && !c.unknown[id]
 	}
-	return out, nil
+	return support, nil
 }
 
 func TestCurtailAdmissionRejectsUnsupportedCapabilityBeforeQueue(t *testing.T) {
@@ -264,13 +263,19 @@ func TestCurtailAdmissionRejectsUnsupportedCapabilityBeforeQueue(t *testing.T) {
 
 func TestCurtailAdmissionSkipsUnsupportedTargetsForInternalDispatch(t *testing.T) {
 	svc, queue := newCurtailDispatchService(t)
-	svc.capabilityChecker = &curtailCapabilityStub{unsupported: map[string]bool{"unsupported": true}}
-	result, err := svc.Curtail(schedulerSessionCtx(1), includeSelector("supported", "unsupported"), sdk.CurtailLevelFull)
+	svc.capabilityChecker = &curtailCapabilityStub{
+		unsupported: map[string]bool{"unsupported": true},
+		unknown:     map[string]bool{"unknown": true},
+	}
+	result, err := svc.Curtail(schedulerSessionCtx(1), includeSelector("supported", "unsupported", "unknown"), sdk.CurtailLevelFull)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"supported"}, result.DispatchedDeviceIdentifiers)
-	require.Len(t, result.Skipped, 1)
+	require.Len(t, result.Skipped, 2)
 	assert.Equal(t, "unsupported", result.Skipped[0].DeviceIdentifier)
-	assert.Equal(t, "capability", result.Skipped[0].FilterName)
+	assert.Equal(t, CurtailUnsupportedFilterName, result.Skipped[0].FilterName)
+	assert.Equal(t, "unknown", result.Skipped[1].DeviceIdentifier)
+	assert.Equal(t, curtailSupportUnknownFilterName, result.Skipped[1].FilterName,
+		"a missing device or unloaded driver must stay retryable")
 	assert.Equal(t, 1, queue.enqueueCalls)
 	assert.Len(t, queue.lastDeviceIDs, 1)
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 )
 
@@ -129,5 +130,27 @@ func TestSanitizedErrorInfo_TruncatesLongFleetErrorMessage(t *testing.T) {
 	}
 	if !strings.HasSuffix(got.String, truncationSuffix) {
 		t.Fatalf("expected %q suffix on truncation, got %q", truncationSuffix, got.String)
+	}
+}
+
+// The curtailment reconciler does not repeat a command after this answer. A Fleet
+// Node reports it without evidence that nothing reached the miner.
+func TestResultUnsupportedReadsTheStoredErrorCode(t *testing.T) {
+	unsupported := fleeterror.NewUnimplementedErrorf("command not supported: %s", "[unsupported] pause")
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"driver refused":             {unsupported, true},
+		"node refused":               {devicewrite.UncertainDelivery(unsupported), true},
+		"failure":                    {fleeterror.NewUnavailableErrorf("no route to host"), false},
+		"device text names the code": {errors.New("unimplemented: spoofed"), false},
+		"success":                    {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := ResultUnsupported(sanitizedErrorInfo(tc.err).String); got != tc.want {
+				t.Fatalf("expected %t, got %t", tc.want, got)
+			}
+		})
 	}
 }

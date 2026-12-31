@@ -240,6 +240,25 @@ func TestFirmwareSelfManagedCompletionDoesNotRequireControllerReboot(t *testing.
 	assert.False(t, checker.deviceSupportsCommand(t.Context(), device, GetRequiredCapabilities(pb.CommandType_COMMAND_TYPE_FIRMWARE_UPDATE)))
 }
 
+func TestCurtailSupportSeparatesUnsupportedFromUnknown(t *testing.T) {
+	checker := NewCapabilityChecker(nil, &mockCapabilitiesProvider{
+		capabilities: map[string]*capabilitiespb.MinerCapabilities{
+			"proto|Proto|Rig":        {Commands: &capabilitiespb.CommandCapabilities{CurtailFullSupported: true}},
+			"asicrs|WhatsMiner|M30S": {Commands: &capabilitiespb.CommandCapabilities{CurtailFullSupported: false}},
+		},
+	})
+
+	support := checker.curtailSupport(t.Context(), []deviceInfo{
+		{DeviceIdentifier: "rig", DriverName: "proto", Manufacturer: "Proto", Model: "Rig"},
+		{DeviceIdentifier: "old-firmware", DriverName: "asicrs", Manufacturer: "WhatsMiner", Model: "M30S"},
+		{DeviceIdentifier: "driver-not-loaded", DriverName: "antminer", Manufacturer: "Bitmain", Model: "S19"},
+	}, sdk.CapabilityCurtailFull)
+
+	assert.Equal(t, map[string]bool{"rig": true}, support.Supported)
+	assert.Equal(t, map[string]bool{"old-firmware": true}, support.Unsupported,
+		"a driver that is not loaded says nothing about the equipment")
+}
+
 func TestCheckDeviceCapabilities(t *testing.T) {
 	ctx := context.Background()
 

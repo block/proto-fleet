@@ -152,7 +152,8 @@ type Querier interface {
 	// A topology watcher remains active while departed targets restore. Targets
 	// with no possible Curtail send release immediately; an in-flight dispatching
 	// row with retry history may still be sending, so it and every other target
-	// enters the normal restore queue conservatively.
+	// enters the normal restore queue conservatively. A failed target follows the
+	// send and ownership rules of ResetCurtailmentTargetsForRestore.
 	BeginCurtailmentTopologyTargetRestore(ctx context.Context, arg BeginCurtailmentTopologyTargetRestoreParams) (int64, error)
 	// Call after locking and revalidating all selected miners and boards. Accepted
 	// inventory can be clock-ahead; closed periods also bound a later reassignment.
@@ -1760,6 +1761,9 @@ type Querier interface {
 	// exist as live devices in the org. Used to surface "device_not_found"
 	// conflicts in AssignDevicesToSite without an N+1 lookup.
 	ListExistingDeviceIdentifiers(ctx context.Context, arg ListExistingDeviceIdentifiersParams) ([]string, error)
+	// The final answers of the devices that refused, or could not run, the command
+	// that their target waits for. Telemetry cannot show these answers.
+	ListFailedCurtailmentCommands(ctx context.Context, curtailmentEventID int64) ([]ListFailedCurtailmentCommandsRow, error)
 	// Every miner in a rollout with its bookkeeping, baseline, live health (device
 	// status, latest telemetry within 15 minutes of this statement and at or after
 	// verification once DONE (so baseline samples cannot pass post-update gates), open errors

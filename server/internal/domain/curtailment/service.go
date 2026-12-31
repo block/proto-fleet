@@ -1794,8 +1794,12 @@ func classifyCandidates(cands []*models.Candidate, opts classifyOpts) ([]Candida
 			summary.ExcludedPairing++
 			continue
 		}
-		// Capability gate: no driver → can't dispatch.
-		if c.DriverName == nil || *c.DriverName == "" {
+		// Capability gate: no driver → can't dispatch, and Fleet cannot curtail
+		// a container. Use the stored class, not the driver's capabilities: a
+		// failed probe must not admit a container or exclude a miner. A miner
+		// that cannot curtail stays selectable, because its failed target keeps
+		// facility fans on while it still runs.
+		if c.DriverName == nil || *c.DriverName == "" || c.IsContainer {
 			skipped = append(skipped, SkippedDevice{c.DeviceIdentifier, SkipCurtailFullUnsupported})
 			summary.ExcludedCapabilityMiss++
 			continue

@@ -132,6 +132,51 @@ func (q *Queries) GetCurtailmentDispatchRejection(ctx context.Context, arg GetCu
 	return dispatch_rejection_reason, err
 }
 
+const listFailedCurtailmentCommands = `-- name: ListFailedCurtailmentCommands :many
+SELECT target.device_identifier, COALESCE(result.error_info, '')::text AS error_info
+FROM curtailment_target target
+JOIN curtailment_event event ON event.id = target.curtailment_event_id
+JOIN device ON device.org_id = event.org_id
+    AND device.device_identifier = target.device_identifier
+    AND device.deleted_at IS NULL
+JOIN command_batch_log batch ON batch.uuid = target.last_batch_uuid
+JOIN command_on_device_log result ON result.command_batch_log_id = batch.id
+    AND result.device_id = device.id
+WHERE target.curtailment_event_id = $1
+  AND target.state = 'dispatched'
+  AND result.status = 'FAILED'
+`
+
+type ListFailedCurtailmentCommandsRow struct {
+	DeviceIdentifier string
+	ErrorInfo        string
+}
+
+// The final answers of the devices that refused, or could not run, the command
+// that their target waits for. Telemetry cannot show these answers.
+func (q *Queries) ListFailedCurtailmentCommands(ctx context.Context, curtailmentEventID int64) ([]ListFailedCurtailmentCommandsRow, error) {
+	rows, err := q.query(ctx, q.listFailedCurtailmentCommandsStmt, listFailedCurtailmentCommands, curtailmentEventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFailedCurtailmentCommandsRow
+	for rows.Next() {
+		var i ListFailedCurtailmentCommandsRow
+		if err := rows.Scan(&i.DeviceIdentifier, &i.ErrorInfo); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rejectCurtailmentDispatch = `-- name: RejectCurtailmentDispatch :execrows
 UPDATE curtailment_event
 SET dispatch_rejection_reason = COALESCE(dispatch_rejection_reason, $1::TEXT)

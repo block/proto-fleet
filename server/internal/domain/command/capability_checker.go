@@ -23,26 +23,50 @@ type CapabilitiesProvider interface {
 type commandCapabilityChecker interface {
 	SetDeviceIdentifierResolver(resolver DeviceIdentifierResolver)
 	CheckCapabilities(ctx context.Context, selector *pb.DeviceSelector, commandType pb.CommandType, orgID int64) (*pb.CheckCommandCapabilitiesResponse, error)
-	CheckCurtailCapabilities(ctx context.Context, selector *pb.DeviceSelector, level sdk.CurtailLevel, orgID int64) (*pb.CheckCommandCapabilitiesResponse, error)
+	CheckCurtailCapabilities(ctx context.Context, selector *pb.DeviceSelector, level sdk.CurtailLevel, orgID int64) (CurtailSupport, error)
+}
+
+// CurtailSupport reports which devices can run a curtail level. A device in
+// neither set has no live record, or its driver is not loaded, so a later
+// attempt can still succeed.
+type CurtailSupport struct {
+	Supported   map[string]bool
+	Unsupported map[string]bool
 }
 
 // CheckCurtailCapabilities validates the exact requested level at admission.
-func (c *CapabilityChecker) CheckCurtailCapabilities(ctx context.Context, selector *pb.DeviceSelector, level sdk.CurtailLevel, orgID int64) (*pb.CheckCommandCapabilitiesResponse, error) {
+func (c *CapabilityChecker) CheckCurtailCapabilities(ctx context.Context, selector *pb.DeviceSelector, level sdk.CurtailLevel, orgID int64) (CurtailSupport, error) {
 	capability := sdk.CapabilityCurtailFull
 	switch level {
 	case sdk.CurtailLevelFull:
 	case sdk.CurtailLevelEfficiency:
 		capability = sdk.CapabilityCurtailEfficiency
 	case sdk.CurtailLevelUnspecified:
-		return nil, fleeterror.NewInvalidArgumentError("curtail level is required")
+		return CurtailSupport{}, fleeterror.NewInvalidArgumentError("curtail level is required")
 	default:
-		return nil, fleeterror.NewInvalidArgumentError("curtail level is required")
+		return CurtailSupport{}, fleeterror.NewInvalidArgumentError("curtail level is required")
 	}
 	devices, err := c.getDeviceInfo(ctx, selector, orgID)
 	if err != nil {
-		return nil, err
+		return CurtailSupport{}, err
 	}
-	return c.checkDeviceCapabilities(ctx, devices, []string{capability}), nil
+	return c.curtailSupport(ctx, devices, capability), nil
+}
+
+func (c *CapabilityChecker) curtailSupport(ctx context.Context, devices []deviceInfo, capability string) CurtailSupport {
+	support := CurtailSupport{Supported: map[string]bool{}, Unsupported: map[string]bool{}}
+	for _, device := range devices {
+		capabilities := c.minerCapabilities(ctx, device)
+		if capabilities == nil || capabilities.Commands == nil {
+			continue
+		}
+		if hasCapability(capabilities.Commands, capabilities.Firmware, capability) {
+			support.Supported[device.DeviceIdentifier] = true
+		} else {
+			support.Unsupported[device.DeviceIdentifier] = true
+		}
+	}
+	return support
 }
 
 // CapabilityChecker validates command support for devices.
@@ -239,17 +263,22 @@ func (c *CapabilityChecker) checkDeviceCapabilities(
 	}
 }
 
+// minerCapabilities returns nil when the device's driver is not loaded.
+func (c *CapabilityChecker) minerCapabilities(ctx context.Context, device deviceInfo) *capabilitiespb.MinerCapabilities {
+	return c.capabilitiesProvider.GetMinerCapabilitiesForDevice(ctx, &pairingpb.Device{
+		Manufacturer: device.Manufacturer,
+		Model:        device.Model,
+		DriverName:   device.DriverName,
+	})
+}
+
 // deviceSupportsCommand checks if a device supports the command.
 func (c *CapabilityChecker) deviceSupportsCommand(
 	ctx context.Context,
 	device deviceInfo,
 	requiredCaps []string,
 ) bool {
-	capabilities := c.capabilitiesProvider.GetMinerCapabilitiesForDevice(ctx, &pairingpb.Device{
-		Manufacturer: device.Manufacturer,
-		Model:        device.Model,
-		DriverName:   device.DriverName,
-	})
+	capabilities := c.minerCapabilities(ctx, device)
 
 	if capabilities == nil || capabilities.Commands == nil {
 		return false

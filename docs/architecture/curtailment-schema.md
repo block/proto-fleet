@@ -73,12 +73,28 @@ enqueued command, an ambiguous send (an enqueue error, an interrupted dispatch, 
 lost result write), recorded in `curtail_possibly_sent`, and a prior restore cycle.
 Retry history alone is not evidence of a send: admission skips and unenqueued devices
 consume retries without reaching the miner, so those targets release or stay
-`restore_failed` without an Uncurtail. Before this column existed retry history was the
+`restore_failed` without an Uncurtail. The same rule applies when a miner leaves the
+topology scope of an active event. Before this column existed retry history was the
 only evidence, so the upgrade marks every target of a live event that has retries as a
 possible send. Completion
 reports failures even when that later restore succeeds. Deleted all-paired
 topology restore targets terminalize as failures; live temporarily unavailable
 policy targets can remain parked until commandable.
+
+Fleet cannot curtail containers. Selection uses the stored device class to skip
+them, with the reason `curtail_full_unsupported`. An all-paired policy keeps a
+container `unavailable` with the same reason.
+
+Selection does not examine if a miner supports curtailment. Command admission
+refuses a miner that does not support the requested level, and its target becomes
+`restore_failed` immediately, because a retry cannot succeed. The miner continues
+to operate, so its failed target keeps facility fans on. If the device has no
+live record, or its driver is not loaded, the target uses the retry budget.
+
+Fleet cannot ask the firmware of a miner that a Fleet Node owns. Such a node refuses
+an unsupported command after dispatch. The event reads the stored result of the
+command, so this target also becomes `restore_failed` immediately. The same rule
+applies to a restore. All other command failures use the retry budget.
 
 Every curtail dispatch reloads the execution principal's authorization. Event,
 permission and current device-site locks cover command enqueueing; topology

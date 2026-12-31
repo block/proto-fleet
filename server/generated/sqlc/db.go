@@ -2337,6 +2337,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listExistingDeviceIdentifiersStmt, err = db.PrepareContext(ctx, listExistingDeviceIdentifiers); err != nil {
 		return nil, fmt.Errorf("error preparing query ListExistingDeviceIdentifiers: %w", err)
 	}
+	if q.listFailedCurtailmentCommandsStmt, err = db.PrepareContext(ctx, listFailedCurtailmentCommands); err != nil {
+		return nil, fmt.Errorf("error preparing query ListFailedCurtailmentCommands: %w", err)
+	}
 	if q.listFirmwareRolloutDevicesStmt, err = db.PrepareContext(ctx, listFirmwareRolloutDevices); err != nil {
 		return nil, fmt.Errorf("error preparing query ListFirmwareRolloutDevices: %w", err)
 	}
@@ -8096,6 +8099,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listExistingDeviceIdentifiersStmt: %w", cerr)
 		}
 	}
+	if q.listFailedCurtailmentCommandsStmt != nil {
+		if cerr := q.listFailedCurtailmentCommandsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listFailedCurtailmentCommandsStmt: %w", cerr)
+		}
+	}
 	if q.listFirmwareRolloutDevicesStmt != nil {
 		if cerr := q.listFirmwareRolloutDevicesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listFirmwareRolloutDevicesStmt: %w", cerr)
@@ -12071,6 +12079,7 @@ type Queries struct {
 	listEnabledCurtailmentScheduleRulesStmt                     *sql.Stmt
 	listEnabledMQTTSourcesStmt                                  *sql.Stmt
 	listExistingDeviceIdentifiersStmt                           *sql.Stmt
+	listFailedCurtailmentCommandsStmt                           *sql.Stmt
 	listFirmwareRolloutDevicesStmt                              *sql.Stmt
 	listFirmwareRolloutDispatchCompletionsStmt                  *sql.Stmt
 	listFirmwareRolloutEventsStmt                               *sql.Stmt
@@ -13481,6 +13490,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listEnabledCurtailmentScheduleRulesStmt:                     q.listEnabledCurtailmentScheduleRulesStmt,
 		listEnabledMQTTSourcesStmt:                                  q.listEnabledMQTTSourcesStmt,
 		listExistingDeviceIdentifiersStmt:                           q.listExistingDeviceIdentifiersStmt,
+		listFailedCurtailmentCommandsStmt:                           q.listFailedCurtailmentCommandsStmt,
 		listFirmwareRolloutDevicesStmt:                              q.listFirmwareRolloutDevicesStmt,
 		listFirmwareRolloutDispatchCompletionsStmt:                  q.listFirmwareRolloutDispatchCompletionsStmt,
 		listFirmwareRolloutEventsStmt:                               q.listFirmwareRolloutEventsStmt,
