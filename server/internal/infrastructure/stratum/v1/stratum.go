@@ -2,6 +2,7 @@ package stratum
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,13 +40,24 @@ var (
 	ErrAuthorization = errors.New("pool rejected authorization")
 )
 
+type stratumEndpoint struct {
+	network string
+	host    string
+	address string
+	useTLS  bool
+}
+
 // Authenticate subscribes and authorizes one worker under a single deadline.
 func Authenticate(ctx context.Context, url string, username string, password *secrets.Text) (bool, error) {
-	protocol, address, err := parseStratumURL(url)
+	return authenticate(ctx, url, username, password, nil)
+}
+
+func authenticate(ctx context.Context, url string, username string, password *secrets.Text, baseTLSConfig *tls.Config) (bool, error) {
+	endpoint, err := parseStratumURL(url)
 	if err != nil {
 		return false, err
 	}
-	conn, err := pooldial.DialContext(ctx, protocol, address)
+	conn, err := dialStratum(ctx, endpoint, baseTLSConfig)
 	if err != nil {
 		return false, err
 	}
@@ -115,18 +127,57 @@ func call(encoder *json.Encoder, decoder *json.Decoder, request rpcRequest) (rpc
 	}
 }
 
-// Returns protocol, address and error
-// protocol is minus "stratum+" for the net package.
-func parseStratumURL(url string) (string, string, error) {
+func dialStratum(ctx context.Context, endpoint stratumEndpoint, baseTLSConfig *tls.Config) (net.Conn, error) {
+	conn, err := pooldial.DialContext(ctx, endpoint.network, endpoint.address)
+	if err != nil {
+		return nil, err
+	}
+	if !endpoint.useTLS {
+		return conn, nil
+	}
+	var tlsConfig *tls.Config
+	if baseTLSConfig != nil {
+		tlsConfig = baseTLSConfig.Clone()
+	} else {
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	if tlsConfig.MinVersion == 0 {
+		tlsConfig.MinVersion = tls.VersionTLS12
+	}
+	if tlsConfig.ServerName == "" {
+		tlsConfig.ServerName = endpoint.host
+	}
+	tlsConn := tls.Client(conn, tlsConfig)
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("tls handshake: %w", err)
+	}
+	return tlsConn, nil
+}
+
+// parseStratumURL extracts the dial network, host, address, and TLS flag.
+// The "stratum+" scheme prefix is stripped; "ssl" and "tls" dial TCP with TLS.
+func parseStratumURL(url string) (stratumEndpoint, error) {
 	parsedURL, err := netUrl.Parse(url)
 	if err != nil {
-		return "", "", fmt.Errorf("unable to parse provided url: %v", err)
+		return stratumEndpoint{}, fmt.Errorf("unable to parse provided url: %v", err)
 	}
 
 	protocol, _ := strings.CutPrefix(parsedURL.Scheme, stratumPrefix)
+	useTLS := protocol == "ssl" || protocol == "tls"
+	network := protocol
+	if useTLS {
+		network = "tcp"
+	}
+	host := parsedURL.Hostname()
 	port := parsedURL.Port()
 	if port == "" {
 		port = stratumPort
 	}
-	return protocol, net.JoinHostPort(parsedURL.Hostname(), port), nil
+	return stratumEndpoint{
+		network: network,
+		host:    host,
+		address: net.JoinHostPort(host, port),
+		useTLS:  useTLS,
+	}, nil
 }
