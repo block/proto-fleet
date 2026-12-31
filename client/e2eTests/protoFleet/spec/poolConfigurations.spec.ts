@@ -190,6 +190,7 @@ async function mockPoolConfigurations(context: BrowserContext) {
   });
   return {
     calls,
+    production,
     workspace,
     expireUnaccepted: (expired: boolean) => {
       expiredUnaccepted = expired;
@@ -293,8 +294,18 @@ test("maintenance rejection keeps the picker open and never confirms", async ({ 
   expect(mock.workspace.unexpected).toEqual([]);
 });
 
-test("bulk assignment uses a count confirmation and can be canceled", async ({ context, page, isMobile }, testInfo) => {
+test("bulk assignment shows pool details and can be canceled", async ({ context, page, isMobile }, testInfo) => {
   const mock = await mockPoolConfigurations(context);
+  mock.production.pools.push(
+    {
+      slotId: "slot-2",
+      url: "stratum+ssl://backup.example:443",
+      username: "backup.worker",
+      workerTemplate: "rack-{miner_id}",
+    },
+    { slotId: "slot-3", url: "stratum+tcp://reserve.example:3333", username: "reserve.worker" },
+  );
+  await page.emulateMedia({ colorScheme: "dark" });
   const picker = new EditPoolPage(page, isMobile);
   await page.goto(`/accounts/${clientA}/assets`);
   await page.getByRole("checkbox", { name: "Select Miner 42", exact: true }).check();
@@ -307,6 +318,16 @@ test("bulk assignment uses a count confirmation and can be canceled", async ({ c
   await picker.reviewAssignment(2);
   const confirmation = page.getByRole("dialog", { name: "Assign pool configuration to 2 miners?", exact: true });
   await expect(confirmation).toContainText("Assign Production? Pool changes may briefly interrupt mining.");
+  const slotLabels = ["Primary pool", "Backup 1", "Backup 2"];
+  await expect(confirmation.getByRole("heading")).toHaveText(slotLabels);
+  for (const [index, { url, username }] of mock.production.pools.entries()) {
+    const slot = confirmation.getByRole("group", { name: slotLabels[index], exact: true });
+    await expect(slot.getByText(url, { exact: true })).toBeVisible();
+    await expect(slot.getByText(`Username: ${username}`, { exact: true })).toBeVisible();
+  }
+  const backup = confirmation.getByRole("group", { name: "Backup 1", exact: true });
+  await expect(backup.getByText("Worker naming: rack-{miner_id}", { exact: true })).toBeVisible();
+  await expect(confirmation).not.toContainText(/password/i);
   await expect(confirmation.getByLabel("Your password")).toHaveCount(0);
   await expect(confirmation).toHaveCSS("opacity", "1");
   await expect(confirmation.locator("..")).toHaveCSS("opacity", "1");

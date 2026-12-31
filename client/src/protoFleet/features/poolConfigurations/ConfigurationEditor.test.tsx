@@ -540,13 +540,30 @@ it("assigns a single module directly even when it expands to multiple hashboards
   expect(screen.queryByRole("dialog", { name: /Assign pool configuration to/ })).not.toBeInTheDocument();
 });
 
-it("confirms mixed equipment with concise counts before assigning", async () => {
+it("shows the reviewed pools and equipment counts without password details before assigning", async () => {
   const user = userEvent.setup();
   const dismiss = vi.fn();
   const applied = vi.fn();
   mocks.client.reviewAssignment.mockResolvedValue({
     reviewId: "boards-review",
-    configuration,
+    configuration: create(ConfigurationSchema, {
+      configurationId: configuration.configurationId,
+      name: configuration.name,
+      pools: [
+        configuration.pools[0],
+        {
+          slotId: "slot-2",
+          url: "stratum+ssl://backup.example:443",
+          username: "backup.account",
+          workerTemplate: "rack-{miner_id}",
+        },
+        {
+          slotId: "slot-3",
+          url: "stratum+tcp://reserve.example:3333",
+          username: "backup.account.rack-{miner_id}",
+        },
+      ],
+    }),
     affectedMiners: 1n,
     affectedHashboards: 2n,
     equipment: [
@@ -573,6 +590,19 @@ it("confirms mixed equipment with concise counts before assigning", async () => 
     ).toBeVisible(),
   );
   expect(review.getByText("Assign Production? Pool changes may briefly interrupt mining.")).toBeVisible();
+  const primary = within(review.getByRole("group", { name: "Primary pool" }));
+  expect(primary.getByText("stratum+tcp://pool.example")).toBeVisible();
+  expect(primary.getByText("Username: payout")).toBeVisible();
+  expect(primary.getByText("Worker naming: Append the equipment's worker name if it has one.")).toBeVisible();
+  const backup = within(review.getByRole("group", { name: "Backup 1" }));
+  expect(backup.getByText("stratum+ssl://backup.example:443")).toBeVisible();
+  expect(backup.getByText("Username: backup.account")).toBeVisible();
+  expect(backup.getByText("Worker naming: rack-{miner_id}")).toBeVisible();
+  const reserve = within(review.getByRole("group", { name: "Backup 2" }));
+  expect(reserve.getByText("stratum+tcp://reserve.example:3333")).toBeVisible();
+  expect(reserve.getByText("Username: backup.account.rack-{miner_id}")).toBeVisible();
+  expect(reserve.getByText("Worker naming: No worker suffix")).toBeVisible();
+  expect(review.queryByText(/password/i)).not.toBeInTheDocument();
   expect(review.queryByRole("region", { name: "Affected equipment" })).not.toBeInTheDocument();
   expect(mocks.client.reviewAssignment).toHaveBeenCalledWith(
     expect.objectContaining({ deviceIds: [7n], boards: { hashboardIds: [101n, 103n] } }),

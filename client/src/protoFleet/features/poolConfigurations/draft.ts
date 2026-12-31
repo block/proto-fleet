@@ -5,8 +5,6 @@ import { newUUID } from "@/shared/utils/uuid";
 
 export const minerWorkerTemplate = "{miner_name}";
 
-export { poolSlotLabel } from "@/shared/components/PoolConfigurations/types";
-
 export type PoolDraft = Omit<PoolInput, "$typeName" | "password"> & {
   key: string;
   password: string;
