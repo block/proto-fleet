@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { usePoolConfigurationClient } from "./api";
 import { trackPoolOperation } from "./assignmentProgress";
-import { minerWorkerTemplate, poolSlotLabel } from "./draft";
+import { minerWorkerTemplate } from "./draft";
 import { useReviewedConfirmation } from "./useReviewedConfirmation";
 import type {
   Configuration,
@@ -12,11 +12,11 @@ import { useAccountScope } from "@/protoFleet/features/hostedAccounts/AccountSco
 import { ActionModal } from "@/protoFleet/features/hostedAccounts/components/ActionModal";
 import AffectedEquipment from "@/shared/components/AffectedEquipment";
 import Input from "@/shared/components/Input";
-import { fleetUsernameHelperText } from "@/shared/components/MiningPools/PoolForm/constants";
 import {
   type ConfigurationChange,
   ConfigurationChanges,
 } from "@/shared/components/PoolConfigurations/ConfigurationChanges";
+import { ConfigurationPools } from "@/shared/components/PoolConfigurations/ConfigurationDetails";
 
 export type ConfigurationReviewData = {
   reviewId: string;
@@ -25,6 +25,19 @@ export type ConfigurationReviewData = {
   affectedHashboards: bigint;
   equipment?: ReviewedEquipment[];
 };
+
+export const ReviewedPools = ({ pools }: { pools: Configuration["pools"] }) => (
+  <ConfigurationPools
+    pools={pools.map(({ url, username, workerTemplate }) => ({
+      url,
+      username,
+      workerNaming:
+        workerTemplate === minerWorkerTemplate
+          ? "Append the equipment's worker name if it has one."
+          : workerTemplate || "No worker suffix",
+    }))}
+  />
+);
 
 export const ConfigurationReview = ({
   review,
@@ -106,22 +119,9 @@ export const ConfigurationReview = ({
       <div className="flex flex-col gap-3" data-dd-privacy="mask">
         {changes?.length ? (
           <ConfigurationChanges changes={changes} />
-        ) : (
-          editing &&
-          review.configuration?.pools.map((pool, i) => (
-            <div key={pool.slotId} className="break-all">
-              <strong>{poolSlotLabel(i)}</strong>
-              <p>{pool.url}</p>
-              <p>
-                {pool.username}
-                {pool.workerTemplate && pool.workerTemplate !== minerWorkerTemplate ? `.${pool.workerTemplate}` : ""}
-              </p>
-              {pool.workerTemplate === minerWorkerTemplate ? (
-                <p className="text-200 text-text-primary-50">{fleetUsernameHelperText}</p>
-              ) : null}
-            </div>
-          ))
-        )}
+        ) : editing && review.configuration ? (
+          <ReviewedPools pools={review.configuration.pools} />
+        ) : null}
         <Input
           id="pool-configuration-confirm-password"
           label="Your password"

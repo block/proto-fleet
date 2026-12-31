@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { usePoolConfigurationClient, usePoolConfigurationPermissions } from "./api";
 import { trackPoolOperation } from "./assignmentProgress";
 import { ConfigurationEditor } from "./ConfigurationEditor";
-import type { ConfigurationReviewData } from "./ConfigurationReview";
+import { type ConfigurationReviewData, ReviewedPools } from "./ConfigurationReview";
 import { RemoveConfigurationDialog } from "./RemoveConfigurationDialog";
 import { ConfirmationError, useReviewedConfirmation } from "./useReviewedConfirmation";
 import type { MinerListFilter } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
@@ -260,7 +260,10 @@ const ConfigurationPicker = ({
         onSubmit={() => confirmAssignment(review)}
       >
         {selectionDescription ? <p>{selectionDescription}</p> : null}
-        <p>Assign {review.configuration?.name ?? "this configuration"}? Pool changes may briefly interrupt mining.</p>
+        <p className="[overflow-wrap:anywhere]">
+          Assign {review.configuration?.name ?? "this configuration"}? Pool changes may briefly interrupt mining.
+        </p>
+        {review.configuration ? <ReviewedPools pools={review.configuration.pools} /> : null}
       </ActionModal>
     );
   }
