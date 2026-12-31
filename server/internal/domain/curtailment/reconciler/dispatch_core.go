@@ -67,7 +67,7 @@ func (r *Reconciler) failUnsupportedTargets(ctx context.Context, ev *models.Even
 	if len(ended) == 0 {
 		return
 	}
-	// A container that Fleet did not stop goes back to its operator now.
+	// The lock of a failed target ends now if the container refused each stop.
 	if err := store.ClearRefusedContainerCurtails(ctx, ev.ID, ended); err != nil {
 		slog.Error("curtailment reconciler: clear refused container stops", "event_id", ev.ID, "error", err)
 	}

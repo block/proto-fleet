@@ -960,7 +960,9 @@ live mode and software version again before it suspends a container. If the cont
 has two controllers, the plugin checks both, because the second one can be primary
 when the event ends. A second controller that does not answer does not prevent the
 stop. If a version is too old, the plugin refuses the command and the event target
-fails. The container continues to mine, and its operator can control it.
+fails. The container continues to mine. If the event locks its full scope, the
+container stays locked until the event ends. Otherwise, its operator can control it
+immediately.
 
 The controller reports a container as mining while an isolated board mines. If only
 isolated boards mine, the plugin reports the container as stopped. Thus an event
