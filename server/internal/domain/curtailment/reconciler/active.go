@@ -41,6 +41,7 @@ func (r *Reconciler) observeActive(ctx context.Context, ev *models.Event) {
 	}
 	airflowReopened := false
 	deferredDrifted := make([]*models.Target, 0)
+	r.failUnsupportedTargets(cmdCtx, ev, targets)
 	if len(targets) > 0 {
 		deviceIDs := make([]string, 0, len(targets))
 		for _, t := range targets {
@@ -380,7 +381,7 @@ func (r *Reconciler) maybeMarkActive(ctx context.Context, ev *models.Event, targ
 		// failures owe nothing.
 		needsRestore := ev.FanOffSentAt != nil
 		for _, target := range targets {
-			if target.CurtailPhase.DispatchedAt != nil || target.LastDispatchedAt != nil || target.CurtailPossiblySent || target.RestorePhase != nil {
+			if curtailMayHaveReached(target) {
 				needsRestore = true
 			}
 		}
@@ -408,6 +409,12 @@ func (r *Reconciler) maybeMarkActive(ctx context.Context, ev *models.Event, targ
 	if err := r.store.UpdateEventState(ctx, ev.ID, ev.State, models.EventStateActive, &now, nil); err != nil {
 		r.logEventStateUpdateError(ev, "pending→active", err)
 	}
+}
+
+// curtailMayHaveReached reports a target that Fleet owes a restore, also after
+// Fleet gave up on the stop.
+func curtailMayHaveReached(target *models.Target) bool {
+	return target.CurtailPhase.DispatchedAt != nil || target.LastDispatchedAt != nil || target.CurtailPossiblySent || target.RestorePhase != nil
 }
 
 // allPairedPendingStallWarnAfter is how long an all-paired event may hold in

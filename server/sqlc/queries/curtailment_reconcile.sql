@@ -55,3 +55,19 @@ FROM locked_event e
 WHERE t.curtailment_event_id = e.id AND t.desired_state = 'curtailed'
  AND (t.state IN ('pending','unavailable','drifted')
       OR (sqlc.arg('include_in_flight')::BOOLEAN AND t.state IN ('dispatching','dispatched')));
+
+-- name: ListFailedCurtailmentCommands :many
+-- The final answers of the devices that refused, or could not run, the command
+-- that their target waits for. Telemetry cannot show these answers.
+SELECT target.device_identifier, COALESCE(result.error_info, '')::text AS error_info
+FROM curtailment_target target
+JOIN curtailment_event event ON event.id = target.curtailment_event_id
+JOIN device ON device.org_id = event.org_id
+    AND device.device_identifier = target.device_identifier
+    AND device.deleted_at IS NULL
+JOIN command_batch_log batch ON batch.uuid = target.last_batch_uuid
+JOIN command_on_device_log result ON result.command_batch_log_id = batch.id
+    AND result.device_id = device.id
+WHERE target.curtailment_event_id = sqlc.arg('curtailment_event_id')
+  AND target.state = 'dispatched'
+  AND result.status = 'FAILED';

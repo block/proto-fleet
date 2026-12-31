@@ -450,6 +450,65 @@ func TestSQLCurtailmentStore_BeginTopologyRestoreReleasesUnsentAndQueuesAttempte
 	require.NotNil(t, attempted.RestorePhase.StartedAt)
 }
 
+// Fleet can give up on a stop that did reach the miner. When the miner leaves the
+// scope, it gets the same restore that it would get at the end of the event.
+func TestSQLCurtailmentStore_BeginTopologyRestoreIncludesFailedStopsThatMayHaveReachedTheMiner(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database integration test in short mode")
+	}
+
+	testContext := testutil.NewDatabaseService(t, nil)
+	user := testContext.CreateSuperAdminUser()
+	ctx := t.Context()
+	store := sqlstores.NewSQLCurtailmentStore(testContext.DB)
+	buildingStore := sqlstores.NewSQLBuildingStore(testContext.DB)
+	orgID := user.OrganizationID
+	building, err := buildingStore.CreateBuilding(ctx, buildingsmodels.CreateParams{OrgID: orgID, Name: "Failed departures"})
+	require.NoError(t, err)
+	devices := testContext.CreateTestMiners(orgID, 3, "https://172.17.0.1:80")
+	unsent, sent, ownedElsewhere := devices[0], devices[1], devices[2]
+	_, err = buildingStore.AssignDevicesToBuilding(ctx, orgID, &building.ID, devices)
+	require.NoError(t, err)
+
+	event := curtailmentStoreClosedLoopFullFleetEvent(orgID, user.DatabaseID, uuid.New(), models.ScopeTypeMixed, 0, "failed-departures")
+	event.ScopeJSON = []byte(fmt.Sprintf(`{"scope_schema_version":1,"building_ids":[%d]}`, building.ID))
+	targets := make([]models.InsertTargetParams, 0, len(devices))
+	for _, device := range devices {
+		targets = append(targets, curtailmentStoreTestTarget(device, models.TargetStateRestoreFailed, models.DesiredStateCurtailed))
+	}
+	inserted, err := store.InsertEventWithTargets(ctx, event, targets)
+	require.NoError(t, err)
+	_, err = testContext.DB.ExecContext(ctx, `
+		UPDATE curtailment_target SET curtail_dispatched_at = CURRENT_TIMESTAMP
+		WHERE curtailment_event_id = $1 AND device_identifier <> $2`, inserted.ID, unsent)
+	require.NoError(t, err)
+	_, err = buildingStore.AssignDevicesToBuilding(ctx, orgID, nil, devices)
+	require.NoError(t, err)
+	owner := curtailmentStoreTestEvent(orgID, user.DatabaseID, uuid.New(), models.EventStateActive, "owner")
+	_, err = store.InsertEventWithTargets(ctx, owner, []models.InsertTargetParams{
+		curtailmentStoreTestTarget(ownedElsewhere, models.TargetStateConfirmed, models.DesiredStateCurtailed),
+	})
+	require.NoError(t, err)
+
+	persisted, err := store.GetEventByUUID(ctx, orgID, event.EventUUID)
+	require.NoError(t, err)
+	transitioned, err := store.BeginCurtailmentTopologyTargetRestore(ctx, persisted, devices)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), transitioned)
+
+	rows, err := store.ListTargetsByEvent(ctx, orgID, event.EventUUID)
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, row := range rows {
+		got[row.DeviceIdentifier] = row.DesiredState + " " + string(row.State)
+	}
+	assert.Equal(t, map[string]string{
+		unsent:         "curtailed restore_failed",
+		sent:           "active pending",
+		ownedElsewhere: "curtailed restore_failed",
+	}, got)
+}
+
 func TestSQLCurtailmentStore_TargetlessTopologyWatchersReserveEmptyScopesAndFollowMembership(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping database integration test in short mode")

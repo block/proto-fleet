@@ -1,6 +1,7 @@
 package sqlstores_test
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
@@ -413,4 +415,45 @@ func TestSQLCurtailmentStore_PendingDeadlinePreservesAmbiguousIntentsAndBlocksSt
 		assert.Equal(t, models.DesiredStateActive, target.DesiredState)
 		assert.Equal(t, models.TargetStateRestoreFailed, target.CurtailPhase.State)
 	}
+}
+
+// Only the command that a target waits for counts. An older failure must not end a
+// newer attempt.
+func TestSQLCurtailmentStore_ListFailedCurtailmentCommandsReadsTheCurrentCommand(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database integration test in short mode")
+	}
+
+	fixture := testutil.NewDatabaseService(t, nil)
+	user := fixture.CreateSuperAdminUser()
+	ctx, q, store := t.Context(), sqlc.New(fixture.DB), sqlstores.NewSQLCurtailmentStore(fixture.DB)
+	targets := make([]models.InsertTargetParams, 0, 4)
+	devices := map[string]testutil.DeviceIdentification{}
+	for _, name := range []string{"failed", "succeeded", "sent again", "confirmed"} {
+		devices[name] = fixture.CreateDevice(user.OrganizationID, "proto")
+		targets = append(targets, curtailmentStoreTestTarget(devices[name].ID, models.TargetStateDispatched, models.DesiredStateCurtailed))
+	}
+	event, err := store.InsertEventWithTargets(ctx, curtailmentStoreTestEvent(user.OrganizationID, user.DatabaseID, uuid.New(), models.EventStateActive, "results"), targets)
+	require.NoError(t, err)
+	command := func(status sqlc.DeviceCommandStatusEnum, names ...string) {
+		batch := uuid.NewString()
+		_, err := q.CreateCommandBatchLog(ctx, sqlc.CreateCommandBatchLogParams{Uuid: batch, Type: "Curtail", CreatedBy: user.DatabaseID, CreatedAt: time.Now(), Status: sqlc.BatchStatusEnumPENDING, DevicesCount: 1, OrganizationID: sql.NullInt64{Int64: user.OrganizationID, Valid: true}})
+		require.NoError(t, err)
+		for _, name := range names {
+			_, err = fixture.DB.ExecContext(ctx, `UPDATE curtailment_target SET last_batch_uuid = $1 WHERE curtailment_event_id = $2 AND device_identifier = $3`, batch, event.ID, devices[name].ID)
+			require.NoError(t, err)
+			if status != "" {
+				require.NoError(t, q.UpsertCommandOnDeviceLog(ctx, sqlc.UpsertCommandOnDeviceLogParams{Uuid: batch, DeviceID: devices[name].DatabaseID, Status: status, UpdatedAt: time.Now(), ErrorInfo: sql.NullString{String: "unimplemented: " + name, Valid: status == sqlc.DeviceCommandStatusEnumFAILED}}))
+			}
+		}
+	}
+	command(sqlc.DeviceCommandStatusEnumFAILED, "failed", "sent again", "confirmed")
+	command(sqlc.DeviceCommandStatusEnumSUCCESS, "succeeded")
+	command("", "sent again")
+	_, err = fixture.DB.ExecContext(ctx, `UPDATE curtailment_target SET state = 'confirmed' WHERE device_identifier = $1`, devices["confirmed"].ID)
+	require.NoError(t, err)
+
+	failures, err := store.ListFailedCurtailmentCommands(ctx, event.ID)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{devices["failed"].ID: "unimplemented: failed"}, failures)
 }

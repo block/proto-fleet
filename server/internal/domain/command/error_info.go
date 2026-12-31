@@ -3,8 +3,10 @@ package command
 import (
 	"database/sql"
 	"errors"
+	"strings"
 	"unicode/utf8"
 
+	"connectrpc.com/connect"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 )
 
@@ -66,4 +68,12 @@ func sanitizedErrorInfo(err error) sql.NullString {
 		return boundedErrorInfo(msg)
 	}
 	return boundedErrorInfo(genericWorkerErrorMessage)
+}
+
+// ResultUnsupported reports a stored result of a device that does not support the
+// command, so a retry cannot succeed. sanitizedErrorInfo writes Fleet's own error
+// code first, and never text from the device.
+func ResultUnsupported(errorInfo string) bool {
+	code, _, _ := strings.Cut(errorInfo, ":")
+	return code == connect.CodeUnimplemented.String()
 }

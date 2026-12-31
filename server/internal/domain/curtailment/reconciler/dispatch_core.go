@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	"connectrpc.com/authn"
@@ -40,7 +41,28 @@ func (r *Reconciler) claimDispatchTargets(ctx context.Context, ev *models.Event,
 	return out, true
 }
 
+// failUnsupportedTargets ends the attempt of each device that does not support the
+// command. Command admission refuses most of them, but only a Fleet Node can ask the
+// firmware of its miners, so that answer comes after dispatch.
+func (r *Reconciler) failUnsupportedTargets(ctx context.Context, ev *models.Event, targets []*models.Target) {
+	store, ok := r.store.(interfaces.CurtailmentCommandResultStore)
+	if !ok || !slices.ContainsFunc(targets, func(target *models.Target) bool { return target.State == models.TargetStateDispatched }) {
+		return
+	}
+	failures, err := store.ListFailedCurtailmentCommands(ctx, ev.ID)
+	if err != nil {
+		slog.Error("curtailment reconciler: list failed commands", "event_id", ev.ID, "error", err)
+		return
+	}
+	for _, target := range targets {
+		if reason := failures[target.DeviceIdentifier]; target.State == models.TargetStateDispatched && command.ResultUnsupported(reason) {
+			r.recordDispatchedObservationFailure(ctx, ev, target, reason, models.TargetStateRestoreFailed)
+		}
+	}
+}
+
 func (r *Reconciler) confirmDispatchedTargets(ctx context.Context, ev *models.Event, targets []*models.Target, desired string) {
+	r.failUnsupportedTargets(ctx, ev, targets)
 	var ids []string
 	for _, target := range targets {
 		if target.State == models.TargetStateDispatched && (target.DesiredState == desired || (target.DesiredState == "" && desired == models.DesiredStateCurtailed)) {

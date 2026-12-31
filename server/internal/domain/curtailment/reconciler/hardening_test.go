@@ -279,6 +279,47 @@ func TestKnownUnsentCurtailFailuresCompleteWithoutUncurtail(t *testing.T) {
 	assert.False(t, target.CurtailPossiblySent)
 }
 
+// Fleet cannot ask the firmware of a miner that a Fleet Node owns, so the node
+// refuses the command after dispatch. The other miners must not wait for it.
+func TestUnsupportedAnswerAfterDispatchEndsTheAttempt(t *testing.T) {
+	const unsupported = "unimplemented: command not supported: [unsupported] pause"
+	store, dispatcher, event, target := hardeningFixture(models.EventStatePending)
+	event.ScopeType = models.ScopeTypeDeviceList
+	target.DeviceIdentifier = "node-miner"
+	now := time.Now()
+	driverName := "asicrs"
+	candidate := func(id string, power float64) *models.Candidate {
+		return &models.Candidate{DeviceIdentifier: id, DriverName: &driverName, DeviceStatus: "ACTIVE", PairingStatus: "PAIRED", LatestMetricsAt: &now, LatestPowerW: ptrFloat64(power), LatestHashRateHS: ptrFloat64(power)}
+	}
+	slow, rig := *target, *target
+	slow.DeviceIdentifier, rig.DeviceIdentifier = "slow-miner", "rig"
+	store.targetsByEventID[event.ID] = append(store.targetsByEventID[event.ID], &slow, &rig)
+	store.candidates = []*models.Candidate{candidate("node-miner", 3000), candidate("slow-miner", 3000), candidate("rig", 0)}
+	dispatcher.curtailHook = func([]string) {
+		store.failedCommands = map[string]string{"node-miner": unsupported, "slow-miner": "unavailable: no route to host"}
+	}
+	reconciler := newReconcilerForTest(store, dispatcher)
+	reconciler.now = func() time.Time { return now }
+	for range 2 {
+		reconciler.runTick(context.Background())
+		now = now.Add(31 * time.Second)
+	}
+
+	require.NotNil(t, target.LastError)
+	assert.Equal(t, unsupported, *target.LastError)
+	assert.Equal(t, models.TargetStateRestoreFailed, target.State)
+	assert.Equal(t, int32(1), target.RetryCount)
+	assert.NotEqual(t, models.TargetStateRestoreFailed, slow.State, "another failure can be temporary")
+	assert.Equal(t, models.TargetStateConfirmed, rig.State)
+
+	// The restore gets the same answer, so it must not hold the event open either.
+	store.candidates[0].LatestPowerW = ptrFloat64(0)
+	target.State, target.DesiredState, target.RetryCount = models.TargetStateDispatched, models.DesiredStateActive, 0
+	target.RestorePhase = &models.TargetPhaseSummary{Phase: models.TargetPhaseRestore}
+	reconciler.confirmDispatchedRestores(context.Background(), event, []*models.Target{target})
+	assert.Equal(t, models.TargetStateRestoreFailed, target.State)
+}
+
 // A miner that cannot curtail is often the oldest and least efficient, so it
 // leads the first wave. Its refusal must not hold back the miners behind it,
 // and facility fans must stay on while it still runs.

@@ -108,3 +108,15 @@ func (s *SQLCurtailmentStore) FailPendingCurtailTargets(ctx context.Context, eve
 	_, err := s.GetQueries(ctx).FailCurtailmentPendingDeadlineTargets(ctx, sqlc.FailCurtailmentPendingDeadlineTargetsParams{EventID: event.ID, OrgID: event.OrgID, Reason: sql.NullString{String: reason, Valid: true}, IncludeInFlight: includeInFlight})
 	return err
 }
+
+func (s *SQLCurtailmentStore) ListFailedCurtailmentCommands(ctx context.Context, eventID int64) (map[string]string, error) {
+	rows, err := s.GetQueries(ctx).ListFailedCurtailmentCommands(ctx, eventID)
+	if err != nil {
+		return nil, fleeterror.NewInternalErrorf("failed to list failed curtailment commands: %v", err)
+	}
+	failures := make(map[string]string, len(rows))
+	for _, row := range rows {
+		failures[row.DeviceIdentifier] = row.ErrorInfo
+	}
+	return failures, nil
+}
