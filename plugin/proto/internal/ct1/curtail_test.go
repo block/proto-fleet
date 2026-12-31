@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -21,6 +22,11 @@ type curtailFixture struct {
 	mdk.UnimplementedSystemServiceServer
 	mdk.UnimplementedMiningServiceServer
 	mdk.UnimplementedMiningGroupServiceServer
+	mdk.UnimplementedHashboardServiceServer
+	stopped       bool
+	peerBoardMAC  string // the only board that mines, if set
+	isolated      []*mdk.IsolatedBoard
+	isolationErr  error
 	capability    *mdk.MiningGroupCapability
 	capabilityErr error
 	suspendErr    error
@@ -37,11 +43,29 @@ func (f *curtailFixture) GetSystemInfo(context.Context, *mdk.GetSystemInfoReques
 }
 func (f *curtailFixture) StartMining(context.Context, *mdk.StartMiningRequest) (*mdk.StartMiningResponse, error) {
 	f.writes = append(f.writes, "start")
+	f.stopped = false
 	return &mdk.StartMiningResponse{}, nil
 }
 func (f *curtailFixture) StopMining(context.Context, *mdk.StopMiningRequest) (*mdk.StopMiningResponse, error) {
 	f.writes = append(f.writes, "stop")
+	f.stopped = true
 	return &mdk.StopMiningResponse{}, nil
+}
+func (f *curtailFixture) GetMiningStatus(context.Context, *mdk.GetMiningStatusRequest) (*mdk.GetMiningStatusResponse, error) {
+	return &mdk.GetMiningStatusResponse{Mining: !f.stopped}, nil
+}
+func (f *curtailFixture) GetContainerMap(context.Context, *mdk.GetContainerMapRequest) (*mdk.GetContainerMapResponse, error) {
+	board := &mdk.Hashboard{MiningState: mdk.MiningState_MINING_STATE_MINING, Source: mdk.HashboardSource_HASHBOARD_SOURCE_LOCAL}
+	if f.peerBoardMAC != "" {
+		board.MacAddress, board.Source = f.peerBoardMAC, mdk.HashboardSource_HASHBOARD_SOURCE_REMOTE
+	}
+	if f.stopped {
+		board.MiningState = mdk.MiningState_MINING_STATE_IDLE
+	}
+	return &mdk.GetContainerMapResponse{ContainerMap: &mdk.ContainerMap{Tanks: []*mdk.Tank{{Id: 1, Modules: []*mdk.Module{{Id: 1, Slots: []*mdk.Slot{{Occupied: true, Hashboard: board}}}}}}}}, nil
+}
+func (f *curtailFixture) ListIsolation(context.Context, *mdk.ListIsolationRequest) (*mdk.ListIsolationResponse, error) {
+	return &mdk.ListIsolationResponse{Boards: f.isolated}, f.isolationErr
 }
 func (f *curtailFixture) GetMiningGroupCapability(context.Context, *mdk.GetMiningGroupCapabilityRequest) (*mdk.GetMiningGroupCapabilityResponse, error) {
 	return &mdk.GetMiningGroupCapabilityResponse{Capability: f.capability}, f.capabilityErr
@@ -76,6 +100,7 @@ func newCurtailFixture(t *testing.T, capability *mdk.MiningGroupCapability) (*De
 	mdk.RegisterSystemServiceServer(server, f)
 	mdk.RegisterMiningServiceServer(server, f)
 	mdk.RegisterMiningGroupServiceServer(server, f)
+	mdk.RegisterHashboardServiceServer(server, f)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	host, portText, err := net.SplitHostPort(listener.Addr().String())
@@ -108,8 +133,9 @@ func TestCurtailUsesContainerStartAndStopWithoutMiningGroups(t *testing.T) {
 // StopMining reaches only the default group here, so client boards would run.
 func TestCurtailSuspendsEveryMiningGroupOnce(t *testing.T) {
 	d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{Enabled: true, StateRevision: 7})
-	for range 3 {
-		require.NoError(t, d.Curtail(t.Context(), fullCurtailment))
+	require.NoError(t, d.Curtail(t.Context(), fullCurtailment))
+	for range 2 {
+		requireAlreadyStopped(t, d.Curtail(t.Context(), fullCurtailment))
 	}
 	for range 3 {
 		require.NoError(t, d.Uncurtail(t.Context(), sdk.UncurtailRequest{}))
@@ -119,8 +145,47 @@ func TestCurtailSuspendsEveryMiningGroupOnce(t *testing.T) {
 	require.Len(t, f.keys, 2, "each change needs its own idempotency key")
 }
 
+// Fleet reads this answer as evidence that the command did not stop the container.
+func requireAlreadyStopped(t *testing.T, err error) {
+	t.Helper()
+	require.ErrorContains(t, err, "already stopped")
+	require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "the command queue must not repeat the command")
+}
+
+// Fleet can select a container that an operator stopped a moment ago. If the driver
+// hid that, the end of the event would start the container.
+func TestCurtailRefusesAContainerThatIsAlreadyStopped(t *testing.T) {
+	const peer = "02:c1:00:00:00:02"
+	unavailable := status.Error(codes.Unavailable, "peer read failed")
+	for name, tc := range map[string]struct {
+		setUp func(*curtailFixture)
+		want  string
+	}{
+		"no board mines":                     {func(f *curtailFixture) { f.stopped = true }, "already stopped"},
+		"only an isolated board mines":       {func(f *curtailFixture) { f.peerBoardMAC, f.isolated = peer, []*mdk.IsolatedBoard{{MacAddress: peer}} }, "already stopped"},
+		"the isolation list is unavailable":  {func(f *curtailFixture) { f.peerBoardMAC, f.isolationErr = peer, unavailable }, "read isolation list"},
+		"another board mines":                {func(f *curtailFixture) { f.peerBoardMAC = peer }, ""},
+		"the list is not necessary to check": {func(f *curtailFixture) { f.isolationErr = unavailable }, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{})
+			tc.setUp(f)
+			err := d.Curtail(t.Context(), fullCurtailment)
+			if tc.want == "" {
+				require.NoError(t, err)
+				require.Equal(t, []string{"stop"}, f.writes)
+				return
+			}
+			require.ErrorContains(t, err, tc.want)
+			require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+			require.Empty(t, f.writes)
+		})
+	}
+}
+
 // An older controller can fail to end a suspension, so the plugin must not start
-// one. It must still end one, and it must accept a container that is suspended.
+// one. It must still end one.
 func TestCurtailNeverSuspendsAnOlderController(t *testing.T) {
 	d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{Enabled: true, StateRevision: 7})
 	f.version = "0.2.35"
@@ -133,7 +198,7 @@ func TestCurtailNeverSuspendsAnOlderController(t *testing.T) {
 	require.Empty(t, f.writes)
 
 	f.capability.Suspended = true
-	require.NoError(t, d.Curtail(t.Context(), fullCurtailment))
+	requireAlreadyStopped(t, d.Curtail(t.Context(), fullCurtailment))
 	require.NoError(t, d.Uncurtail(t.Context(), sdk.UncurtailRequest{}))
 	require.Equal(t, []string{"resume"}, f.writes)
 
@@ -215,34 +280,52 @@ func TestResumeEndsOnlyASuspension(t *testing.T) {
 }
 
 // The controller counts a board under individual test as mining. An operator who
-// stopped the container must not find it started by the end of an event. A read
-// that fails must not have that result either.
+// stopped the container must not find it started by the end of an event. If the
+// isolation list is unavailable, the board counts: a restore could not be confirmed
+// otherwise, and the stop command checks again. An isolated board without a fresh
+// hashrate also counts: the server reads a stop without a hashrate as proof that no
+// board mines, and confirms it at any power.
 func TestAStoppedContainerIsNotActive(t *testing.T) {
-	const peerMAC = "02:c1:00:00:00:02"
-	board := func(state string, isolated bool) string {
-		return fmt.Sprintf(`{"occupied":true,"hashboard":{"serial":"%s-%t","source":"HASHBOARD_SOURCE_LOCAL","miningState":"MINING_STATE_%s","isolated":%t}}`, state, isolated, state, isolated)
+	const peerMAC, noReading = "02:c1:00:00:00:02", "null"
+	reading := func(age time.Duration) string {
+		return fmt.Sprintf(`{"timestamp":%q,"hashrate":200}`, time.Now().Add(-age).UTC().Format(time.RFC3339Nano))
 	}
+	board := func(state string, isolated bool, health string) string {
+		return fmt.Sprintf(`{"serial":"%s-%t","source":"HASHBOARD_SOURCE_LOCAL","miningState":"MINING_STATE_%s","isolated":%t,"health":%s}`, state, isolated, state, isolated, health)
+	}
+	idle, mines, isolated := board("IDLE", false, noReading), board("MINING", false, reading(0)), board("MINING", true, reading(0))
 	// The map does not report isolation for a board of the other controller.
-	peerBoard := fmt.Sprintf(`{"occupied":true,"hashboard":{"macAddress":%q,"source":"HASHBOARD_SOURCE_REMOTE","miningState":"MINING_STATE_MINING"}}`, peerMAC)
+	peer := func(health string) string {
+		return fmt.Sprintf(`{"macAddress":%q,"source":"HASHBOARD_SOURCE_REMOTE","miningState":"MINING_STATE_MINING","health":%s}`, peerMAC, health)
+	}
 	peerIsolated := fmt.Sprintf(`{"boards":[{"macAddress":%q}]}`, peerMAC)
-	const mining, unavailable = `{"mining":true}`, ""
+	const mining, stopped, unavailable = `{"mining":true}`, `{"mining":false}`, ""
 	for name, tc := range map[string]struct {
-		slots             []string
+		boards            []string
 		status, isolation string
 		active            bool
 	}{
-		"only an isolated board mines":           {[]string{board("IDLE", false), board("MINING", true)}, mining, unavailable, false},
-		"another board mines":                    {[]string{board("MINING", false), board("MINING", true)}, mining, unavailable, true},
-		"no board state supports it yet":         {[]string{board("IDLE", false)}, mining, unavailable, true},
-		"only an isolated board of a peer mines": {[]string{board("IDLE", false), peerBoard}, mining, peerIsolated, false},
-		"a board of a peer mines":                {[]string{board("IDLE", false), peerBoard}, mining, `{"boards":[]}`, true},
-		"a board of each controller mines":       {[]string{board("MINING", false), peerBoard}, mining, peerIsolated, true},
-		"the isolation list is unavailable":      {[]string{board("IDLE", false), peerBoard}, mining, unavailable, false},
-		"no status, and no board mines":          {[]string{board("IDLE", false)}, unavailable, unavailable, false},
-		"no status, and an isolated board mines": {[]string{board("IDLE", false), board("MINING", true)}, unavailable, unavailable, false},
-		"no status, and another board mines":     {[]string{board("MINING", false)}, unavailable, unavailable, true},
+		"no board mines":                              {[]string{idle}, stopped, unavailable, false},
+		"only an isolated board mines":                {[]string{idle, isolated}, mining, unavailable, false},
+		"the isolated board has no reading":           {[]string{idle, board("MINING", true, noReading)}, mining, unavailable, true},
+		"the isolated board has an old reading":       {[]string{idle, board("MINING", true, reading(healthMaxAge))}, mining, unavailable, true},
+		"another board mines":                         {[]string{mines, isolated}, mining, unavailable, true},
+		"no board state supports it yet":              {[]string{idle}, mining, unavailable, true},
+		"only an isolated board of a peer mines":      {[]string{idle, peer(reading(0))}, mining, peerIsolated, false},
+		"the isolated board of a peer has no reading": {[]string{idle, peer(noReading)}, mining, peerIsolated, true},
+		"a board of a peer mines":                     {[]string{idle, peer(reading(0))}, mining, `{"boards":[]}`, true},
+		"a board of each controller mines":            {[]string{mines, peer(reading(0))}, mining, peerIsolated, true},
+		"the isolation list is unavailable":           {[]string{idle, peer(reading(0))}, mining, unavailable, true},
+		"no status, and no board mines":               {[]string{idle}, unavailable, unavailable, false},
+		"no status, and an isolated board mines":      {[]string{idle, isolated}, unavailable, unavailable, false},
+		"no status or reading, isolated board mines":  {[]string{idle, board("MINING", true, noReading)}, unavailable, unavailable, true},
+		"no status, and another board mines":          {[]string{mines}, unavailable, unavailable, true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			var slots []string
+			for i, board := range tc.boards {
+				slots = append(slots, fmt.Sprintf(`{"occupied":true,"configuredLocation":{"hashboardPosition":%d},"hashboard":%s}`, i+1, board))
+			}
 			client := fixtureClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				answer := func(body string) {
 					if body == unavailable {
@@ -252,7 +335,7 @@ func TestAStoppedContainerIsNotActive(t *testing.T) {
 				}
 				switch r.URL.Path {
 				case "/api/v2/container/map":
-					_, _ = fmt.Fprintf(w, `{"containerMap":{"tanks":[{"id":1,"modules":[{"id":1,"slots":[%s]}]}]}}`, strings.Join(tc.slots, ","))
+					_, _ = fmt.Fprintf(w, `{"containerMap":{"tanks":[{"id":1,"modules":[{"id":1,"slots":[%s]}]}]}}`, strings.Join(slots, ","))
 				case "/api/v2/mining/status":
 					answer(tc.status)
 				case "/api/v2/mining/isolation":

@@ -1214,6 +1214,12 @@ func (q *retryingQuerier) ClearRackSlotPosition(ctx context.Context, arg ClearRa
 	})
 }
 
+func (q *retryingQuerier) ClearRefusedContainerCurtails(ctx context.Context, arg ClearRefusedContainerCurtailsParams) error {
+	return q.retrier.RetryQuery(ctx, "ClearRefusedContainerCurtails", func() error {
+		return q.next.ClearRefusedContainerCurtails(ctx, arg)
+	})
+}
+
 func (q *retryingQuerier) ClearReleaseChannelFirmware(ctx context.Context, arg ClearReleaseChannelFirmwareParams) (ReleaseChannelFirmware, error) {
 	var result ReleaseChannelFirmware
 	err := q.retrier.RetryQuery(ctx, "ClearReleaseChannelFirmware", func() error {

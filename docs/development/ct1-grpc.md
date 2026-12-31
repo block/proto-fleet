@@ -920,9 +920,15 @@ mining-group mode before each curtail or restore command.
 | Disabled | `StopMining`. Isolated boards continue. | `StartMining` |
 | Enabled | `SetContainerMiningSuspended`. All groups and isolated boards stop. | The same call ends the suspension. Each group keeps its own mining state. |
 
-If the plugin cannot read the mode, it sends no command. A repeated command does
-not send a second suspension write, because each accepted write advances the state
+If the plugin cannot read the mode, it sends no command. A repeated restore does not
+send a second suspension write, because each accepted write advances the state
 revision of the controller.
+
+Before a stop, the plugin reads the live state. Fleet selects containers from
+readings that can be a minute old, and an operator can stop one after the last
+reading. If the container is already stopped or suspended, the plugin refuses the
+command. Fleet uses this refusal as evidence that the event did not stop the
+container, so the end of the event does not start it.
 
 While mining groups are disabled, the restore starts each board that is not
 isolated. This includes a tank or a module that an operator stopped before the
@@ -935,13 +941,16 @@ the default mining group to start the container.
 
 While an event locks a container, Fleet refuses operator commands for it. This
 includes the start, stop, isolation and run-in controls of the embedded ProtoOS
-view.
+view. If Fleet gives up on a stop that can have reached the container, these controls
+stay locked until the restore.
 
 Fleet does not stop a container that it cannot start again. The event target fails
-immediately and shows the reason in these conditions:
+immediately and records the reason in these conditions:
 
 - A Fleet Node owns the controller, and the node protocol is older than V25. A
   restore requires only V24.
+- The Fleet Node has a standby that can take over, and the protocol of the standby is
+  older than V24.
 - Mining groups are enabled, and the controller software is older than 0.2.36.
   With an older version, one board that goes offline during the event prevents the
   start of the container.
@@ -950,18 +959,22 @@ Fleet reads the mining-group mode about once per minute. Thus the plugin checks 
 live mode and software version again before it suspends a container. If the container
 has two controllers, the plugin checks both, because the second one can be primary
 when the event ends. A second controller that does not answer does not prevent the
-stop. If the plugin refuses, the container continues to mine, and Fleet tries again
-with a newer mode.
+stop. If a version is too old, the plugin refuses the command and the event target
+fails. The container continues to mine, and its operator can control it.
 
 The controller reports a container as mining while an isolated board mines. If only
 isolated boards mine, the plugin reports the container as stopped. Thus an event
-does not select, and does not start, a container that an operator stopped. Two more
+does not select, and does not start, a container that an operator stopped. Three more
 rules prevent an incorrect answer:
 
 - The board map never shows a board of the second controller as isolated. If no
   other board mines, the plugin reads the isolation list that both controllers
-  share. If it cannot read the list, it reports the container as stopped.
+  share. If it cannot read the list, it reports that the boards mine. An event can
+  then select the container, but the plugin sends no stop until it can read the list.
 - If the plugin cannot read the mining status, the board map decides.
+- If isolated boards mine without a hashrate from the last two minutes, the plugin
+  reports that the boards mine. A stop without a hashrate tells Fleet that no board
+  mines, and Fleet then confirms the stop at any power.
 
 ## Allocation and mining-group mode
 

@@ -40,14 +40,21 @@ LIMIT 1;
 -- name: ListActiveCurtailedDevicesByOrg :many
 -- Devices locked in a non-terminal event; excluded from candidates to
 -- enforce the per-device single-writer rule. A check of one device names it:
--- an event for the whole organization locks each device.
+-- an event for the whole organization locks each device. Such a check also
+-- reports a failed stop that may have reached the device. An operator must not
+-- start that device before Fleet restores it, but another event can select it.
 SELECT DISTINCT ct.device_identifier
 FROM curtailment_target ct
 JOIN curtailment_event ce ON ce.id = ct.curtailment_event_id
 WHERE ce.org_id = sqlc.arg('org_id')
     AND (sqlc.narg('device_identifier')::text IS NULL OR ct.device_identifier = sqlc.narg('device_identifier')::text)
     AND ce.state IN ('pending', 'active', 'restoring')
-    AND ct.state NOT IN ('resolved', 'restore_failed', 'released')
+    AND (ct.state NOT IN ('resolved', 'restore_failed', 'released')
+         OR (sqlc.narg('device_identifier')::text IS NOT NULL
+             AND ct.state = 'restore_failed' AND ct.desired_state = 'curtailed'
+             AND (ct.curtail_dispatched_at IS NOT NULL
+                  OR ct.curtail_possibly_sent
+                  OR ct.restore_started_at IS NOT NULL)))
 UNION
 SELECT d.device_identifier
 FROM curtailment_event ce

@@ -3615,8 +3615,9 @@ export enum CommandProtocolVersion {
   V24 = 24,
 
   /**
-   * V25 reports a CT1 container as stopped if only isolated boards mine, and
-   * checks that the controllers can start a container before it curtails one.
+   * V25 reports a CT1 container as stopped if only isolated boards mine. It
+   * refuses to curtail a container that is already stopped, or that the
+   * controllers could fail to start again.
    *
    * @generated from enum value: COMMAND_PROTOCOL_VERSION_V25 = 25;
    */

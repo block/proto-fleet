@@ -261,8 +261,9 @@ const (
 	CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23 CommandProtocolVersion = 23
 	// V24 curtails, restores and resumes a CT1 container as one unit.
 	CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V24 CommandProtocolVersion = 24
-	// V25 reports a CT1 container as stopped if only isolated boards mine, and
-	// checks that the controllers can start a container before it curtails one.
+	// V25 reports a CT1 container as stopped if only isolated boards mine. It
+	// refuses to curtail a container that is already stopped, or that the
+	// controllers could fail to start again.
 	CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V25 CommandProtocolVersion = 25
 )
 

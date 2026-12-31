@@ -275,7 +275,7 @@ func (q *Queries) ListBoardIdentifyTargets(ctx context.Context, arg ListBoardIde
 }
 
 const listContainerCurtailReadiness = `-- name: ListContainerCurtailReadiness :many
-SELECT d.device_identifier, fn.id AS fleet_node_id,
+SELECT d.device_identifier, fn.id AS fleet_node_id, ha.standby_node_id,
        COALESCE(dd.firmware_version, '')::text AS controller_version,
        COALESCE((mg.observed->>'enabled')::boolean, FALSE)::boolean AS mining_groups_enabled
 FROM device d
@@ -284,6 +284,7 @@ LEFT JOIN container_mining_group_state mg ON mg.device_id = d.id AND mg.organiza
 LEFT JOIN fleet_node_device fnd ON fnd.device_id = d.id AND fnd.org_id = d.org_id
 LEFT JOIN fleet_node_live fn ON fn.id = fnd.fleet_node_id AND fn.org_id = fnd.org_id
   AND fn.deleted_at IS NULL AND fn.enrollment_status = 'CONFIRMED'
+LEFT JOIN fleet_node_ha_pair ha ON ha.active_node_id = fn.id AND ha.org_id = fn.org_id AND ha.standby_ready
 WHERE d.org_id = $1 AND d.deleted_at IS NULL
   AND dd.deleted_at IS NULL AND dd.device_class = 2
   AND d.device_identifier = ANY($2::text[])
@@ -297,12 +298,14 @@ type ListContainerCurtailReadinessParams struct {
 type ListContainerCurtailReadinessRow struct {
 	DeviceIdentifier    string
 	FleetNodeID         sql.NullInt64
+	StandbyNodeID       sql.NullInt64
 	ControllerVersion   string
 	MiningGroupsEnabled bool
 }
 
 // The node route, the controller version and the mining-group mode decide if
-// Fleet can stop a container and reliably start it again.
+// Fleet can stop a container and reliably start it again. A ready standby can own the
+// container when the event ends.
 func (q *Queries) ListContainerCurtailReadiness(ctx context.Context, arg ListContainerCurtailReadinessParams) ([]ListContainerCurtailReadinessRow, error) {
 	rows, err := q.query(ctx, q.listContainerCurtailReadinessStmt, listContainerCurtailReadiness, arg.OrgID, pq.Array(arg.DeviceIdentifiers))
 	if err != nil {
@@ -315,6 +318,7 @@ func (q *Queries) ListContainerCurtailReadiness(ctx context.Context, arg ListCon
 		if err := rows.Scan(
 			&i.DeviceIdentifier,
 			&i.FleetNodeID,
+			&i.StandbyNodeID,
 			&i.ControllerVersion,
 			&i.MiningGroupsEnabled,
 		); err != nil {

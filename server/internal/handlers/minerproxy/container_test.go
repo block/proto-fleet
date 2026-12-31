@@ -123,9 +123,20 @@ func TestContainerProxyRefusesMiningChangesDuringCurtailment(t *testing.T) {
 	require.Equal(t, http.StatusOK, send(http.MethodGet, "mining/status").Code)
 	require.Equal(t, http.StatusOK, send(http.MethodPut, "mining/target-power").Code)
 
-	_, err = database.DB.ExecContext(t.Context(), `UPDATE curtailment_target SET state='resolved' WHERE curtailment_event_id=$1`, eventID)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, send(http.MethodPost, "mining/start").Code)
+	// Fleet can give up on a stop that worked. The restore still follows.
+	for _, target := range []struct {
+		state string
+		sent  bool
+		want  int
+	}{
+		{"restore_failed", true, http.StatusPreconditionFailed},
+		{"restore_failed", false, http.StatusOK},
+		{"resolved", true, http.StatusOK},
+	} {
+		_, err = database.DB.ExecContext(t.Context(), `UPDATE curtailment_target SET state=$2,curtail_dispatched_at=CASE WHEN $3::boolean THEN now() END WHERE curtailment_event_id=$1`, eventID, target.state, target.sent)
+		require.NoError(t, err)
+		require.Equal(t, target.want, send(http.MethodPost, "mining/start").Code, "%+v", target)
+	}
 }
 
 // Routes that the embedded ProtoOS view sends through the proxy reach the controller.

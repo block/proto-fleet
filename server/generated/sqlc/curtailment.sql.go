@@ -1980,7 +1980,12 @@ JOIN curtailment_event ce ON ce.id = ct.curtailment_event_id
 WHERE ce.org_id = $1
     AND ($2::text IS NULL OR ct.device_identifier = $2::text)
     AND ce.state IN ('pending', 'active', 'restoring')
-    AND ct.state NOT IN ('resolved', 'restore_failed', 'released')
+    AND (ct.state NOT IN ('resolved', 'restore_failed', 'released')
+         OR ($2::text IS NOT NULL
+             AND ct.state = 'restore_failed' AND ct.desired_state = 'curtailed'
+             AND (ct.curtail_dispatched_at IS NOT NULL
+                  OR ct.curtail_possibly_sent
+                  OR ct.restore_started_at IS NOT NULL)))
 UNION
 SELECT d.device_identifier
 FROM curtailment_event ce
@@ -2119,7 +2124,9 @@ type ListActiveCurtailedDevicesByOrgParams struct {
 
 // Devices locked in a non-terminal event; excluded from candidates to
 // enforce the per-device single-writer rule. A check of one device names it:
-// an event for the whole organization locks each device.
+// an event for the whole organization locks each device. Such a check also
+// reports a failed stop that may have reached the device. An operator must not
+// start that device before Fleet restores it, but another event can select it.
 func (q *Queries) ListActiveCurtailedDevicesByOrg(ctx context.Context, arg ListActiveCurtailedDevicesByOrgParams) ([]string, error) {
 	rows, err := q.query(ctx, q.listActiveCurtailedDevicesByOrgStmt, listActiveCurtailedDevicesByOrg, arg.OrgID, arg.DeviceIdentifier)
 	if err != nil {

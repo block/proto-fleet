@@ -29,10 +29,6 @@ import (
 // admission, transport, the acknowledgement, and committing the journal.
 const reconciliationTimeout = 40 * time.Second
 
-// heldReadTimeout bounds the controller read of an operation that waits for a
-// curtailment event.
-const heldReadTimeout = 3 * time.Second
-
 const (
 	maxWorkflowTasks = 8
 	// Separate readiness capacity can serve multiple fleets while slow reads
@@ -251,12 +247,12 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			// This is the lock that also refuses operator commands. A mode change
 			// during an event would leave the restore nothing to resume, and a
 			// group start would run boards.
-			curtailed, err := q.ListActiveCurtailedDevicesByOrg(ctx, orgID)
+			curtailed, err := devicewrite.CurtailmentLocked(ctx, q, orgID, identifier)
 			if err != nil {
 				return err
 			}
-			if slices.Contains(curtailed, identifier) {
-				return s.holdForCurtailment(ctx, q, row)
+			if curtailed {
+				return s.block(ctx, q, row, curtailmentHoldMessage)
 			}
 			if row.OperationKind == operationMining {
 				return s.reconcileMining(ctx, q, row)
@@ -731,22 +727,6 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 		return err
 	}
 	return finishStep(ctx, q, row)
-}
-
-// holdForCurtailment also refreshes the saved state, because other refreshes skip
-// a waiting operation. After an aborted event, the container menu needs to know
-// that the container is suspended to offer the resume action. The event's own
-// commands wait for the locks of this pass, so the read must be short.
-func (s *Service) holdForCurtailment(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState) error {
-	readCtx, cancel := context.WithTimeout(ctx, heldReadTimeout)
-	defer cancel()
-	if observed, err := s.call(readCtx, row.DeviceID, sdk.MiningGroupRequest{Action: "observe"}); err == nil {
-		if row.Observed, err = encode(observed); err != nil {
-			return err
-		}
-		row.ObservedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
-	}
-	return s.block(ctx, q, row, curtailmentHoldMessage)
 }
 
 func (s *Service) block(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, message string) error {

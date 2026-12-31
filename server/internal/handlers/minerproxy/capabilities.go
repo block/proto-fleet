@@ -10,7 +10,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
-	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/handlers/middleware"
 )
 
@@ -148,18 +148,9 @@ func changesMining(method, proxyPath string) bool {
 }
 
 // refuseCurtailed applies the lock that also refuses operator commands. While
-// mining groups are disabled, the controller accepts a start during an event. This
-// check needs the binding locks, because the stop command of the event waits for
-// them too. Thus a request that waited cannot start the container after that stop.
+// mining groups are disabled, the controller accepts a start during an event.
 func refuseCurtailed(ctx context.Context, q sqlc.Querier, binding sqlc.GetProtoMinerProxyTargetRow) error {
-	curtailed, err := q.ListActiveCurtailedDevicesByOrg(ctx, binding.OrgID)
-	if err != nil {
-		return fleeterror.NewInternalErrorf("failed to list curtailed devices: %v", err)
-	}
-	if slices.Contains(curtailed, binding.DeviceIdentifier) {
-		return fleeterror.NewFailedPreconditionError("this container is part of an active curtailment event")
-	}
-	return nil
+	return devicewrite.RequireNoCurtailment(ctx, q, binding.OrgID, binding.DeviceIdentifier)
 }
 
 // capabilityPermissions includes dedicated Fleet commands and the proxy routes each capability unlocks.

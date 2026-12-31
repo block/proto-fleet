@@ -312,6 +312,22 @@ func TestUnsupportedAnswerAfterDispatchEndsTheAttempt(t *testing.T) {
 	assert.NotEqual(t, models.TargetStateRestoreFailed, slow.State, "another failure can be temporary")
 	assert.Equal(t, models.TargetStateConfirmed, rig.State)
 
+	assert.Equal(t, []string{"node-miner"}, store.clearedRefusals)
+
+	// Another process can confirm the target first. Then it is live, and it keeps
+	// the evidence that its restore needs.
+	stale := *target
+	stale.State, target.State, store.clearedRefusals = models.TargetStateDispatched, models.TargetStateConfirmed, nil
+	reconciler.failUnsupportedTargets(context.Background(), event, []*models.Target{&stale})
+	assert.Equal(t, models.TargetStateConfirmed, target.State)
+	assert.Empty(t, store.clearedRefusals)
+
+	// An active event also sends the command again, for example to a miner that started.
+	event.State, target.State, target.RetryCount = models.EventStateActive, models.TargetStateDispatched, 0
+	target.LastDispatchedAt = &now
+	reconciler.runTick(context.Background())
+	assert.Equal(t, models.TargetStateRestoreFailed, target.State)
+
 	// The restore gets the same answer, so it must not hold the event open either.
 	store.candidates[0].LatestPowerW = ptrFloat64(0)
 	target.State, target.DesiredState, target.RetryCount = models.TargetStateDispatched, models.DesiredStateActive, 0

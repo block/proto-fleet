@@ -54,10 +54,22 @@ func (r *Reconciler) failUnsupportedTargets(ctx context.Context, ev *models.Even
 		slog.Error("curtailment reconciler: list failed commands", "event_id", ev.ID, "error", err)
 		return
 	}
+	var ended []string
 	for _, target := range targets {
 		if reason := failures[target.DeviceIdentifier]; target.State == models.TargetStateDispatched && command.ResultUnsupported(reason) {
 			r.recordDispatchedObservationFailure(ctx, ev, target, reason, models.TargetStateRestoreFailed)
+			// Another process can confirm the target first. Then it is still live.
+			if target.State == models.TargetStateRestoreFailed {
+				ended = append(ended, target.DeviceIdentifier)
+			}
 		}
+	}
+	if len(ended) == 0 {
+		return
+	}
+	// A container that Fleet did not stop goes back to its operator now.
+	if err := store.ClearRefusedContainerCurtails(ctx, ev.ID, ended); err != nil {
+		slog.Error("curtailment reconciler: clear refused container stops", "event_id", ev.ID, "error", err)
 	}
 }
 
@@ -431,7 +443,8 @@ const (
 // isDeviceCurtailed is isCurtailed with the report of a container controller. A
 // stopped container in which no board hashes is curtailed at any power, because
 // pumps and fans run on. Isolated boards can mine on after a stop. Then power must
-// show how much load is left.
+// show how much load is left. The plugin reports a stop without a hashrate only if
+// no board mines.
 func isDeviceCurtailed(container, stopped bool, powerW, baselinePowerW, hashRateHS *float64, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
 	if stopped && (hashRateHS == nil || *hashRateHS <= 0) {
 		return true

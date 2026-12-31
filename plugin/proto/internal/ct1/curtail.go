@@ -46,6 +46,11 @@ func (d *Device) setCurtailed(ctx context.Context, curtailed bool) error {
 	if err != nil {
 		return err
 	}
+	if curtailed {
+		if err := checkNotStopped(ctx, c, capability); err != nil {
+			return err
+		}
+	}
 	if capability.GetEnabled() {
 		if !capability.GetSuspended() {
 			if !curtailed {
@@ -63,6 +68,27 @@ func (d *Device) setCurtailed(ctx context.Context, curtailed bool) error {
 		_, err = c.mining.StartMining(ctx, &mdk.StartMiningRequest{})
 	}
 	return err
+}
+
+// checkNotStopped refuses to stop a container that is already stopped. Fleet can
+// select it from readings that are a minute old, and an operator can have stopped it
+// since. The refusal is evidence that Fleet must not start it at the end of the event.
+func checkNotStopped(ctx context.Context, c *Client, capability *mdk.MiningGroupCapability) error {
+	stopped := capability.GetSuspended()
+	if !capability.GetEnabled() {
+		wire, err := c.boards.GetContainerMap(ctx, &mdk.GetContainerMapRequest{})
+		if err == nil {
+			mining, statusErr := c.mining.GetMiningStatus(ctx, &mdk.GetMiningStatusRequest{})
+			stopped, _, err = c.containerStopped(ctx, wire.GetContainerMap(), mining, statusErr)
+		}
+		if err != nil {
+			return sdk.WriteRefused(fmt.Errorf("read mining state: %w", err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
+		}
+	}
+	if stopped {
+		return sdk.WriteRefused(status.Error(codes.FailedPrecondition, "the container is already stopped"), sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
+	}
+	return nil
 }
 
 // resumeContainer ends a suspension only. It never changes a group's own mining

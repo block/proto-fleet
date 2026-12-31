@@ -351,6 +351,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.clearRackSlotPositionStmt, err = db.PrepareContext(ctx, clearRackSlotPosition); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearRackSlotPosition: %w", err)
 	}
+	if q.clearRefusedContainerCurtailsStmt, err = db.PrepareContext(ctx, clearRefusedContainerCurtails); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearRefusedContainerCurtails: %w", err)
+	}
 	if q.clearReleaseChannelFirmwareStmt, err = db.PrepareContext(ctx, clearReleaseChannelFirmware); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearReleaseChannelFirmware: %w", err)
 	}
@@ -4790,6 +4793,11 @@ func (q *Queries) Close() error {
 	if q.clearRackSlotPositionStmt != nil {
 		if cerr := q.clearRackSlotPositionStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing clearRackSlotPositionStmt: %w", cerr)
+		}
+	}
+	if q.clearRefusedContainerCurtailsStmt != nil {
+		if cerr := q.clearRefusedContainerCurtailsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearRefusedContainerCurtailsStmt: %w", cerr)
 		}
 	}
 	if q.clearReleaseChannelFirmwareStmt != nil {
@@ -11425,6 +11433,7 @@ type Queries struct {
 	clearPoolConfigurationDefaultStmt                           *sql.Stmt
 	clearRackPlacementForSoftDeleteStmt                         *sql.Stmt
 	clearRackSlotPositionStmt                                   *sql.Stmt
+	clearRefusedContainerCurtailsStmt                           *sql.Stmt
 	clearReleaseChannelFirmwareStmt                             *sql.Stmt
 	clearRolePermissionsStmt                                    *sql.Stmt
 	closeHashboardInstallationsStmt                             *sql.Stmt
@@ -12837,6 +12846,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		clearPoolConfigurationDefaultStmt:                           q.clearPoolConfigurationDefaultStmt,
 		clearRackPlacementForSoftDeleteStmt:                         q.clearRackPlacementForSoftDeleteStmt,
 		clearRackSlotPositionStmt:                                   q.clearRackSlotPositionStmt,
+		clearRefusedContainerCurtailsStmt:                           q.clearRefusedContainerCurtailsStmt,
 		clearReleaseChannelFirmwareStmt:                             q.clearReleaseChannelFirmwareStmt,
 		clearRolePermissionsStmt:                                    q.clearRolePermissionsStmt,
 		closeHashboardInstallationsStmt:                             q.closeHashboardInstallationsStmt,

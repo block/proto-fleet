@@ -3060,6 +3060,9 @@ func (s *SQLCurtailmentStore) BeginRestoreTransition(
 			return convertEventRow(updated), nil
 		}
 
+		if err := clearRefusedContainerCurtails(ctx, q, current.ID, nil); err != nil {
+			return nil, err
+		}
 		if _, err := q.ReleaseUndispatchedTargetsForRestore(ctx, sqlc.ReleaseUndispatchedTargetsForRestoreParams{
 			CurtailmentEventID:           current.ID,
 			KnownUnsentDeviceIdentifiers: params.KnownUnsentDeviceIdentifiers,
@@ -3692,6 +3695,9 @@ func (s *SQLCurtailmentStore) BeginCurtailmentTopologyTargetRestore(
 		}
 		if len(departed) == 0 {
 			return 0, nil
+		}
+		if err := clearRefusedContainerCurtails(ctx, q, event.ID, departed); err != nil {
+			return 0, err
 		}
 		return q.BeginCurtailmentTopologyTargetRestore(
 			ctx,

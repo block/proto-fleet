@@ -62,6 +62,10 @@ func (f *ContainerCurtailFilter) refusal(container sqlc.ListContainerCurtailRead
 		f.protocol.CommandProtocolUpgradeRequiredForDispatch(container.FleetNodeID.Int64, remotenode.ContainerCurtailCommandProtocolVersion) {
 		return "update the Fleet Node before the next event to curtail this container"
 	}
+	if container.StandbyNodeID.Valid && f.protocol != nil &&
+		f.protocol.CommandProtocolUpgradeRequiredForDispatch(container.StandbyNodeID.Int64, remotenode.ContainerRestoreCommandProtocolVersion) {
+		return "update the standby Fleet Node before the next event to curtail this container"
+	}
 	if container.MiningGroupsEnabled && sdk.ContainerGroupCurtailNeedsUpdate(container.ControllerVersion) {
 		return fmt.Sprintf("update the controller software to %s or later before the next event to curtail a container with mining groups", sdk.ContainerGroupCurtailMinVersion)
 	}

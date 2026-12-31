@@ -26,6 +26,8 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	minermodels "github.com/block/proto-fleet/server/internal/domain/miner/models"
 	"github.com/block/proto-fleet/server/internal/domain/plugins"
@@ -54,14 +56,17 @@ type stubMiner struct {
 	interfaces.Miner
 	orgID, siteID int64
 	curtailed     atomic.Bool
+	refusal       error
 }
 
 func (m *stubMiner) GetOrgID() int64                   { return m.orgID }
 func (m *stubMiner) GetSiteID() int64                  { return m.siteID }
 func (*stubMiner) GetID() minermodels.DeviceIdentifier { return stubbedRig }
 func (m *stubMiner) Curtail(context.Context, sdk.CurtailRequest) error {
-	m.curtailed.Store(true)
-	return nil
+	if m.refusal == nil {
+		m.curtailed.Store(true)
+	}
+	return m.refusal
 }
 func (m *stubMiner) Uncurtail(context.Context, sdk.UncurtailRequest) error {
 	m.curtailed.Store(false)
@@ -247,10 +252,20 @@ func (f *containerCurtailment) setStopped(id int64, stopped bool) {
 }
 
 func (f *containerCurtailment) start() *models.Event {
+	return f.startFor(curtailment.Scope{Type: models.ScopeTypeSite, SiteID: f.siteID})
+}
+
+// startDeviceList starts an event that locks only its targets, not the site.
+func (f *containerCurtailment) startDeviceList() *models.Event {
+	return f.startFor(curtailment.Scope{Type: models.ScopeTypeDeviceList, DeviceIdentifiers: []string{simulatedContainer, stubbedRig}})
+}
+
+func (f *containerCurtailment) startFor(scope curtailment.Scope) *models.Event {
 	f.t.Helper()
+	scope.SchemaVersion = curtailment.ScopeSchemaVersionCurrent
 	plan, err := f.service.Start(f.t.Context(), curtailment.StartRequest{
 		PreviewRequest: curtailment.PreviewRequest{OrgID: f.orgID, Mode: models.ModeFullFleet, Level: models.LevelFull, Priority: models.PriorityNormal,
-			Scope: curtailment.Scope{Type: models.ScopeTypeSite, SiteID: f.siteID, SchemaVersion: curtailment.ScopeSchemaVersionCurrent}},
+			Scope: scope},
 		Reason: "test", AllowUnbounded: true, SourceActorType: models.SourceActorUser, CreatedByUserID: f.userID,
 	})
 	require.NoError(f.t, err)
@@ -495,18 +510,70 @@ func TestCT1WithAnOldControllerIsNeverSuspended(t *testing.T) {
 	f.skipMode = true
 	_, err := f.conn.ExecContext(t.Context(), `DELETE FROM container_mining_group_state WHERE device_id=$1`, f.deviceID)
 	require.NoError(t, err)
-	event := f.start()
-	f.tick(event, 1, func(*models.Event, []*models.Target) bool { return true })
-	require.Equal(t, boards, f.boards())
-
-	f.skipMode = false
-	f.tick(event, 5, func(_ *models.Event, targets []*models.Target) bool {
+	event, sent := f.startDeviceList(), len(f.commandsSent())
+	f.tick(event, 2, func(_ *models.Event, targets []*models.Target) bool {
 		return slices.ContainsFunc(targets, func(target *models.Target) bool {
 			return target.State == models.TargetStateRestoreFailed && target.LastError != nil && strings.Contains(*target.LastError, "0.2.36")
 		})
 	})
 	require.Equal(t, boards, f.boards())
 	require.True(t, f.rig.curtailed.Load(), "the other miners must stop as usual")
+	require.Equal(t, []string{"Curtail FAILED"}, f.commandsSent()[sent:], "the refusal is final")
+	// Fleet did not stop the container, so the operator can.
+	require.NoError(t, f.operator(sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(false)}))
+	require.Equal(t, "ContainerMining SUCCESS", f.commandsSent()[sent+1])
+	stopped := f.boards()
+	f.stop(event)
+	require.Equal(t, stopped, f.boards())
+}
+
+// Fleet cannot ask the firmware of a miner that a Fleet Node owns. The node answers
+// after dispatch, and the event must not wait for this miner.
+func TestMinerThatANodeCannotStopFailsAtOnce(t *testing.T) {
+	f := newContainerCurtailment(t)
+	f.poll()
+	f.rig.refusal = devicewrite.UncertainDelivery(fleeterror.NewUnimplementedErrorf("command not supported: [unsupported] pause"))
+	event := f.startDeviceList()
+	f.tick(event, 3, func(latest *models.Event, _ []*models.Target) bool { return latest.State == models.EventStateActive })
+	targets, err := f.store.ListTargetsByEvent(t.Context(), f.orgID, event.EventUUID)
+	require.NoError(t, err)
+	states := map[string]string{}
+	for _, target := range targets {
+		states[target.DeviceIdentifier] = string(target.State)
+	}
+	require.Equal(t, map[string]string{simulatedContainer: "confirmed", stubbedRig: "restore_failed"}, states)
+}
+
+// The readings that select a container can be a minute old. An operator can stop it,
+// or suspend it on the controller, after the last one.
+func TestCT1StoppedJustBeforeTheEventStaysStopped(t *testing.T) {
+	for _, groups := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mining groups %t", groups), func(t *testing.T) {
+			f := newContainerCurtailment(t)
+			if groups {
+				f.enableGroups()
+			}
+			f.poll()
+			if groups {
+				client := mdk.NewMiningGroupServiceClient(f.controller)
+				capability, err := client.GetMiningGroupCapability(t.Context(), &mdk.GetMiningGroupCapabilityRequest{})
+				require.NoError(t, err)
+				_, err = client.SetContainerMiningSuspended(t.Context(), &mdk.SetContainerMiningSuspendedRequest{Suspended: true, ExpectedStateRevision: capability.Capability.StateRevision, IdempotencyKey: "operator"})
+				require.NoError(t, err)
+			} else {
+				_, err := mdk.NewMiningServiceClient(f.controller).StopMining(t.Context(), &mdk.StopMiningRequest{})
+				require.NoError(t, err)
+			}
+			event := f.start()
+			f.tick(event, 5, allConfirmed)
+			f.stop(event)
+			require.NotContains(t, f.boards(), "MINING_STATE_MINING", "the restore must not start a container that the event did not stop")
+			require.False(t, slices.ContainsFunc(f.commandsSent(), func(command string) bool { return strings.HasPrefix(command, "Uncurtail") }))
+			latest, err := f.store.GetEventByUUID(t.Context(), f.orgID, event.EventUUID)
+			require.NoError(t, err)
+			require.Equal(t, models.EventStateCompleted, latest.State)
+		})
+	}
 }
 
 // The controller reports a container as mining while an isolated board runs. If
@@ -548,9 +615,10 @@ func TestCT1WithManyIsolatedBoardsIsNotConfirmed(t *testing.T) {
 	_, err := mdk.NewMiningServiceClient(f.controller).SetIsolation(t.Context(), &mdk.SetIsolationRequest{Isolated: true, Scope: &mdk.BoardScope{Identifiers: macs[:len(macs)*3/4]}})
 	require.NoError(t, err)
 	before, boards := f.poll(), f.boards()
-	event := f.start()
+	event := f.startDeviceList()
 	// More stop commands cannot reach the isolated boards, so the attempt must end.
-	f.tick(event, isolatedBoardsStopAttempts+1, func(_ *models.Event, targets []*models.Target) bool {
+	// A pending event uses two passes for each attempt.
+	f.tick(event, 2*isolatedBoardsStopAttempts, func(_ *models.Event, targets []*models.Target) bool {
 		require.False(t, allConfirmed(nil, targets), "%.0f of %.0f kW remain", f.poll(), before)
 		return slices.ContainsFunc(targets, func(target *models.Target) bool {
 			return target.State == models.TargetStateRestoreFailed && target.LastError != nil && strings.Contains(*target.LastError, "isolated boards")
@@ -558,6 +626,12 @@ func TestCT1WithManyIsolatedBoardsIsNotConfirmed(t *testing.T) {
 	})
 	require.Len(t, f.commandsSent(), isolatedBoardsStopAttempts)
 	require.True(t, f.rig.curtailed.Load(), "the other miners must stop as usual")
+	// Fleet gave up, but its stop worked and the restore follows. Until then, an
+	// operator must not start the container.
+	stopped := f.boards()
+	require.NoError(t, f.operator(sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(true)}))
+	require.Equal(t, "ContainerMining FAILED", f.commandsSent()[isolatedBoardsStopAttempts])
+	require.Equal(t, stopped, f.boards())
 	f.stop(event)
 	require.Equal(t, boards, f.boards())
 }

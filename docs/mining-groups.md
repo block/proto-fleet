@@ -223,10 +223,13 @@ A full-fleet curtailment event stops all boards in a container, which includes t
 boards of clients. While an event locks the container, Fleet holds its mining-group
 operations and shows **Waiting for the curtailment event on this container to
 end**. Fleet continues them within five minutes after the event ends. A board
-transfer that the controller already accepted is not held. A request to enable
-mining groups fails if the hold is longer than five minutes. Try again after the
-event ends. If Fleet already asked the container to stop, the message tells you.
-The event does not start that container, so wake it after the event ends.
+transfer that the controller already accepted is not held.
+
+Fleet has five minutes to prepare the activation of mining groups. This time starts
+when you send the request, and it includes each hold. Thus a hold of less than five
+minutes can also make the request fail. Try again after the event ends. If Fleet
+already asked the container to stop, the message tells you. The event does not start
+that container, so wake it after the event ends.
 
 Before dispatch, Fleet saves the encrypted request and its idempotency key.
 After an upgrade, Fleet checks older shared pool steps that lack a record of

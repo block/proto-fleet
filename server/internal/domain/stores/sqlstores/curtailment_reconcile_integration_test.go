@@ -1,7 +1,11 @@
 package sqlstores_test
 
 import (
+	"cmp"
+	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -9,13 +13,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	collectionpb "github.com/block/proto-fleet/server/generated/grpc/collection/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/commandtype"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
+	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
 	"github.com/block/proto-fleet/server/internal/testutil"
 	"github.com/block/proto-fleet/server/migrations"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 // Retry history was the only send evidence before curtail_possibly_sent, so
@@ -456,4 +465,100 @@ func TestSQLCurtailmentStore_ListFailedCurtailmentCommandsReadsTheCurrentCommand
 	failures, err := store.ListFailedCurtailmentCommands(ctx, event.ID)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{devices["failed"].ID: "unimplemented: failed"}, failures)
+}
+
+// A wrong answer leaves a container off after the event, about 1 MW. Only stored
+// refusals of each command of this event can cancel its restore.
+func TestSQLCurtailmentStore_OnlyRefusedStopsCancelTheRestoreOfAContainer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database integration test in short mode")
+	}
+
+	fixture := testutil.NewDatabaseService(t, nil)
+	user := fixture.CreateSuperAdminUser()
+	ctx, q, store := t.Context(), sqlc.New(fixture.DB), sqlstores.NewSQLCurtailmentStore(fixture.DB)
+	groups := sqlstores.NewSQLCollectionStore(fixture.DB)
+	refused := sdk.WriteRefused(fleeterror.NewFailedPreconditionError("the container is already stopped"), sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
+	unanswered := errors.New("no stored answer")
+	cases := map[string]struct {
+		answers                []error // nil is an accepted stop
+		state                  models.TargetState
+		possiblySent, restored bool
+		cleared                bool
+	}{
+		"refused":                         {answers: []error{refused}, cleared: true},
+		"refused each time":               {answers: []error{refused, refused}, cleared: true},
+		"failed after a refusal":          {answers: []error{refused}, state: models.TargetStateRestoreFailed, cleared: true},
+		"stopped":                         {answers: []error{nil}},
+		"stopped, then refused":           {answers: []error{nil, refused}},
+		"lost reply, then refused":        {answers: []error{fleeterror.NewUnavailableErrorf("connection lost"), refused}},
+		"no answer yet":                   {answers: []error{refused, unanswered}},
+		"no command":                      {},
+		"a new command can be on its way": {answers: []error{refused}, state: models.TargetStateDispatching},
+		"possibly sent":                   {answers: []error{refused}, possiblySent: true},
+		"restored before":                 {answers: []error{refused}, restored: true},
+		"miner":                           {answers: []error{refused}},
+	}
+	run := func(t *testing.T, name string, departs bool) {
+		tc := cases[name]
+		t.Run(fmt.Sprintf("%s, departs %t", name, departs), func(t *testing.T) {
+			device := fixture.CreateDevice(user.OrganizationID, "proto")
+			if name != "miner" {
+				_, err := fixture.DB.ExecContext(ctx, `UPDATE discovered_device SET device_class = 2 WHERE id = (SELECT discovered_device_id FROM device WHERE id = $1)`, device.DatabaseID)
+				require.NoError(t, err)
+			}
+			params := curtailmentStoreTestEvent(user.OrganizationID, user.DatabaseID, uuid.New(), models.EventStateActive, "refused")
+			var groupID int64
+			if departs {
+				group, err := groups.CreateCollection(ctx, user.OrganizationID, collectionpb.CollectionType_COLLECTION_TYPE_GROUP, name, "")
+				require.NoError(t, err)
+				groupID = group.Id
+				params = curtailmentStoreClosedLoopFullFleetEvent(user.OrganizationID, user.DatabaseID, uuid.New(), models.ScopeTypeMixed, 0, "refused")
+				params.ScopeJSON = fmt.Appendf(nil, `{"scope_schema_version":1,"group_ids":[%d]}`, groupID)
+				_, err = groups.AddDevicesToCollection(ctx, user.OrganizationID, groupID, []string{device.ID})
+				require.NoError(t, err)
+			}
+			event, err := store.InsertEventWithTargets(ctx, params,
+				[]models.InsertTargetParams{curtailmentStoreTestTarget(device.ID, models.TargetStateConfirmed, models.DesiredStateCurtailed)})
+			require.NoError(t, err)
+			for _, answer := range tc.answers {
+				batch := uuid.NewString()
+				require.NoError(t, q.CreateQueueMessage(ctx, sqlc.CreateQueueMessageParams{CommandBatchLogUuid: batch, CommandType: "Curtail", DeviceID: device.DatabaseID, Status: sqlc.QueueStatusEnumPROCESSING}))
+				if errors.Is(answer, unanswered) {
+					continue
+				}
+				message := queue.Message{BatchLogUUID: batch, DeviceID: device.DatabaseID, OrgID: user.OrganizationID, CommandType: commandtype.Curtail}
+				require.NoError(t, fixture.DB.QueryRowContext(ctx, `SELECT id FROM queue_message WHERE command_batch_log_uuid = $1`, batch).Scan(&message.ID))
+				attempt, err := devicewrite.NewService(fixture.DB).BeginQueuedHost(ctx, message)
+				require.NoError(t, err)
+				_ = devicewrite.Dispatch(attempt.Context(ctx), func(context.Context) error { return answer })
+				require.NoError(t, attempt.Finish(ctx, answer))
+			}
+			_, err = fixture.DB.ExecContext(ctx, `
+				UPDATE curtailment_target
+				SET curtail_dispatched_at=now(),last_dispatched_at=now(),state=$2,curtail_possibly_sent=$3,
+				    restore_started_at=CASE WHEN $4::boolean THEN now() END
+				WHERE curtailment_event_id=$1`, event.ID, cmp.Or(tc.state, models.TargetStateConfirmed), tc.possiblySent, tc.restored)
+			require.NoError(t, err)
+
+			persisted, err := store.GetEventByUUID(ctx, user.OrganizationID, event.EventUUID)
+			require.NoError(t, err)
+			if departs {
+				_, err = groups.RemoveAllDevicesFromCollection(ctx, user.OrganizationID, groupID)
+				require.NoError(t, err)
+				_, err = store.BeginCurtailmentTopologyTargetRestore(ctx, persisted, []string{device.ID})
+			} else {
+				_, err = store.BeginRestoreTransition(ctx, user.OrganizationID, event.EventUUID, interfaces.BeginRestoreTransitionParams{})
+			}
+			require.NoError(t, err)
+			targets, err := store.ListTargetsByEvent(ctx, user.OrganizationID, event.EventUUID)
+			require.NoError(t, err)
+			require.Len(t, targets, 1)
+			assert.Equal(t, !tc.cleared, targets[0].DesiredState == models.DesiredStateActive, "a restore is due: %+v", targets[0])
+		})
+	}
+	for name := range cases {
+		run(t, name, false)
+		run(t, name, true)
+	}
 }

@@ -74,6 +74,7 @@ type fakeStore struct {
 	topologyRestoreDevices  []string
 	topologyRestoreBlocked  bool
 	failedCommands          map[string]string
+	clearedRefusals         []string
 	bulkRefreshCalls        int
 	lastBulkRefreshUpdates  []interfaces.AllPairedReadinessUpdate
 	bulkRefreshErr          error
@@ -236,6 +237,11 @@ func (f *fakeStore) ClaimClosedLoopFullFleetTargets(
 
 func (f *fakeStore) ListFailedCurtailmentCommands(context.Context, int64) (map[string]string, error) {
 	return f.failedCommands, nil
+}
+
+func (f *fakeStore) ClearRefusedContainerCurtails(_ context.Context, _ int64, deviceIdentifiers []string) error {
+	f.clearedRefusals = append(f.clearedRefusals, deviceIdentifiers...)
+	return nil
 }
 
 func (f *fakeStore) BeginCurtailmentTopologyTargetRestore(

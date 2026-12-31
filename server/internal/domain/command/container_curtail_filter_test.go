@@ -12,6 +12,7 @@ import (
 
 func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 	const (
+		v23 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23
 		v24 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V24
 		v25 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V25
 	)
@@ -24,6 +25,8 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 		remote       bool
 		disconnected bool
 		node         gatewaypb.CommandProtocolVersion
+		standby      gatewaypb.CommandProtocolVersion
+		notReady     bool
 		refusal      string
 	}{
 		"direct":                            {version: "0.2.30"},
@@ -33,6 +36,9 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 		"current node":                      {remote: true, node: v25},
 		"older node":                        {remote: true, node: v24, refusal: "update the Fleet Node before the next event"},
 		"disconnected node stays retryable": {remote: true, disconnected: true},
+		"standby that can restore":          {remote: true, node: v25, standby: v24},
+		"standby that cannot restore":       {remote: true, node: v25, standby: v23, refusal: "update the standby Fleet Node before the next event"},
+		"standby that cannot take over":     {remote: true, node: v25, standby: v23, notReady: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			identifier, deviceID, _ := seedTankController(t, conn, dbs, user.OrganizationID)
@@ -45,6 +51,15 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 				node := bindTankControllerToFleetNode(t, conn, user.OrganizationID, deviceID)
 				if !tc.disconnected {
 					stream, err := registry.RegisterAuthenticated(node, "session", tc.node)
+					require.NoError(t, err)
+					defer stream.Unregister()
+				}
+				if tc.standby != 0 {
+					_, other, _ := seedTankController(t, conn, dbs, user.OrganizationID)
+					standby := bindTankControllerToFleetNode(t, conn, user.OrganizationID, other)
+					_, err := conn.ExecContext(t.Context(), `INSERT INTO fleet_node_ha_pair(org_id,active_node_id,standby_node_id,standby_ready) VALUES($1,$2,$3,$4)`, user.OrganizationID, node, standby, !tc.notReady)
+					require.NoError(t, err)
+					stream, err := registry.RegisterAuthenticated(standby, "standby", tc.standby)
 					require.NoError(t, err)
 					defer stream.Unregister()
 				}
