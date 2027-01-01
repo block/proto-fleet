@@ -11,7 +11,7 @@ const containers = [
 ];
 
 const meta = {
-  title: "Proto Fleet/Firmware/Release Channels/Container Selection",
+  title: "Proto Fleet/Containers/Container Selection",
   component: ContainerSelectionModal,
   args: {
     containers,

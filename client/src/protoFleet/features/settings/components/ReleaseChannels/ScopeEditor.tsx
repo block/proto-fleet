@@ -1,19 +1,19 @@
 import { type ReactElement, useEffect, useMemo, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 
-import ContainerSelectionModal from "./ContainerSelectionModal";
 import { mixedDeviceNouns, nounCountLabel } from "./rolloutStatus";
-import { applyPickerEdits, isScopeEmpty, scopeSummary, scopeValidationErrors } from "./scopeUtils";
+import { isScopeEmpty, scopeSummary, scopeValidationErrors } from "./scopeUtils";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   type PreviewReleaseChannelScopeResponse,
   type ReleaseChannelScope,
   ReleaseChannelScopeSchema,
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
-import { useContainers } from "@/protoFleet/api/useContainers";
+import { useContainerCatalog } from "@/protoFleet/api/useContainerCatalog";
 import TargetSelectButton, { getTargetButtonLabel } from "@/protoFleet/components/TargetSelectButton";
 import {
   BuildingSelectionModal,
+  ContainerSelectionModal,
   GroupSelectionModal,
   MinerSelectionModal,
   RackSelectionModal,
@@ -21,6 +21,7 @@ import {
 } from "@/protoFleet/components/TargetSelectionModal";
 
 import { useHasPermission } from "@/protoFleet/store";
+import { applyPickerEdits } from "@/protoFleet/utils/applyPickerEdits";
 import Button, { sizes, variants } from "@/shared/components/Button";
 
 const PREVIEW_DEBOUNCE_MS = 300;
@@ -67,30 +68,16 @@ const ScopeEditor = ({
   const canReadSites = useHasPermission("site:read");
   const canReadRacks = useHasPermission("rack:read");
   const canReadMiners = useHasPermission("miner:read");
-  const canReadFleet = useHasPermission("fleet:read");
-  // ListContainers returns a container only to callers holding all three.
-  const canReadContainers = canReadSites && canReadFleet && canReadMiners;
   const canSelectTargets = canReadSites || canReadRacks || canReadMiners;
   const [openModal, setOpenModal] = useState<SelectionKind | null>(null);
-  // Miners and containers share deviceIdentifiers; the catalog tells them
-  // apart. It loads with the editor so a selection made later is classified
-  // at once.
-  const containerCatalog = useContainers([], false, canReadContainers);
-  // The last catalog that loaded. A failed refresh keeps it, so an error never
-  // turns saved containers into miners for the miner picker to drop.
-  const [loadedContainers, setLoadedContainers] = useState<Container[]>();
-  if (
-    canReadContainers &&
-    !containerCatalog.loading &&
-    containerCatalog.error === undefined &&
-    containerCatalog.containers !== loadedContainers
-  ) {
-    setLoadedContainers(containerCatalog.containers);
-  }
-  const containers = canReadContainers ? loadedContainers : NO_CONTAINERS;
-  const catalogFailed = containers === undefined && containerCatalog.error !== undefined;
-  const catalogLoading = containers === undefined && !catalogFailed;
-  const containerIds = useMemo(() => new Set(containers?.map((container) => container.deviceIdentifier)), [containers]);
+  // Loads with the editor so a selection made later is classified at once.
+  const {
+    canRead: canReadContainers,
+    containers,
+    identifiers: containerIds,
+    loading: catalogLoading,
+    failed: catalogFailed,
+  } = useContainerCatalog();
   // A saved channel's identifiers cannot be split before a catalog has loaded.
   // Hold both selectors back, so a container is never shown as a miner or
   // handed to the miner picker. A new channel's identifiers were all picked

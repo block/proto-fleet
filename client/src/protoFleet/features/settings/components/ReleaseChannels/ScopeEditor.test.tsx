@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import ContainerSelectionModal from "./ContainerSelectionModal";
 import ScopeEditor from "./ScopeEditor";
 import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
@@ -14,6 +13,7 @@ import {
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import {
   BuildingSelectionModal,
+  ContainerSelectionModal,
   GroupSelectionModal,
   MinerSelectionModal,
   RackSelectionModal,
@@ -34,11 +34,6 @@ const { permissions, selections, useContainers } = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/protoFleet/api/useContainers", () => ({ useContainers }));
-vi.mock("./ContainerSelectionModal", () => ({
-  default: vi.fn(({ onSave }: { onSave: (identifiers: string[]) => void }) => (
-    <button onClick={() => onSave(selections.containerIdentifiers)}>Save containers</button>
-  )),
-}));
 vi.mock("@/protoFleet/store", () => ({ useHasPermission: (permission: string) => permissions.has(permission) }));
 // Placement dialogs fetch on mount. These stand-ins let us verify that a
 // closed or unauthorized picker is never mounted, before any data hook runs.
@@ -57,6 +52,9 @@ vi.mock("@/protoFleet/components/TargetSelectionModal", () => ({
   )),
   MinerSelectionModal: vi.fn(({ onSave }: { onSave: (selection: { selectedMinerIds: string[] }) => void }) => (
     <button onClick={() => onSave({ selectedMinerIds: selections.deviceIdentifiers })}>Save miners</button>
+  )),
+  ContainerSelectionModal: vi.fn(({ onSave }: { onSave: (identifiers: string[]) => void }) => (
+    <button onClick={() => onSave(selections.containerIdentifiers)}>Save containers</button>
   )),
 }));
 
