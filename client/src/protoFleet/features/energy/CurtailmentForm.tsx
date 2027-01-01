@@ -88,9 +88,13 @@ interface PreviewPaneProps {
   isPreviewLoading?: boolean;
 }
 
+interface PreviewState extends PreviewPaneProps {
+  isPreviewEmpty?: boolean;
+}
+
 interface PreviewStateOptions {
-  apiPreview: PreviewPaneProps;
-  controlledPreview?: PreviewPaneProps;
+  apiPreview: PreviewState;
+  controlledPreview?: PreviewState;
   isEditMode: boolean;
 }
 
@@ -319,6 +323,11 @@ function PreviewPane({
               {formatCountLabel(preview.unavailableMinerCount, "miner")} currently unavailable
             </div>
           ) : null}
+          {preview.containerNotes?.map((text) => (
+            <div key={text} className="text-300 text-text-primary-50">
+              {text}
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -380,7 +389,7 @@ function getTopologyApplyToTarget(label: "Buildings" | "Racks" | "Groups", ids: 
   };
 }
 
-function getPreviewState({ apiPreview, controlledPreview, isEditMode }: PreviewStateOptions): PreviewPaneProps {
+function getPreviewState({ apiPreview, controlledPreview, isEditMode }: PreviewStateOptions): PreviewState {
   if (isEditMode) {
     return controlledPreview ?? { preview: undefined, previewError: undefined, isPreviewLoading: false };
   }
@@ -388,14 +397,16 @@ function getPreviewState({ apiPreview, controlledPreview, isEditMode }: PreviewS
   return controlledPreview ?? apiPreview;
 }
 
-function responseProfilePreviewState(previewState: PreviewPaneProps): PreviewPaneProps {
+function responseProfilePreviewState(previewState: PreviewState): PreviewPaneProps {
   if (!previewState.previewError) {
     return previewState;
   }
 
   return {
     preview: undefined,
-    previewUnavailable: "Current fleet state is unavailable for preview.",
+    previewUnavailable: previewState.isPreviewEmpty
+      ? previewState.previewError
+      : "Current fleet state is unavailable for preview.",
     isPreviewLoading: previewState.isPreviewLoading,
   };
 }
@@ -563,6 +574,7 @@ export function CurtailmentForm({
         selectedMinerCount: preview.selectedMinerCount,
         facilityFanDeviceCount: preview.facilityFanDeviceCount,
         unavailableMinerCount: preview.unavailableMinerCount,
+        containerNotes: preview.containerNotes,
         targetKw: preview.targetKw,
         estimatedReductionKw: preview.estimatedReductionKw,
       })

@@ -54,6 +54,7 @@ type InsufficientLoadDetail struct {
 	ExcludedPairing        int32
 	ExcludedCooldown       int32
 	ExcludedCapabilityMiss int32
+	ExcludedContainers     int32
 	ExcludedActiveEvent    int32
 }
 

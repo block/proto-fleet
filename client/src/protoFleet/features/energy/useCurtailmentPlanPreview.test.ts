@@ -9,6 +9,7 @@ import {
   CurtailmentMode,
   FixedKwParamsSchema,
   PreviewCurtailmentPlanResponseSchema,
+  SkippedCandidateSchema,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
 import {
   buildPreviewCurtailmentPlanRequest,
@@ -690,10 +691,55 @@ describe("useCurtailmentPlanPreview", () => {
       expect(result.current).toEqual({
         preview: undefined,
         previewError: "No miners match this curtailment.",
+        isPreviewEmpty: true,
         isPreviewLoading: false,
       });
     });
     expect(mockHandleAuthErrors).not.toHaveBeenCalled();
+  });
+
+  it("tells which containers a preview leaves out, and why", async () => {
+    const response = fullFleetPreviewResponse(1);
+    const update = { reason: "container_not_ready", description: "the controller software needs an update" };
+    const skippedCandidates = [
+      ...["CT1-A", "CT1-B", "CT1-C", "CT1-D"].map((containerName) => ({ containerName, ...update })),
+      { containerName: "CT1-E", reason: "unreachable_residual_load" },
+      { containerName: "CT1-F", reason: "non_actionable_status" },
+      { containerName: "CT1-G", reason: "container_needs_full_shutdown" },
+      { deviceIdentifier: "rig", reason: "unreachable_residual_load" },
+    ].map((candidate) => create(SkippedCandidateSchema, candidate));
+    const unavailableContainers = [
+      { containerName: "CT1-H", reason: "offline" },
+      { containerName: "CT1-I", reason: "non_actionable_status" },
+    ].map((candidate) => create(SkippedCandidateSchema, candidate));
+    mockPreviewCurtailmentPlan.mockResolvedValueOnce({ ...response, skippedCandidates, unavailableContainers });
+
+    const { result, rerender } = renderPreviewHook();
+
+    await waitFor(() => {
+      expect(result.current.preview?.containerNotes).toEqual([
+        "CT1-H: offline",
+        "CT1-I: not ready",
+        "Excludes CT1-A, CT1-B, CT1-C and 1 more: the controller software needs an update",
+        "Excludes CT1-E: offline",
+        "Excludes CT1-F: already stopped",
+        "Excludes CT1-G: only a full shutdown stops containers",
+      ]);
+    });
+
+    // Nothing can stop, so the error must also block the start.
+    mockPreviewCurtailmentPlan.mockResolvedValueOnce({
+      ...response,
+      candidates: [],
+      skippedCandidates: skippedCandidates.slice(3, 5),
+    });
+    rerender({ values: { ...baseValues, targetKw: "41" } });
+    await waitFor(() => {
+      expect(result.current.previewError).toBe(
+        "No miners match this curtailment. Excludes CT1-D: the controller software needs an update. Excludes CT1-E: offline.",
+      );
+    });
+    expect(result.current.preview).toBeUndefined();
   });
 
   it("refreshes the preview while request values stay unchanged", async () => {

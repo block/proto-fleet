@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -133,6 +135,7 @@ type Service struct {
 	metrics                  Metrics
 	audit                    AuditLogger
 	fans                     FacilityFanController
+	containers               ContainerReadiness
 }
 
 // ServiceOption configures a Service at construction time.
@@ -156,6 +159,15 @@ func WithAuditLogger(a AuditLogger) ServiceOption {
 			s.audit = a
 		}
 	}
+}
+
+// ContainerReadiness finds the containers that command admission would refuse.
+type ContainerReadiness interface {
+	ContainerCurtailReadiness(ctx context.Context, orgID int64, deviceIdentifiers []string) (map[string]models.ContainerCurtailReadiness, error)
+}
+
+func WithContainerReadiness(readiness ContainerReadiness) ServiceOption {
+	return func(s *Service) { s.containers = readiness }
 }
 
 func WithFacilityFanController(controller FacilityFanController) ServiceOption {
@@ -197,7 +209,36 @@ func (s *Service) Preview(ctx context.Context, req PreviewRequest) (*Plan, error
 	if err != nil {
 		return nil, err
 	}
+	if err := s.previewContainers(ctx, req.OrgID, plan); err != nil {
+		return nil, err
+	}
 	return plan, nil
+}
+
+// previewContainers skips the containers that Fleet cannot curtail now. Start keeps them:
+// a failed target tells the operator during the event that the container still runs.
+func (s *Service) previewContainers(ctx context.Context, orgID int64, plan *Plan) error {
+	if s.containers == nil || len(plan.Containers) == 0 {
+		return nil
+	}
+	var err error
+	plan.Containers, err = s.containers.ContainerCurtailReadiness(ctx, orgID, slices.Collect(maps.Keys(plan.Containers)))
+	if err != nil {
+		return err
+	}
+	plan.Selected = slices.DeleteFunc(plan.Selected, func(device SelectedDevice) bool {
+		if plan.Containers[device.DeviceIdentifier].Refusal == "" || device.TargetState == models.TargetStateUnavailable {
+			return false
+		}
+		plan.Skipped = append(plan.Skipped, SkippedDevice{device.DeviceIdentifier, SkipContainerNotReady})
+		return true
+	})
+	plan.PolicyTargetCount = len(plan.Selected)
+	plan.EstimatedReductionKW = 0
+	for _, device := range plan.Selected {
+		plan.EstimatedReductionKW += device.PowerW / 1000
+	}
+	return nil
 }
 
 // Start runs Preview's selector pipeline and persists the event + targets.
@@ -1252,6 +1293,13 @@ func (s *Service) runSelector(ctx context.Context, req PreviewRequest) (*Plan, i
 		}
 	}
 
+	containers := make(map[string]models.ContainerCurtailReadiness)
+	for _, candidate := range candidates {
+		if candidate != nil && candidate.IsContainer {
+			containers[candidate.DeviceIdentifier] = models.ContainerCurtailReadiness{}
+		}
+	}
+
 	// All-paired policies intentionally own every paired-like miner in scope,
 	// including miners that were recently restored. Cooldown remains enforced
 	// for non-policy starts below.
@@ -1262,6 +1310,7 @@ func (s *Service) runSelector(ctx context.Context, req PreviewRequest) (*Plan, i
 			req.IncludeMaintenance && req.ForceIncludeMaintenance,
 			minPowerW,
 		)
+		plan.Containers = containers
 		return &plan, minPowerW, nil
 	}
 
@@ -1296,6 +1345,7 @@ func (s *Service) runSelector(ctx context.Context, req PreviewRequest) (*Plan, i
 	}
 
 	plan := BuildPlan(eligible, preFiltered, minPowerW, mode)
+	plan.Containers = containers
 	return &plan, minPowerW, nil
 }
 
@@ -1799,14 +1849,19 @@ func classifyCandidates(cands []*models.Candidate, opts classifyOpts) ([]Candida
 			summary.ExcludedPairing++
 			continue
 		}
-		// Capability gate: no driver → can't dispatch. A container is one load of
-		// about 1 MW, so a fixed-kW event does not use one. Do not ask the driver
+		// Capability gate: no driver → can't dispatch. Do not ask the driver
 		// what else it supports: a failed probe must not exclude a miner, and a
 		// miner that cannot curtail must stay selectable, because its failed
 		// target keeps facility fans on while it still runs.
-		if c.DriverName == nil || *c.DriverName == "" || (c.IsContainer && !opts.AllowContainers) {
+		if c.DriverName == nil || *c.DriverName == "" {
 			skipped = append(skipped, SkippedDevice{c.DeviceIdentifier, SkipCurtailFullUnsupported})
 			summary.ExcludedCapabilityMiss++
+			continue
+		}
+		// A container is one load of about 1 MW, so a fixed-kW event does not use one.
+		if c.IsContainer && !opts.AllowContainers {
+			skipped = append(skipped, SkippedDevice{c.DeviceIdentifier, SkipContainerNeedsFullShutdown})
+			summary.ExcludedContainers++
 			continue
 		}
 		switch c.DeviceStatus {

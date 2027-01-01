@@ -27,11 +27,14 @@ const (
 	SkipMaintenance              SkipReason = "maintenance"
 	SkipNonActionableStatus      SkipReason = "non_actionable_status"
 	SkipPairing                  SkipReason = "pairing"
-	// Candidates missing driver metadata, and containers in a fixed-kW event, are
-	// skipped with this reason.
+	// Candidates missing driver metadata are skipped with this reason.
 	SkipCurtailFullUnsupported SkipReason = "curtail_full_unsupported"
-	SkipCooldown               SkipReason = "cooldown"
-	SkipActiveEvent            SkipReason = "active_event"
+	// A fixed-kW event does not stop containers.
+	SkipContainerNeedsFullShutdown SkipReason = "container_needs_full_shutdown"
+	// Only a preview uses this reason. Command admission would refuse the container.
+	SkipContainerNotReady SkipReason = "container_not_ready"
+	SkipCooldown          SkipReason = "cooldown"
+	SkipActiveEvent       SkipReason = "active_event"
 )
 
 // CandidateInput is one device's pre-aggregated state at selection time.
@@ -63,7 +66,9 @@ type Plan struct {
 	// EstimatedRemainingPowerKW is the unselected eligible power_w sum,
 	// for the UI's "X kW selected, Y kW remaining" breakdown.
 	EstimatedRemainingPowerKW float64
-	Outcome                   modes.Outcome
+	// Containers has a key for each container in scope. Only Preview sets the values.
+	Containers map[string]models.ContainerCurtailReadiness
+	Outcome    modes.Outcome
 	// InsufficientLoadDetail is set only on OutcomeInsufficientLoad.
 	InsufficientLoadDetail *modes.InsufficientLoadDetail
 	// EventUUID is set by Service.Start after persisting; nil for Preview.

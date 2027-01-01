@@ -1,6 +1,7 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
 import {
+  formatCurtailmentDeviceNames,
   getActiveCurtailmentDisplayState,
   getCurtailmentEventEstimatedReductionKw,
   getCurtailmentEventLiveTargetCount,
@@ -38,8 +39,10 @@ import {
 import {
   CurtailmentSourceActorType,
   CurtailmentTargetPhase,
+  type PreviewCurtailmentPlanResponse,
   type CurtailmentEvent as ProtoCurtailmentEvent,
   CurtailmentMode as ProtoCurtailmentMode,
+  type SkippedCandidate,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
 import { getSiteDisplayName, type SiteNameById } from "@/protoFleet/api/siteNames";
 import { timestampToDate } from "@/protoFleet/utils/timestamp";
@@ -73,6 +76,13 @@ const unavailableReasonLabels: Record<string, string> = {
   unknown: "reason unknown",
   updating: "updating",
 };
+
+const skippedContainerReasonLabels: Record<string, string> = {
+  container_needs_full_shutdown: "only a full shutdown stops containers",
+  // A preview skips only inactive miners with this code.
+  non_actionable_status: "already stopped",
+};
+const maxContainerNames = 3;
 
 interface ObservedPowerSummary {
   observedReductionKw: number;
@@ -366,6 +376,38 @@ export function getCurtailmentFailures(event: ProtoCurtailmentEvent): Curtailmen
       deviceNames,
     })),
   };
+}
+
+// Many containers can have the same reason, for example an old controller version.
+function listContainersByReason(
+  candidates: SkippedCandidate[],
+  getReason: (candidate: SkippedCandidate) => string,
+): string[] {
+  const namesByReason = new Map<string, string[]>();
+  for (const candidate of candidates) {
+    if (candidate.containerName === "") continue;
+    const reason = getReason(candidate);
+    namesByReason.set(reason, [...(namesByReason.get(reason) ?? []), candidate.containerName]);
+  }
+  return Array.from(namesByReason, ([reason, names]) => {
+    const containers = formatCurtailmentDeviceNames(names.slice(0, maxContainerNames), names.length);
+    return `${containers}: ${reason}`;
+  });
+}
+
+// One container can use about 1 MW, so a preview names those that do not stop.
+export function describeContainersThatDoNotStop({
+  skippedCandidates,
+  unavailableContainers,
+}: PreviewCurtailmentPlanResponse): string[] {
+  // These come directly below the count of unavailable miners, which includes them.
+  const unavailable = listContainersByReason(unavailableContainers, ({ reason }) => getUnavailableReasonLabel(reason));
+  const skipped = listContainersByReason(
+    skippedCandidates,
+    ({ description, reason }) =>
+      description || (skippedContainerReasonLabels[reason] ?? getUnavailableReasonLabel(reason)),
+  );
+  return [...unavailable, ...skipped.map((text) => `Excludes ${text}`)];
 }
 
 export function mapActiveCurtailmentEvent(

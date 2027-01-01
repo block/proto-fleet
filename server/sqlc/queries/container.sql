@@ -12,6 +12,7 @@ WHERE d.org_id = sqlc.arg('org_id') AND d.deleted_at IS NULL
 -- Fleet can stop a container and reliably start it again. A ready standby can own the
 -- container when the event ends.
 SELECT d.device_identifier, fn.id AS fleet_node_id, ha.standby_node_id,
+       COALESCE(NULLIF(d.custom_name, ''), NULLIF(d.serial_number, ''), d.device_identifier)::text AS name,
        COALESCE(dd.firmware_version, '')::text AS controller_version,
        COALESCE((mg.observed->>'enabled')::boolean, FALSE)::boolean AS mining_groups_enabled
 FROM device d

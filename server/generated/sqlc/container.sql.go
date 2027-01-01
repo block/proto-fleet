@@ -276,6 +276,7 @@ func (q *Queries) ListBoardIdentifyTargets(ctx context.Context, arg ListBoardIde
 
 const listContainerCurtailReadiness = `-- name: ListContainerCurtailReadiness :many
 SELECT d.device_identifier, fn.id AS fleet_node_id, ha.standby_node_id,
+       COALESCE(NULLIF(d.custom_name, ''), NULLIF(d.serial_number, ''), d.device_identifier)::text AS name,
        COALESCE(dd.firmware_version, '')::text AS controller_version,
        COALESCE((mg.observed->>'enabled')::boolean, FALSE)::boolean AS mining_groups_enabled
 FROM device d
@@ -299,6 +300,7 @@ type ListContainerCurtailReadinessRow struct {
 	DeviceIdentifier    string
 	FleetNodeID         sql.NullInt64
 	StandbyNodeID       sql.NullInt64
+	Name                string
 	ControllerVersion   string
 	MiningGroupsEnabled bool
 }
@@ -319,6 +321,7 @@ func (q *Queries) ListContainerCurtailReadiness(ctx context.Context, arg ListCon
 			&i.DeviceIdentifier,
 			&i.FleetNodeID,
 			&i.StandbyNodeID,
+			&i.Name,
 			&i.ControllerVersion,
 			&i.MiningGroupsEnabled,
 		); err != nil {

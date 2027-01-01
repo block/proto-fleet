@@ -1,11 +1,13 @@
 package command_test
 
 import (
+	"strings"
 	"testing"
 
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	"github.com/stretchr/testify/require"
 )
@@ -17,7 +19,8 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 		v25 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V25
 	)
 	conn, dbs, user := setupRetentionTest(t)
-	registry := control.NewRegistry()
+	var protocolResults []bool
+	registry := control.NewRegistry().WithProtocolObserver(func(compatible bool) { protocolResults = append(protocolResults, compatible) })
 	filter := command.NewContainerCurtailFilter(conn, registry)
 	for name, tc := range map[string]struct {
 		groups       bool
@@ -41,8 +44,11 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 		"standby that cannot take over":     {remote: true, node: v25, standby: v23, notReady: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			protocolResults = nil
 			identifier, deviceID, _ := seedTankController(t, conn, dbs, user.OrganizationID)
 			_, err := conn.ExecContext(t.Context(), `UPDATE discovered_device SET firmware_version=$2 WHERE device_identifier=$1`, identifier, tc.version)
+			require.NoError(t, err)
+			_, err = conn.ExecContext(t.Context(), `UPDATE device SET custom_name='CT1 North' WHERE id=$1`, deviceID)
 			require.NoError(t, err)
 			_, err = conn.ExecContext(t.Context(), `INSERT INTO container_mining_group_state(device_id,organization_id,observed) VALUES($1,$2,jsonb_build_object('enabled',$3::boolean))
 				ON CONFLICT(device_id) DO UPDATE SET observed=EXCLUDED.observed`, deviceID, user.OrganizationID, tc.groups)
@@ -77,6 +83,12 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 				require.Equal(t, command.CurtailUnsupportedFilterName, out.Skipped[0].FilterName, "the reconciler must not retry this")
 				require.Contains(t, out.Skipped[0].Reason, tc.refusal)
 			}
+			require.Equal(t, strings.Contains(tc.refusal, "Fleet Node"), len(protocolResults) == 1)
+			protocolResults = nil
+			containers, err := filter.ContainerCurtailReadiness(t.Context(), in.OrganizationID, in.DeviceIdentifiers)
+			require.NoError(t, err)
+			require.Equal(t, map[string]models.ContainerCurtailReadiness{identifier: {Name: "CT1 North", Refusal: tc.refusal}}, containers)
+			require.Empty(t, protocolResults, "a preview is not a refused command")
 			// A container that is already off must always be able to restart.
 			in.CommandType = commandtype.Uncurtail
 			out, err = filter.Apply(t.Context(), in)

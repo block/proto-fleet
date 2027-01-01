@@ -296,8 +296,8 @@ func TestContainerIsOnlyAFullFleetTarget(t *testing.T) {
 
 	eligible, skipped, summary := classifyCandidates(candidates, classifyOpts{})
 	assert.Empty(t, eligible)
-	assert.Equal(t, []SkippedDevice{{"ct1", SkipCurtailFullUnsupported}}, skipped)
-	assert.Equal(t, int32(1), summary.ExcludedCapabilityMiss)
+	assert.Equal(t, []SkippedDevice{{"ct1", SkipContainerNeedsFullShutdown}}, skipped)
+	assert.Equal(t, int32(1), summary.ExcludedContainers)
 
 	admitted, skipped := BuildFullFleetAdmissionTargets(candidates, false, 1500)
 	require.Len(t, admitted, 1, "a closed-loop event admits a container that joins the site")

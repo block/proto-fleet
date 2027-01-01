@@ -1527,6 +1527,22 @@ describe("CurtailmentStartModal", () => {
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ reason: configuredValues.reason }));
   });
 
+  it("tells in a response profile why no miner can stop", () => {
+    const previewError = "No miners match this curtailment. Excludes CT1-A: the controller software needs an update.";
+    mockUseCurtailmentPlanPreview.mockReturnValue({
+      preview: undefined,
+      previewError,
+      isPreviewEmpty: true,
+      isPreviewLoading: false,
+    });
+
+    renderModal({ variant: "responseProfile", initialValues: configuredValues, onTestCurtailment: vi.fn() });
+
+    expect(screen.getAllByText(previewError)).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Run curtailment" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save profile" })).toBeEnabled();
+  });
+
   it("normalizes response profile initial scopes inside confirmation sentences", async () => {
     const user = userEvent.setup();
     renderModal({
@@ -1920,6 +1936,20 @@ describe("CurtailmentStartModal", () => {
     });
 
     expect(screen.getAllByText("Curtail 2 miners, 1 device from selected miners immediately")).toHaveLength(2);
+  });
+
+  it("shows the containers that the curtailment does not stop", () => {
+    const skipped = "Excludes CT1-A: the controller software needs an update";
+    mockUseCurtailmentPlanPreview.mockReturnValue({
+      preview: { ...preview, containerNotes: [skipped] },
+      previewError: undefined,
+      isPreviewLoading: false,
+    });
+
+    renderModal({ initialValues: configuredValues });
+
+    expect(screen.getAllByText(skipped)).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Run curtailment" })).toBeEnabled();
   });
 
   it("renders singular mixed-scope preview copy without double-counting selected miners", () => {
