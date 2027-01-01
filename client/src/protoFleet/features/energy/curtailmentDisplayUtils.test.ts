@@ -45,6 +45,7 @@ describe("getActiveCurtailmentCurtailProgress", () => {
       driftedCount: 0,
       pendingCount: 80,
       unavailableCount: 0,
+      failedCount: 0,
       dispatchableCount: 500,
       reachedCount: 420,
       percent: 60,
@@ -137,10 +138,22 @@ describe("getActiveCurtailmentCurtailProgress", () => {
       driftedCount: 0,
       pendingCount: 0,
       unavailableCount: 0,
+      failedCount: 0,
       dispatchableCount: 0,
       reachedCount: 0,
       percent: 0,
     });
+  });
+
+  it("counts failed targets, because they can still draw power", () => {
+    const progress = getActiveCurtailmentCurtailProgress({
+      rollups: [
+        { state: "confirmed", count: 6 },
+        { state: "restoreFailed", count: 1 },
+      ],
+    });
+
+    expect(progress).toEqual(expect.objectContaining({ dispatchableCount: 6, failedCount: 1, percent: 85 }));
   });
 });
 

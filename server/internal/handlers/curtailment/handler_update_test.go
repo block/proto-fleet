@@ -175,7 +175,7 @@ func (s *updateStubStore) ListTargetSiteCoverageByEvents(context.Context, int64,
 	panic("ListTargetSiteCoverageByEvents not exercised by Update handler tests")
 }
 func (s *updateStubStore) GetTargetRollupByEvent(context.Context, int64, uuid.UUID) (*models.TargetRollup, error) {
-	panic("GetTargetRollupByEvent not exercised by Update handler tests")
+	return stubTargetRollup(s.targets), nil
 }
 func (s *updateStubStore) BeginRestoreTransition(context.Context, int64, uuid.UUID, interfaces.BeginRestoreTransitionParams) (*models.Event, error) {
 	panic("BeginRestoreTransition not exercised by Update handler tests")

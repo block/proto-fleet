@@ -634,6 +634,12 @@ func TestCT1WithManyIsolatedBoardsIsNotConfirmed(t *testing.T) {
 	require.Equal(t, stopped, f.boards())
 	f.stop(event)
 	require.Equal(t, boards, f.boards())
+	// The restore worked, but the event must still tell which container failed, and why.
+	rollup, err := f.store.GetTargetRollupByEvent(t.Context(), f.orgID, event.EventUUID)
+	require.NoError(t, err)
+	require.Zero(t, rollup.RestoreFailed)
+	require.Equal(t, int64(1), rollup.FailureCount)
+	require.Equal(t, []models.TargetFailureReason{{Phase: models.TargetPhaseCurtail, Reason: "the container stopped, but isolated boards still mine", Count: 1, DeviceNames: []string{simulatedContainer}}}, rollup.FailureReasons)
 }
 
 // The plant alone draws more than half of a small baseline, so power cannot show

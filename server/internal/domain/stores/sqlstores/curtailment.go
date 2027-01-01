@@ -1812,10 +1812,40 @@ func (s *SQLCurtailmentStore) ListActiveEvents(ctx context.Context, orgID int64)
 		return nil, fleeterror.NewInternalErrorf("failed to list active curtailment events for org %d: %v", orgID, err)
 	}
 	events := make([]*models.Event, len(rows))
+	rollups := make(map[uuid.UUID]*models.TargetRollup, len(rows))
 	for i, row := range rows {
 		events[i] = convertActiveEventRow(row)
+		rollups[events[i].EventUUID] = events[i].TargetRollup
+	}
+	if err := s.addFailureReasons(ctx, orgID, rollups); err != nil {
+		return nil, err
 	}
 	return events, nil
+}
+
+// addFailureReasons completes the rollup of each event that has targets.
+func (s *SQLCurtailmentStore) addFailureReasons(ctx context.Context, orgID int64, rollups map[uuid.UUID]*models.TargetRollup) error {
+	eventUUIDs := make([]uuid.UUID, 0, len(rollups))
+	for eventUUID, rollup := range rollups {
+		if rollup.Total > 0 {
+			eventUUIDs = append(eventUUIDs, eventUUID)
+		}
+	}
+	if len(eventUUIDs) == 0 {
+		return nil
+	}
+	rows, err := s.GetQueries(ctx).ListCurtailmentFailureReasons(ctx, sqlc.ListCurtailmentFailureReasonsParams{OrgID: orgID, EventUuids: eventUUIDs})
+	if err != nil {
+		return fleeterror.NewInternalErrorf("failed to list curtailment failure reasons: %v", err)
+	}
+	for _, row := range rows {
+		rollup := rollups[row.EventUuid]
+		rollup.FailureCount = row.EventFailures
+		rollup.FailureReasons = append(rollup.FailureReasons, models.TargetFailureReason{
+			Phase: models.TargetPhase(row.Phase), Reason: row.Reason, Count: row.DeviceCount, DeviceNames: row.DeviceNames,
+		})
+	}
+	return nil
 }
 
 func (s *SQLCurtailmentStore) GetEventByIdempotencyKey(ctx context.Context, orgID int64, idempotencyKey string) (*models.Event, error) {
@@ -2208,7 +2238,7 @@ func (s *SQLCurtailmentStore) GetTargetRollupByEvent(ctx context.Context, orgID 
 		}
 		return nil, fleeterror.NewInternalErrorf("failed to get curtailment target rollup: %v", err)
 	}
-	return &models.TargetRollup{
+	rollup := &models.TargetRollup{
 		Pending:            row.Pending,
 		Dispatched:         row.Dispatched,
 		Confirmed:          row.Confirmed,
@@ -2219,7 +2249,11 @@ func (s *SQLCurtailmentStore) GetTargetRollupByEvent(ctx context.Context, orgID 
 		Unavailable:        row.Unavailable,
 		Total:              row.Total,
 		UnavailableReasons: parseTargetUnavailableReasonCounts(row.UnavailableReasons),
-	}, nil
+	}
+	if err := s.addFailureReasons(ctx, orgID, map[uuid.UUID]*models.TargetRollup{eventUUID: rollup}); err != nil {
+		return nil, err
+	}
+	return rollup, nil
 }
 
 func (s *SQLCurtailmentStore) ListCandidates(ctx context.Context, params interfaces.ListCandidatesParams) ([]*models.Candidate, error) {

@@ -21,6 +21,7 @@ import {
   type ActiveCurtailmentEvent,
   type ActiveCurtailmentTargetSiteCoverage,
   type ActiveCurtailmentUnavailableReasonCount,
+  type CurtailmentFailures,
   type CurtailmentHistoryEvent,
   type CurtailmentMode,
   type CurtailmentSubmitValues,
@@ -36,6 +37,7 @@ import {
 } from "@/protoFleet/api/curtailmentUtils";
 import {
   CurtailmentSourceActorType,
+  CurtailmentTargetPhase,
   type CurtailmentEvent as ProtoCurtailmentEvent,
   CurtailmentMode as ProtoCurtailmentMode,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
@@ -45,6 +47,13 @@ import { timestampToDate } from "@/protoFleet/utils/timestamp";
 const automationExternalSource = "curtailment_automation";
 const automationSourceLabel = "Curtailment automation";
 const scheduleSourceLabel = "Schedule";
+const failureReasonLabels: Record<string, string> = {
+  "curtail telemetry timeout": "no confirmation from telemetry",
+  "restore telemetry timeout": "no confirmation from telemetry",
+  "transient curtail failure": "connection or command error",
+  other: "other reasons",
+  unknown: "reason unknown",
+};
 const unavailableReasonLabels: Record<string, string> = {
   active_event: "in another event",
   authentication_needed: "needs authentication",
@@ -342,6 +351,23 @@ function getUnavailableReasonCounts(
     .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label));
 }
 
+export function getCurtailmentFailures(event: ProtoCurtailmentEvent): CurtailmentFailures | undefined {
+  const rollup = event.targetRollup;
+  if (!rollup?.failureCount) {
+    return undefined;
+  }
+
+  return {
+    count: rollup.failureCount,
+    reasons: rollup.failureReasons.map(({ phase, reason, count, deviceNames }) => ({
+      phase: phase === CurtailmentTargetPhase.RESTORE ? "restore" : "curtail",
+      reason: failureReasonLabels[reason] ?? reason,
+      count,
+      deviceNames,
+    })),
+  };
+}
+
 export function mapActiveCurtailmentEvent(
   event: ProtoCurtailmentEvent,
   options: CurtailmentMapperOptions = {},
@@ -384,6 +410,7 @@ export function mapActiveCurtailmentEvent(
     restoreBatchIntervalSec: event.restoreBatchIntervalSec,
     rollups: getCurtailmentTargetRollups(event),
     unavailableReasonCounts: getUnavailableReasonCounts(event),
+    failures: getCurtailmentFailures(event),
   };
 }
 

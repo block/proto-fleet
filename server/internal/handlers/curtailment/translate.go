@@ -1082,31 +1082,9 @@ func populateEventDecisionSnapshot(out *pb.CurtailmentEvent, event *models.Event
 
 func populateEventTargets(out *pb.CurtailmentEvent, targets []*models.Target) {
 	out.Targets = make([]*pb.CurtailmentTarget, 0, len(targets))
-	pageRollup := &models.TargetRollup{}
 	for _, target := range targets {
 		out.Targets = append(out.Targets, toTargetProto(target))
-		switch target.State {
-		case models.TargetStatePending:
-			pageRollup.Pending++
-		case models.TargetStateDispatching, models.TargetStateDispatched:
-			// Operator rollups conflate the pre-command transient with DISPATCHED.
-			pageRollup.Dispatched++
-		case models.TargetStateConfirmed:
-			pageRollup.Confirmed++
-		case models.TargetStateDrifted:
-			pageRollup.Drifted++
-		case models.TargetStateUnavailable:
-			pageRollup.Unavailable++
-		case models.TargetStateResolved:
-			pageRollup.Resolved++
-		case models.TargetStateReleased:
-			pageRollup.Released++
-		case models.TargetStateRestoreFailed:
-			pageRollup.RestoreFailed++
-		}
 	}
-	pageRollup.Total = int64(len(targets))
-	out.TargetRollup = targetRollupProto(pageRollup)
 }
 
 func populateEventTargetRollup(out *pb.CurtailmentEvent, event *models.Event) {
@@ -1137,6 +1115,16 @@ func targetRollupProto(rollup *models.TargetRollup) *pb.CurtailmentTargetRollup 
 		})
 	}
 
+	failureReasons := make([]*pb.CurtailmentFailureReason, 0, len(rollup.FailureReasons))
+	for _, failure := range rollup.FailureReasons {
+		failureReasons = append(failureReasons, &pb.CurtailmentFailureReason{
+			Phase:       targetPhaseProto(failure.Phase),
+			Reason:      failure.Reason,
+			Count:       int64ToInt32Saturating(failure.Count),
+			DeviceNames: failure.DeviceNames,
+		})
+	}
+
 	return &pb.CurtailmentTargetRollup{
 		Pending:            int64ToInt32Saturating(rollup.Pending),
 		Dispatched:         int64ToInt32Saturating(rollup.Dispatched),
@@ -1148,6 +1136,8 @@ func targetRollupProto(rollup *models.TargetRollup) *pb.CurtailmentTargetRollup 
 		Unavailable:        int64ToInt32Saturating(rollup.Unavailable),
 		Total:              int64ToInt32Saturating(rollup.Total),
 		UnavailableReasons: unavailableReasons,
+		FailureCount:       int64ToInt32Saturating(rollup.FailureCount),
+		FailureReasons:     failureReasons,
 	}
 }
 

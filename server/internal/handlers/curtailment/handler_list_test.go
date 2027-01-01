@@ -215,8 +215,13 @@ func (s *listStubStore) GetTargetRollupByEvent(_ context.Context, _ int64, event
 	if s.targetsByUUID == nil {
 		panic("GetTargetRollupByEvent not exercised by List handler tests")
 	}
-	rollup := &models.TargetRollup{}
-	for _, target := range s.targetsByUUID[eventUUID] {
+	return stubTargetRollup(s.targetsByUUID[eventUUID]), nil
+}
+
+// stubTargetRollup counts targets by state, as the store does.
+func stubTargetRollup(targets []*models.Target) *models.TargetRollup {
+	rollup := &models.TargetRollup{Total: int64(len(targets))}
+	for _, target := range targets {
 		switch target.State {
 		case models.TargetStatePending:
 			rollup.Pending++
@@ -236,8 +241,7 @@ func (s *listStubStore) GetTargetRollupByEvent(_ context.Context, _ int64, event
 			rollup.RestoreFailed++
 		}
 	}
-	rollup.Total = int64(len(s.targetsByUUID[eventUUID]))
-	return rollup, nil
+	return rollup
 }
 func (s *listStubStore) BeginRestoreTransition(context.Context, int64, uuid.UUID, interfaces.BeginRestoreTransitionParams) (*models.Event, error) {
 	panic("BeginRestoreTransition not exercised by List handler tests")
@@ -1609,9 +1613,11 @@ func TestHandler_GetCurtailmentEvent_UsesBoundedSnapshotAndFullTargetRollup(t *t
 		},
 		targetRollupByUUID: map[uuid.UUID]*models.TargetRollup{
 			eventUUID: {
-				Resolved:      1,
-				RestoreFailed: 1,
-				Total:         2,
+				Resolved:       1,
+				RestoreFailed:  1,
+				Total:          2,
+				FailureCount:   2,
+				FailureReasons: []models.TargetFailureReason{{Phase: models.TargetPhaseCurtail, Reason: "isolated boards still mine", Count: 1, DeviceNames: []string{"CT1 North"}}},
 			},
 		},
 		targetNextPageToken: "next-target-page",
@@ -1632,6 +1638,12 @@ func TestHandler_GetCurtailmentEvent_UsesBoundedSnapshotAndFullTargetRollup(t *t
 	assert.Equal(t, int32(1), rollup.Resolved)
 	assert.Equal(t, int32(1), rollup.RestoreFailed)
 	assert.Equal(t, int32(2), rollup.Total)
+	assert.Equal(t, int32(2), rollup.FailureCount)
+	require.Len(t, rollup.FailureReasons, 1)
+	assert.Equal(t, pb.CurtailmentTargetPhase_CURTAILMENT_TARGET_PHASE_CURTAIL, rollup.FailureReasons[0].Phase)
+	assert.Equal(t, "isolated boards still mine", rollup.FailureReasons[0].Reason)
+	assert.Equal(t, int32(1), rollup.FailureReasons[0].Count)
+	assert.Equal(t, []string{"CT1 North"}, rollup.FailureReasons[0].DeviceNames)
 
 	require.NotNil(t, resp.Msg.Event.DecisionSnapshot)
 	snapshot := resp.Msg.Event.DecisionSnapshot.AsMap()

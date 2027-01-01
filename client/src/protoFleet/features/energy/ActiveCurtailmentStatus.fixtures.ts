@@ -1,4 +1,4 @@
-import type { ActiveCurtailmentEvent } from "@/protoFleet/api/curtailmentTypes";
+import type { ActiveCurtailmentEvent, CurtailmentFailures } from "@/protoFleet/api/curtailmentTypes";
 
 export const curtailingCurtailmentEvent: ActiveCurtailmentEvent = {
   reason: "ERCOT ERS obligation",
@@ -54,5 +54,27 @@ export const restoreIncompleteCurtailmentEvent: ActiveCurtailmentEvent = {
   rollups: [
     { state: "resolved", count: 17 },
     { state: "restoreFailed", count: 1 },
+  ],
+  failures: {
+    count: 1,
+    reasons: [{ phase: "restore", reason: "no confirmation from telemetry", count: 1, deviceNames: ["Rig B-12-04"] }],
+  },
+};
+
+export const curtailmentFailures: CurtailmentFailures = {
+  count: 5,
+  reasons: [
+    {
+      phase: "curtail",
+      reason: "the Fleet Node needs an update before the next event",
+      count: 4,
+      deviceNames: ["CT1 East", "CT1 North", "CT1 South"],
+    },
+    {
+      phase: "curtail",
+      reason: "the container stopped, but isolated boards still mine",
+      count: 1,
+      deviceNames: ["CT1 West"],
+    },
   ],
 };

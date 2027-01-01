@@ -25,6 +25,7 @@ import {
   type AdminTerminateCurtailmentOptions as TerminateRecoveryOptions,
   useCurtailmentApi,
 } from "@/protoFleet/api/useCurtailmentApi";
+import { useCurtailmentFailures } from "@/protoFleet/api/useCurtailmentFailures";
 import { useCurtailmentPolling } from "@/protoFleet/api/useCurtailmentPolling";
 import useCurtailmentResponseProfiles from "@/protoFleet/api/useCurtailmentResponseProfiles";
 import useInfrastructureDevices from "@/protoFleet/api/useInfrastructureDevices";
@@ -285,6 +286,9 @@ function CurtailmentManagementPanel({
   const recoveryStopError = getRecoveryStopErrorMessage(stopError, activeEvent?.isAutomationOwned, canUseRecovery);
   const errorMessage =
     (modalMode === null ? (startError ?? updateError) : null) ?? recoveryStopError ?? adminTerminateError ?? loadError;
+  const completedEventFailures = useCurtailmentFailures(
+    activeEventId && activeEvent?.state === "completedWithFailures" ? activeEventId : undefined,
+  );
   const isInitialLoading = isLoading && !activeEvent && historyEvents.length === 0;
   const isStopConfirmationSubmitting =
     pendingStopConfirmation !== null && stoppingEventId === pendingStopConfirmation.eventId;
@@ -675,6 +679,7 @@ function CurtailmentManagementPanel({
           {activeEvent ? (
             <ActiveCurtailmentStatus
               event={activeEvent}
+              failureDetails={completedEventFailures}
               onDismissRestored={dismissTerminalCurtailment}
               onRequestTerminateRecovery={
                 canTerminateActiveRecovery && !didActiveTerminateRecoveryFail

@@ -325,6 +325,17 @@ type TargetRollup struct {
 	Unavailable        int64
 	Total              int64
 	UnavailableReasons []TargetUnavailableReasonCount
+	// FailureCount includes targets that failed to curtail and were restored later.
+	FailureCount   int64
+	FailureReasons []TargetFailureReason
+}
+
+// TargetFailureReason groups the targets that failed in one phase for one reason.
+type TargetFailureReason struct {
+	Phase       TargetPhase
+	Reason      string
+	Count       int64
+	DeviceNames []string // some of these devices, for display
 }
 
 // TargetUnavailableReasonCount summarizes unavailable target reasons.
@@ -457,6 +468,9 @@ type Target struct {
 	CurtailPossiblySent bool
 	CurtailPhase        TargetPhaseSummary
 	RestorePhase        *TargetPhaseSummary
+	// CommandError is the stored error of the command that this target waits for.
+	// The reconciler reads it on each tick; it is not a column of the target.
+	CommandError string
 }
 
 // TargetPhase identifies the durable per-phase target summary that backs

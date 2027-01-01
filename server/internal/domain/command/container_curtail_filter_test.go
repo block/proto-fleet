@@ -32,12 +32,12 @@ func TestContainerCurtailFilterRefusesOnlyWhatFleetCannotRestore(t *testing.T) {
 		"direct":                            {version: "0.2.30"},
 		"groups on the first safe release":  {groups: true, version: "0.2.36"},
 		"groups on an unknown version":      {groups: true},
-		"groups on an older release":        {groups: true, version: "0.2.35", refusal: "update the controller software to 0.2.36 or later before the next event"},
+		"groups on an older release":        {groups: true, version: "0.2.35", refusal: "the controller software needs an update to 0.2.36 or later before the next event"},
 		"current node":                      {remote: true, node: v25},
-		"older node":                        {remote: true, node: v24, refusal: "update the Fleet Node before the next event"},
+		"older node":                        {remote: true, node: v24, refusal: "the Fleet Node needs an update before the next event"},
 		"disconnected node stays retryable": {remote: true, disconnected: true},
 		"standby that can restore":          {remote: true, node: v25, standby: v24},
-		"standby that cannot restore":       {remote: true, node: v25, standby: v23, refusal: "update the standby Fleet Node before the next event"},
+		"standby that cannot restore":       {remote: true, node: v25, standby: v23, refusal: "the standby Fleet Node needs an update before the next event"},
 		"standby that cannot take over":     {remote: true, node: v25, standby: v23, notReady: true},
 	} {
 		t.Run(name, func(t *testing.T) {

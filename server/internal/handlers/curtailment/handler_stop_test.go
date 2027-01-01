@@ -134,7 +134,7 @@ func (s *stopStubStore) ListTargetSiteCoverageByEvents(context.Context, int64, [
 	panic("ListTargetSiteCoverageByEvents not exercised by Stop handler tests")
 }
 func (s *stopStubStore) GetTargetRollupByEvent(context.Context, int64, uuid.UUID) (*models.TargetRollup, error) {
-	panic("GetTargetRollupByEvent not exercised by Stop handler tests")
+	return stubTargetRollup(s.targets), nil
 }
 func (s *stopStubStore) ListEvents(context.Context, interfaces.ListEventsParams) ([]*models.Event, string, error) {
 	panic("ListEvents not exercised by Stop handler tests")

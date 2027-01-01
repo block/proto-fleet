@@ -156,6 +156,7 @@ export interface ActiveCurtailmentCurtailProgress {
   driftedCount: number;
   pendingCount: number;
   unavailableCount: number;
+  failedCount: number;
   dispatchableCount: number;
   reachedCount: number;
   percent: number;
@@ -466,6 +467,7 @@ export function getActiveCurtailmentCurtailProgress(
   const driftedCount = getActiveCurtailmentRollupCount(event, driftedCurtailTargetStates);
   const pendingCount = getActiveCurtailmentRollupCount(event, pendingCurtailTargetStates);
   const unavailableCount = getActiveCurtailmentRollupCount(event, unavailableCurtailTargetStates);
+  const failedCount = getActiveCurtailmentRollupCount(event, restoreFailedTargetStates);
   const dispatchableCount = confirmedCount + sentCount + driftedCount + pendingCount;
   const reachedCount = confirmedCount + sentCount;
 
@@ -475,11 +477,13 @@ export function getActiveCurtailmentCurtailProgress(
     driftedCount,
     pendingCount,
     unavailableCount,
+    failedCount,
     dispatchableCount,
     reachedCount,
-    // Floor so 100% is only reported when every dispatchable target has
-    // confirmed; rounding 99.6% up would claim completion with targets pending.
-    percent: Math.floor(getCurtailmentProgressPercent(confirmedCount, dispatchableCount)),
+    // Floor so 100% is only reported when every target has confirmed; rounding
+    // 99.6% up would claim completion with targets pending. A failed target can
+    // still mine, so it prevents 100% too.
+    percent: Math.floor(getCurtailmentProgressPercent(confirmedCount, dispatchableCount + failedCount)),
   };
 }
 

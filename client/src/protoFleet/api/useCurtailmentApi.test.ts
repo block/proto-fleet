@@ -19,6 +19,7 @@ import {
   CurtailmentPriority,
   CurtailmentScopeSchema,
   CurtailmentSourceActorType,
+  CurtailmentTargetPhase,
   CurtailmentTargetRollupSchema,
   CurtailmentTargetSchema,
   CurtailmentTargetState,
@@ -295,6 +296,54 @@ describe("useCurtailmentApi", () => {
       { label: "in maintenance", count: 1 },
       { label: "needs authentication", count: 1 },
     ]);
+  });
+
+  it("maps the failures of active curtailment targets", async () => {
+    const activeEvent = curtailmentEvent({
+      targetRollup: create(CurtailmentTargetRollupSchema, {
+        restoreFailed: 2,
+        total: 9,
+        failureCount: 4,
+        failureReasons: [
+          {
+            phase: CurtailmentTargetPhase.RESTORE,
+            reason: "restore telemetry timeout",
+            count: 2,
+            deviceNames: ["Rig 1", "Rig 2"],
+          },
+          {
+            phase: CurtailmentTargetPhase.CURTAIL,
+            reason: "read mining state: no route to host",
+            count: 1,
+            deviceNames: ["CT1 North"],
+          },
+          {
+            phase: CurtailmentTargetPhase.CURTAIL,
+            reason: "transient curtail failure",
+            count: 1,
+            deviceNames: ["Rig 2"],
+          },
+          { phase: CurtailmentTargetPhase.CURTAIL, reason: "other", count: 1, deviceNames: ["Rig 3"] },
+        ],
+      }),
+    });
+    mockListActiveCurtailments.mockResolvedValueOnce({ event: activeEvent });
+
+    const { result } = renderHook(() => useCurtailmentApi());
+
+    await act(async () => {
+      await result.current.refreshCurtailment();
+    });
+
+    expect(result.current.activeEvent?.failures).toEqual({
+      count: 4,
+      reasons: [
+        { phase: "restore", reason: "no confirmation from telemetry", count: 2, deviceNames: ["Rig 1", "Rig 2"] },
+        { phase: "curtail", reason: "read mining state: no route to host", count: 1, deviceNames: ["CT1 North"] },
+        { phase: "curtail", reason: "connection or command error", count: 1, deviceNames: ["Rig 2"] },
+        { phase: "curtail", reason: "other reasons", count: 1, deviceNames: ["Rig 3"] },
+      ],
+    });
   });
 
   it("falls back to humanized raw codes for unmapped or blank unavailable reasons", async () => {

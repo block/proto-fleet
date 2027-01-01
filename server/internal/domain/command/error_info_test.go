@@ -9,6 +9,7 @@ import (
 
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 func TestBoundedErrorInfo_EmptyReturnsNull(t *testing.T) {
@@ -135,6 +136,29 @@ func TestSanitizedErrorInfo_TruncatesLongFleetErrorMessage(t *testing.T) {
 
 // The curtailment reconciler does not repeat a command after this answer. A Fleet
 // Node reports it without evidence that nothing reached the miner.
+func TestResultReasonOmitsTheErrorCodeAndTheDevice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"refusal":         {fleeterror.NewFailedPreconditionError("failed to curtail device: the container is already stopped"), "the container is already stopped"},
+		"transport error": {fleeterror.NewUnavailableErrorf("failed to uncurtail device: %v", sdk.NewErrCurtailTransient("rig-1", nil)), "transient curtail failure"},
+		"node error":      {fleeterror.NewInternalErrorf("fleet node reported command failure: execute command: %v", sdk.NewErrCurtailTransient("handle-7", nil)), "transient curtail failure"},
+		"authentication":  {fleeterror.NewUnauthenticatedErrorf("miner authentication failed: execute command: %v", sdk.NewErrorAuthenticationFailed("rig-1")), "miner authentication failed: authentication failed"},
+		"unavailable":     {fleeterror.NewUnavailableErrorf("failed to curtail device: %v", sdk.NewErrorDeviceUnavailable("rig-1")), "device unavailable"},
+		"unsupported":     {fleeterror.NewUnimplementedErrorf("failed to curtail device: %v", sdk.NewErrCurtailCapabilityNotSupported("rig-1", 1)), "curtail level 1 not supported"},
+		"no connection":   {fleeterror.NewInternalErrorf("error getting miner connection info for deviceID: %d, no route to host", 42), "error getting miner connection info, no route to host"},
+		"device text":     {errors.New("secret: from the device"), genericWorkerErrorMessage},
+		"success":         {nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := ResultReason(sanitizedErrorInfo(tc.err).String); got != tc.want {
+				t.Fatalf("expected %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
+
 func TestResultUnsupportedReadsTheStoredErrorCode(t *testing.T) {
 	unsupported := fleeterror.NewUnimplementedErrorf("command not supported: %s", "[unsupported] pause")
 	for name, tc := range map[string]struct {

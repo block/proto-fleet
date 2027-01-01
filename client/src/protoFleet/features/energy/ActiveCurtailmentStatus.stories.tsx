@@ -6,6 +6,7 @@ import ActiveCurtailmentStatus from "@/protoFleet/features/energy/ActiveCurtailm
 import {
   curtailedCurtailmentEvent,
   curtailingCurtailmentEvent,
+  curtailmentFailures,
   restoredCurtailmentEvent,
   restoreIncompleteCurtailmentEvent,
   restoringCurtailmentEvent,
@@ -322,6 +323,21 @@ export const CurtailingLargeFleet: Story = {
         { label: "needs authentication", count: 1 },
         { label: "in maintenance", count: 1 },
       ],
+    },
+  },
+  render: (args) => <ActiveCurtailmentStatusStory {...args} />,
+};
+
+export const CurtailingWithFailures: Story = {
+  name: "Curtailing with failures",
+  args: {
+    event: {
+      ...curtailingCurtailmentEvent,
+      rollups: [
+        { state: "confirmed", count: 13 },
+        { state: "restoreFailed", count: 5 },
+      ],
+      failures: curtailmentFailures,
     },
   },
   render: (args) => <ActiveCurtailmentStatusStory {...args} />,

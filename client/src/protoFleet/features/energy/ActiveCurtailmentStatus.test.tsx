@@ -6,6 +6,7 @@ import ActiveCurtailmentStatus from "@/protoFleet/features/energy/ActiveCurtailm
 import {
   curtailedCurtailmentEvent,
   curtailingCurtailmentEvent,
+  curtailmentFailures,
   restoredCurtailmentEvent,
   restoreIncompleteCurtailmentEvent,
   restoringCurtailmentEvent,
@@ -578,8 +579,10 @@ describe("ActiveCurtailmentStatus", () => {
     expectPrimaryLockup("Power restored", "56.7 of 60.0 kW");
     expectStat("Dispatch status", "Restore incomplete");
     expect(screen.getByText("Restore incomplete")).toBeVisible();
-    expect(screen.getByText("Failed to restore")).toBeVisible();
-    expect(screen.getByText("1 miner")).toBeVisible();
+    expectStat("Failed", "1 miner");
+    expect(screen.getByTestId("curtailment-failures")).toHaveTextContent(
+      "Failed to restore Rig B-12-04: no confirmation from telemetry",
+    );
     expect(screen.queryByText("60.0 kW restored")).not.toBeInTheDocument();
     expectProgressSummary("17 of 18 miners restored (94%)");
     expectActionButtonHidden("Abort curtailment");
@@ -948,7 +951,7 @@ describe("ActiveCurtailmentStatus", () => {
     const progress = within(screen.getByTestId("active-curtailment-progress"));
     const restoredLegend = progress.getByText("Restored (400)");
     const curtailedLegend = progress.getByText("Curtailed (80)");
-    const failedLegend = progress.getByText("Failed to restore (20)");
+    const failedLegend = progress.getByText("Failed (20)");
     expect(restoredLegend).toBeVisible();
     expect(restoredLegend.firstElementChild).toHaveClass("bg-intent-success-fill");
     expect(curtailedLegend).toBeVisible();
@@ -960,6 +963,73 @@ describe("ActiveCurtailmentStatus", () => {
     expect(progress.queryByText("Awaiting restore (80)")).not.toBeInTheDocument();
     expect(progress.getByText("5 unavailable (details unavailable)")).toBeVisible();
     expect(progress.queryByText("Restore progress")).not.toBeInTheDocument();
+  });
+
+  it("counts failed miners while curtailing and tells why they failed", () => {
+    render(
+      <ActiveCurtailmentStatus
+        event={{
+          ...curtailingCurtailmentEvent,
+          rollups: [
+            { state: "confirmed", count: 13 },
+            { state: "restoreFailed", count: 5 },
+          ],
+          failures: curtailmentFailures,
+        }}
+      />,
+    );
+
+    expectProgressSummary("13 of 18 miners curtailed (72%)");
+    const failedLegend = within(screen.getByTestId("active-curtailment-progress")).getByText("Failed (5)");
+    expect(failedLegend.firstElementChild).toHaveClass("bg-intent-critical-fill");
+    const failures = within(screen.getByTestId("curtailment-failures")).getAllByRole("listitem");
+    expect(failures.map((failure) => failure.textContent)).toEqual([
+      "Failed to curtail CT1 East, CT1 North, CT1 South and 1 more: the Fleet Node needs an update before the next event",
+      "Failed to curtail CT1 West: the container stopped, but isolated boards still mine",
+    ]);
+  });
+
+  it("reads the failures of a completed event separately, because its history has none", () => {
+    const event = { ...restoreIncompleteCurtailmentEvent, rollups: [], failures: undefined };
+    const { rerender } = render(<ActiveCurtailmentStatus event={event} failureDetails={{ loadFailed: false }} />);
+    expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+
+    rerender(<ActiveCurtailmentStatus event={event} failureDetails={{ loadFailed: true }} />);
+    expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+    expect(screen.getByText("Failure details are unavailable.")).toBeVisible();
+
+    rerender(
+      <ActiveCurtailmentStatus event={event} failureDetails={{ failures: curtailmentFailures, loadFailed: false }} />,
+    );
+    expectStat("Failed", "5 miners");
+    expect(screen.getByTestId("curtailment-failures")).toHaveTextContent("Failed to curtail CT1 West");
+  });
+
+  it("shows no progress if the only miner of an event failed", () => {
+    render(
+      <ActiveCurtailmentStatus
+        event={{ ...curtailingCurtailmentEvent, selectedMiners: 1, rollups: [{ state: "restoreFailed", count: 1 }] }}
+      />,
+    );
+
+    expectProgressSummary("0 of 1 miner curtailed (0%)");
+    expect(screen.queryByTestId("curtailment-failures")).not.toBeInTheDocument();
+  });
+
+  it("counts a miner that failed to curtail also after its restore", () => {
+    render(
+      <ActiveCurtailmentStatus
+        event={{
+          ...restoreIncompleteCurtailmentEvent,
+          rollups: [{ state: "resolved", count: 18 }],
+          failures: { count: 1, reasons: [curtailmentFailures.reasons[1]] },
+        }}
+      />,
+    );
+
+    expectProgressSummary("18 miners restored (100%)");
+    expectStat("Failed", "1 miner");
+    expect(screen.getByTestId("curtailment-failures")).toHaveTextContent("Failed to curtail CT1 West");
   });
 
   it("hides the failed restore legend entry when no restore failures exist", () => {
@@ -980,7 +1050,7 @@ describe("ActiveCurtailmentStatus", () => {
     const progress = within(screen.getByTestId("active-curtailment-progress"));
     expect(progress.getByText("Restored (400)")).toBeVisible();
     expect(progress.getByText("Curtailed (80)")).toBeVisible();
-    expect(progress.queryByText(/Failed to restore/)).not.toBeInTheDocument();
+    expect(progress.queryByText(/Failed/)).not.toBeInTheDocument();
   });
 
   it("hides restore progress when no live rollup data exists", () => {

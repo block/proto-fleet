@@ -1592,6 +1592,64 @@ LEFT JOIN LATERAL (
 WHERE ce.org_id = sqlc.arg('org_id')
     AND ce.event_uuid = sqlc.arg('event_uuid');
 
+-- name: ListCurtailmentFailureReasons :many
+-- Groups the failed targets of each event by phase and reason. The rule is the one
+-- that completes an event with failures: a target that failed to curtail stays
+-- failed during and after its restore. A target that failed in both phases is in two
+-- groups. To keep the response small, only ten reasons have their own group, and the
+-- others share the reason 'other'. A container can use about 1 MW, so its group comes
+-- first.
+WITH failed AS (
+    SELECT ce.event_uuid, ct.device_identifier, failure.phase,
+        COALESCE(NULLIF(failure.reason, ''), 'unknown') AS reason,
+        COALESCE(NULLIF(d.custom_name, ''), NULLIF(d.serial_number, ''), ct.device_identifier) AS device_name,
+        COALESCE(dd.device_class = 2, FALSE) AS is_container
+    FROM curtailment_event ce
+    JOIN curtailment_target ct ON ct.curtailment_event_id = ce.id
+        AND (ct.state = 'restore_failed' OR ct.curtail_state = 'restore_failed')
+    -- Targets from before the phase columns have only the state and the last error.
+    CROSS JOIN LATERAL (
+        SELECT 'curtail' AS phase,
+            CASE WHEN ct.desired_state = 'curtailed' THEN ct.last_error ELSE ct.curtail_last_error END AS reason
+        WHERE ct.curtail_state = 'restore_failed' OR ct.desired_state = 'curtailed'
+        UNION ALL
+        SELECT 'restore' AS phase, ct.last_error AS reason
+        WHERE ct.state = 'restore_failed' AND ct.desired_state = 'active'
+    ) AS failure
+    LEFT JOIN device d ON d.org_id = ce.org_id
+        AND d.device_identifier = ct.device_identifier
+        AND d.deleted_at IS NULL
+    LEFT JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+    WHERE ce.org_id = sqlc.arg('org_id')
+        AND ce.event_uuid = ANY(sqlc.arg('event_uuids')::UUID[])
+),
+sized AS (
+    SELECT event_uuid, phase, reason, device_name, is_container,
+        COUNT(*) OVER (PARTITION BY event_uuid, phase, reason) AS size,
+        BOOL_OR(is_container) OVER (PARTITION BY event_uuid, phase, reason) AS has_container
+    FROM failed
+),
+ranked AS (
+    SELECT event_uuid, phase, device_name, is_container,
+        DENSE_RANK() OVER by_impact AS position,
+        CASE WHEN DENSE_RANK() OVER by_impact <= 10 THEN reason ELSE 'other' END AS reason
+    FROM sized
+    WINDOW by_impact AS (PARTITION BY event_uuid ORDER BY has_container DESC, size DESC, phase, reason)
+),
+totals AS (
+    SELECT event_uuid, COUNT(DISTINCT device_identifier) AS failures
+    FROM failed
+    GROUP BY event_uuid
+)
+SELECT r.event_uuid, r.phase::TEXT AS phase, r.reason::TEXT AS reason,
+    COUNT(*)::BIGINT AS device_count,
+    ((ARRAY_AGG(r.device_name ORDER BY r.is_container DESC, r.device_name))[1:3])::TEXT[] AS device_names,
+    t.failures::BIGINT AS event_failures
+FROM ranked r
+JOIN totals t ON t.event_uuid = r.event_uuid
+GROUP BY r.event_uuid, r.phase, r.reason, t.failures
+ORDER BY r.event_uuid, MIN(r.position), r.phase;
+
 -- name: GetCurtailmentReconcilerHeartbeat :one
 SELECT id, last_tick_at, last_tick_uuid, last_tick_duration_ms, active_event_count
 FROM curtailment_reconciler_heartbeat

@@ -1681,6 +1681,13 @@ type Querier interface {
 	// stripped into a `skipped_aggregate` reason→count map so 10K-miner
 	// snapshots don't ride the wire on every list row.
 	ListCurtailmentEventsForOrg(ctx context.Context, arg ListCurtailmentEventsForOrgParams) ([]ListCurtailmentEventsForOrgRow, error)
+	// Groups the failed targets of each event by phase and reason. The rule is the one
+	// that completes an event with failures: a target that failed to curtail stays
+	// failed during and after its restore. A target that failed in both phases is in two
+	// groups. To keep the response small, only ten reasons have their own group, and the
+	// others share the reason 'other'. A container can use about 1 MW, so its group comes
+	// first.
+	ListCurtailmentFailureReasons(ctx context.Context, arg ListCurtailmentFailureReasonsParams) ([]ListCurtailmentFailureReasonsRow, error)
 	ListCurtailmentGroupScopeCoverage(ctx context.Context, arg ListCurtailmentGroupScopeCoverageParams) ([]ListCurtailmentGroupScopeCoverageRow, error)
 	ListCurtailmentRackScopeCoverage(ctx context.Context, arg ListCurtailmentRackScopeCoverageParams) ([]ListCurtailmentRackScopeCoverageRow, error)
 	ListCurtailmentResponseProfileDeviceSitesByOrg(ctx context.Context, arg ListCurtailmentResponseProfileDeviceSitesByOrgParams) ([]ListCurtailmentResponseProfileDeviceSitesByOrgRow, error)

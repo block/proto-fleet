@@ -306,10 +306,12 @@ func TestUnsupportedAnswerAfterDispatchEndsTheAttempt(t *testing.T) {
 	}
 
 	require.NotNil(t, target.LastError)
-	assert.Equal(t, unsupported, *target.LastError)
+	assert.Equal(t, "command not supported: [unsupported] pause", *target.LastError)
 	assert.Equal(t, models.TargetStateRestoreFailed, target.State)
 	assert.Equal(t, int32(1), target.RetryCount)
 	assert.NotEqual(t, models.TargetStateRestoreFailed, slow.State, "another failure can be temporary")
+	require.NotNil(t, slow.LastError)
+	assert.Equal(t, "no route to host", *slow.LastError, "the stored error tells more than a timeout")
 	assert.Equal(t, models.TargetStateConfirmed, rig.State)
 
 	assert.Equal(t, []string{"node-miner"}, store.clearedRefusals)
@@ -318,7 +320,7 @@ func TestUnsupportedAnswerAfterDispatchEndsTheAttempt(t *testing.T) {
 	// the evidence that its restore needs.
 	stale := *target
 	stale.State, target.State, store.clearedRefusals = models.TargetStateDispatched, models.TargetStateConfirmed, nil
-	reconciler.failUnsupportedTargets(context.Background(), event, []*models.Target{&stale})
+	reconciler.applyCommandFailures(context.Background(), event, []*models.Target{&stale})
 	assert.Equal(t, models.TargetStateConfirmed, target.State)
 	assert.Empty(t, store.clearedRefusals)
 
@@ -334,6 +336,15 @@ func TestUnsupportedAnswerAfterDispatchEndsTheAttempt(t *testing.T) {
 	target.RestorePhase = &models.TargetPhaseSummary{Phase: models.TargetPhaseRestore}
 	reconciler.confirmDispatchedRestores(context.Background(), event, []*models.Target{target})
 	assert.Equal(t, models.TargetStateRestoreFailed, target.State)
+
+	// Another failure of the restore can be temporary, and it keeps the stored error too.
+	dispatched := now.Add(-time.Hour)
+	store.failedCommands["node-miner"] = "unavailable: no route to host"
+	target.State, target.RetryCount, target.LastError, target.LastDispatchedAt = models.TargetStateDispatched, 0, nil, &dispatched
+	reconciler.confirmDispatchedRestores(context.Background(), event, []*models.Target{target})
+	assert.NotEqual(t, models.TargetStateRestoreFailed, target.State)
+	require.NotNil(t, target.LastError)
+	assert.Equal(t, "no route to host", *target.LastError)
 }
 
 // A miner that cannot curtail is often the oldest and least efficient, so it

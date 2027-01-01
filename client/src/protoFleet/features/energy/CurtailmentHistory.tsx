@@ -14,7 +14,9 @@ import type {
   CurtailmentHistoryEvent,
   CurtailmentPriority,
 } from "@/protoFleet/api/curtailmentTypes";
+import { useCurtailmentFailures } from "@/protoFleet/api/useCurtailmentFailures";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
+import CurtailmentFailureList from "@/protoFleet/features/energy/CurtailmentFailureList";
 import CurtailmentStopConfirmationDialog from "@/protoFleet/features/energy/CurtailmentStopConfirmationDialog";
 import { ChevronDown } from "@/shared/assets/icons";
 import Button, { type ButtonVariant, sizes, variants } from "@/shared/components/Button";
@@ -307,6 +309,7 @@ function CurtailmentSummaryModal({
   onStop,
   stopDisabled,
 }: CurtailmentSummaryModalProps): ReactElement {
+  const failureDetails = useCurtailmentFailures(event.state === "completedWithFailures" ? event.id : undefined);
   const createdAt = formatDateTime(event.createdAt);
   const endedAt = formatDateTime(event.endedAt);
   // Ended events can lack startedAt from the backend; use createdAt so completed history never reads as unstarted.
@@ -367,6 +370,12 @@ function CurtailmentSummaryModal({
           <DetailRow label="Source" value={event.sourceLabel} />
         </div>
       </section>
+      {failureDetails.failures || failureDetails.loadFailed ? (
+        <section className="mt-6">
+          <div className="mb-2 text-emphasis-300 text-text-primary">Failures</div>
+          <CurtailmentFailureList details={failureDetails} />
+        </section>
+      ) : null}
     </Modal>
   );
 }

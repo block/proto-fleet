@@ -135,6 +135,27 @@ export interface ActiveCurtailmentEvent {
   restoreBatchIntervalSec: number;
   rollups: CurtailmentTargetRollup[];
   unavailableReasonCounts?: ActiveCurtailmentUnavailableReasonCount[];
+  failures?: CurtailmentFailures;
+}
+
+export interface CurtailmentFailureReason {
+  phase: "curtail" | "restore";
+  reason: string;
+  count: number;
+  // Some of the devices, not always all of them.
+  deviceNames: string[];
+}
+
+// `count` includes miners that failed to curtail and were restored later. A miner that
+// failed in both phases counts once, but it has two reasons.
+export interface CurtailmentFailures {
+  count: number;
+  reasons: CurtailmentFailureReason[];
+}
+
+export interface CurtailmentFailureDetails {
+  failures?: CurtailmentFailures;
+  loadFailed: boolean;
 }
 
 export interface ActiveCurtailmentTargetSiteCoverage {

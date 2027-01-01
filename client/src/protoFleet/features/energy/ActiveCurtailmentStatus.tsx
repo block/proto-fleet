@@ -19,8 +19,10 @@ import type {
   ActiveCurtailmentEvent,
   ActiveCurtailmentTargetSiteCoverage,
   ActiveCurtailmentUnavailableReasonCount,
+  CurtailmentFailureDetails,
 } from "@/protoFleet/api/curtailmentTypes";
 import { formatCurtailmentKw as formatKw } from "@/protoFleet/api/curtailmentUtils";
+import CurtailmentFailureList from "@/protoFleet/features/energy/CurtailmentFailureList";
 
 import { Alert, Success } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
@@ -32,6 +34,8 @@ import { pluralize } from "@/shared/utils/countLabel";
 
 interface ActiveCurtailmentStatusProps {
   event: ActiveCurtailmentEvent;
+  /** The failures of a completed event. Its `event` comes from the history, which has none. */
+  failureDetails?: CurtailmentFailureDetails;
   className?: string;
   onDismissRestored?: () => void;
   onRequestEdit?: () => void;
@@ -403,7 +407,8 @@ function shouldShowCurtailProgress(
   // dispatchableCount keeps rollup-less events hidden, while unavailableCount
   // lets all-unavailable live rollups still explain why no targets can move.
   return (
-    curtailProgressDisplayStates.has(displayState) && (progress.dispatchableCount > 0 || progress.unavailableCount > 0)
+    curtailProgressDisplayStates.has(displayState) &&
+    (progress.dispatchableCount > 0 || progress.unavailableCount > 0 || progress.failedCount > 0)
   );
 }
 
@@ -440,11 +445,11 @@ function getCurtailRemainingSeconds(
 }
 
 function getCurtailProgressSegments(progress: ActiveCurtailmentCurtailProgress): Segment[] {
-  if (progress.dispatchableCount <= 0) {
+  if (progress.dispatchableCount + progress.failedCount <= 0) {
     return [];
   }
 
-  return [
+  const segments: Segment[] = [
     { name: "Curtailed", status: "OK", count: progress.confirmedCount },
     {
       name: "Curtailing",
@@ -452,10 +457,17 @@ function getCurtailProgressSegments(progress: ActiveCurtailmentCurtailProgress):
       count: progress.sentCount + progress.pendingCount + progress.driftedCount,
     },
   ];
+
+  if (progress.failedCount > 0) {
+    segments.push({ name: "Failed", status: "CRITICAL", count: progress.failedCount });
+  }
+
+  return segments;
 }
 
 function getCurtailProgressSummary(progress: ActiveCurtailmentCurtailProgress): string {
-  if (progress.dispatchableCount <= 0 && progress.unavailableCount > 0) {
+  const targetCount = progress.dispatchableCount + progress.failedCount;
+  if (targetCount <= 0 && progress.unavailableCount > 0) {
     return "No dispatchable miners";
   }
 
@@ -464,7 +476,7 @@ function getCurtailProgressSummary(progress: ActiveCurtailmentCurtailProgress): 
   }
 
   return `${progress.confirmedCount.toLocaleString()} of ${formatMinerCount(
-    progress.dispatchableCount,
+    targetCount,
   )} curtailed (${progress.percent}%)`;
 }
 
@@ -485,7 +497,7 @@ function getRestoreProgressSegments(progress: ActiveCurtailmentRestoreProgress):
   ];
 
   if (progress.failedCount > 0) {
-    segments.push({ name: "Failed to restore", status: "CRITICAL", count: progress.failedCount });
+    segments.push({ name: "Failed", status: "CRITICAL", count: progress.failedCount });
   }
 
   return segments;
@@ -696,6 +708,7 @@ function getActiveCurtailmentStatusIcon({
 
 export default function ActiveCurtailmentStatus({
   event,
+  failureDetails,
   className,
   onDismissRestored,
   onRequestEdit,
@@ -750,7 +763,9 @@ export default function ActiveCurtailmentStatus({
     displayFlags.isRestored ||
     Boolean(event.endedAt) ||
     (remainingRestoreSeconds > 0 && estimatedCompletion !== unavailableTimeLabel);
-  const restoreFailureValue = formatMinerCount(compliance.restoreFailedCount);
+  const failures = event.failures ?? failureDetails?.failures;
+  // Zero means that the count is not known yet.
+  const failureCount = failures?.count ?? compliance.restoreFailedCount;
   const statusIcon =
     displayState === "unknown" ? (
       <Alert className="text-text-primary-50" />
@@ -800,7 +815,9 @@ export default function ActiveCurtailmentStatus({
               <StatBlock label="Restore" value={formatRestoreProfile(event)} />
               <StatBlock label={restoreTimeLabel} value={restoreTimeValue} />
               {displayFlags.isRestoreIncomplete ? (
-                <StatBlock label="Failed to restore" value={restoreFailureValue} />
+                failureCount > 0 ? (
+                  <StatBlock label="Failed" value={formatMinerCount(failureCount)} />
+                ) : null
               ) : shouldRenderRestoreCompletion ? (
                 <StatBlock label={restoreCompletionLabel} value={restoreCompletionValue} />
               ) : null}
@@ -846,6 +863,11 @@ export default function ActiveCurtailmentStatus({
             unavailableReasonCounts={event.unavailableReasonCounts}
           />
         ) : null}
+
+        <CurtailmentFailureList
+          details={{ failures, loadFailed: failureDetails?.loadFailed ?? false }}
+          className="mt-4"
+        />
 
         {event.isAutomationOwned ? (
           <div className="mt-6 rounded-lg bg-intent-warning-10 px-4 py-3 text-300 text-text-primary">
