@@ -172,6 +172,27 @@ hashrate rule fires when the most recent `fleet_device_hashing` value for a
 device is below its configured fraction of expected. The only path that emits
 this metric is `Provider.EmitDeviceHashing`.
 
+## CT1 containers
+
+A CT1 container is one device in these metrics. Its `device_id` is the
+identifier of the container controller. Tanks, modules, and hashboards do not
+have a series.
+
+An organization-wide user rule includes each container. Other user rules
+include a container through its site, its device group, or its identifier. The
+alert editor saves the selected containers in `RuleScope.device_ids`, together
+with the selected miners. A container has no building and no rack, so a building
+scope or a rack scope never includes it.
+
+Two metrics have a different meaning for a container:
+
+- `fleet_device_hashing` is `1.0` when the hashrate is above zero, because a CT1
+  does not report an expected hashrate. A rule for a percentage of expected
+  hashrate triggers only when an active container has zero hashrate. Use a rule
+  in TH/s or PH/s to detect a partial loss.
+- `fleet_device_temperature_max_celsius` is the mean temperature of the
+  container. A rule does not detect one hot hashboard.
+
 ## Retention
 
 The hypertable uses 1-hour chunks, compresses chunks older than four
