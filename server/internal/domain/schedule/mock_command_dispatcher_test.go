@@ -72,6 +72,21 @@ func (mr *MockCommandDispatcherMockRecorder) SetPowerTarget(ctx, selector, mode 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetPowerTarget", reflect.TypeOf((*MockCommandDispatcher)(nil).SetPowerTarget), ctx, selector, mode)
 }
 
+// SleepContainer mocks base method.
+func (m *MockCommandDispatcher) SleepContainer(ctx context.Context, identifier string) (*command.CommandResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SleepContainer", ctx, identifier)
+	ret0, _ := ret[0].(*command.CommandResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SleepContainer indicates an expected call of SleepContainer.
+func (mr *MockCommandDispatcherMockRecorder) SleepContainer(ctx, identifier any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SleepContainer", reflect.TypeOf((*MockCommandDispatcher)(nil).SleepContainer), ctx, identifier)
+}
+
 // StopMining mocks base method.
 func (m *MockCommandDispatcher) StopMining(ctx context.Context, selector *minercommandv1.DeviceSelector) (*command.CommandResult, error) {
 	m.ctrl.T.Helper()

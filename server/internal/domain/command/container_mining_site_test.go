@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/authn"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/miner/models"
@@ -180,6 +181,61 @@ func TestContainerMiningQueuedCommandRetainsAuthorizedSite(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The general sleep command checks the permission for the organization only.
+func TestScheduledSleepNeedsThePermissionAtTheSiteOfTheContainer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		noPermission, moved bool
+	}{
+		"creator with permission":                {},
+		"creator without permission at the site": {noPermission: true},
+		"container that moved after dispatch":    {moved: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setupContainerMiningSiteTest(t)
+			f.move(t, f.siteA)
+			roles, err := authz.SeedOrgBuiltins(t.Context(), f.q, f.orgID)
+			require.NoError(t, err)
+			_, err = f.q.AssignRole(t.Context(), sqlc.AssignRoleParams{UserID: f.session.UserID, OrganizationID: f.orgID, RoleID: roles[authz.BuiltinKeySuperAdmin], ScopeType: "org"})
+			require.NoError(t, err)
+			if tc.noPermission {
+				role, err := f.q.UpsertCustomRoleForOrg(t.Context(), sqlc.UpsertCustomRoleForOrgParams{Name: "no stop", OrganizationID: sql.NullInt64{Int64: f.orgID, Valid: true}})
+				require.NoError(t, err)
+				others, err := f.q.GetPermissionsByKeys(t.Context(), []string{authz.PermMinerRead, authz.PermMinerStartMining, authz.PermMinerReboot})
+				require.NoError(t, err)
+				require.Len(t, others, 3)
+				for _, permission := range others {
+					require.NoError(t, f.q.AssignPermissionToRole(t.Context(), sqlc.AssignPermissionToRoleParams{RoleID: role, PermissionID: permission.ID}))
+				}
+				_, err = f.q.AssignRole(t.Context(), sqlc.AssignRoleParams{UserID: f.session.UserID, OrganizationID: f.orgID, RoleID: role, ScopeType: "site", ScopeID: sql.NullInt64{Int64: f.siteA, Valid: true}})
+				require.NoError(t, err)
+			}
+			info := *f.session
+			info.Actor = session.ActorScheduler
+
+			_, err = f.svc.SleepContainer(authn.SetInfo(t.Context(), &info), f.identifier)
+			if tc.noPermission {
+				require.True(t, fleeterror.IsForbiddenError(err), "got %v", err)
+				return
+			}
+			require.NoError(t, err)
+			messages, err := f.messageQueue.Dequeue(t.Context(), 1)
+			require.NoError(t, err)
+			require.Len(t, messages, 1)
+			if tc.moved {
+				f.move(t, f.siteB)
+			}
+			_, _, err = f.execution.executeQueuedCommand(t.Context(), messages[0])
+			if tc.moved {
+				require.ErrorContains(t, err, "site changed")
+				require.Zero(t, f.miner.calls)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, sdk.ContainerMiningRequest{Action: sdk.ContainerMiningSleep}, f.miner.request)
+		})
 	}
 }
 

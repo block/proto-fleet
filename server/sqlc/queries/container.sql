@@ -1,6 +1,7 @@
--- name: GetContainerIdentifiersForCommands :many
+-- name: GetContainersForCommands :many
 -- Class metadata excludes known containers without live capability discovery.
-SELECT d.device_identifier
+SELECT d.device_identifier,
+       COALESCE(NULLIF(d.custom_name, ''), NULLIF(d.serial_number, ''), d.device_identifier)::text AS name
 FROM device d
 JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
 WHERE d.org_id = sqlc.arg('org_id') AND d.deleted_at IS NULL

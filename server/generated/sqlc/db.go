@@ -1083,9 +1083,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getConnectedPostgresIdentityStmt, err = db.PrepareContext(ctx, getConnectedPostgresIdentity); err != nil {
 		return nil, fmt.Errorf("error preparing query GetConnectedPostgresIdentity: %w", err)
 	}
-	if q.getContainerIdentifiersForCommandsStmt, err = db.PrepareContext(ctx, getContainerIdentifiersForCommands); err != nil {
-		return nil, fmt.Errorf("error preparing query GetContainerIdentifiersForCommands: %w", err)
-	}
 	if q.getContainerMeterReportingHourClosureStmt, err = db.PrepareContext(ctx, getContainerMeterReportingHourClosure); err != nil {
 		return nil, fmt.Errorf("error preparing query GetContainerMeterReportingHourClosure: %w", err)
 	}
@@ -1121,6 +1118,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.getContainerTopologyVersionIDStmt, err = db.PrepareContext(ctx, getContainerTopologyVersionID); err != nil {
 		return nil, fmt.Errorf("error preparing query GetContainerTopologyVersionID: %w", err)
+	}
+	if q.getContainersForCommandsStmt, err = db.PrepareContext(ctx, getContainersForCommands); err != nil {
+		return nil, fmt.Errorf("error preparing query GetContainersForCommands: %w", err)
 	}
 	if q.getCurtailmentAutomationExecutionGrantStmt, err = db.PrepareContext(ctx, getCurtailmentAutomationExecutionGrant); err != nil {
 		return nil, fmt.Errorf("error preparing query GetCurtailmentAutomationExecutionGrant: %w", err)
@@ -6015,11 +6015,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getConnectedPostgresIdentityStmt: %w", cerr)
 		}
 	}
-	if q.getContainerIdentifiersForCommandsStmt != nil {
-		if cerr := q.getContainerIdentifiersForCommandsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing getContainerIdentifiersForCommandsStmt: %w", cerr)
-		}
-	}
 	if q.getContainerMeterReportingHourClosureStmt != nil {
 		if cerr := q.getContainerMeterReportingHourClosureStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getContainerMeterReportingHourClosureStmt: %w", cerr)
@@ -6078,6 +6073,11 @@ func (q *Queries) Close() error {
 	if q.getContainerTopologyVersionIDStmt != nil {
 		if cerr := q.getContainerTopologyVersionIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getContainerTopologyVersionIDStmt: %w", cerr)
+		}
+	}
+	if q.getContainersForCommandsStmt != nil {
+		if cerr := q.getContainersForCommandsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getContainersForCommandsStmt: %w", cerr)
 		}
 	}
 	if q.getCurtailmentAutomationExecutionGrantStmt != nil {
@@ -11677,7 +11677,6 @@ type Queries struct {
 	getCT1HashboardAllocationBlockerStmt                        *sql.Stmt
 	getCancelledEnrollmentByFleetNodeStmt                       *sql.Stmt
 	getConnectedPostgresIdentityStmt                            *sql.Stmt
-	getContainerIdentifiersForCommandsStmt                      *sql.Stmt
 	getContainerMeterReportingHourClosureStmt                   *sql.Stmt
 	getContainerMiningTargetStmt                                *sql.Stmt
 	getContainerModuleIdentitiesStmt                            *sql.Stmt
@@ -11690,6 +11689,7 @@ type Queries struct {
 	getContainerTankScopeStmt                                   *sql.Stmt
 	getContainerTopologyIdentitiesStmt                          *sql.Stmt
 	getContainerTopologyVersionIDStmt                           *sql.Stmt
+	getContainersForCommandsStmt                                *sql.Stmt
 	getCurtailmentAutomationExecutionGrantStmt                  *sql.Stmt
 	getCurtailmentAutomationRuleByOrgStmt                       *sql.Stmt
 	getCurtailmentDispatchRejectionStmt                         *sql.Stmt
@@ -13090,7 +13090,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getCT1HashboardAllocationBlockerStmt:                        q.getCT1HashboardAllocationBlockerStmt,
 		getCancelledEnrollmentByFleetNodeStmt:                       q.getCancelledEnrollmentByFleetNodeStmt,
 		getConnectedPostgresIdentityStmt:                            q.getConnectedPostgresIdentityStmt,
-		getContainerIdentifiersForCommandsStmt:                      q.getContainerIdentifiersForCommandsStmt,
 		getContainerMeterReportingHourClosureStmt:                   q.getContainerMeterReportingHourClosureStmt,
 		getContainerMiningTargetStmt:                                q.getContainerMiningTargetStmt,
 		getContainerModuleIdentitiesStmt:                            q.getContainerModuleIdentitiesStmt,
@@ -13103,6 +13102,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getContainerTankScopeStmt:                                   q.getContainerTankScopeStmt,
 		getContainerTopologyIdentitiesStmt:                          q.getContainerTopologyIdentitiesStmt,
 		getContainerTopologyVersionIDStmt:                           q.getContainerTopologyVersionIDStmt,
+		getContainersForCommandsStmt:                                q.getContainersForCommandsStmt,
 		getCurtailmentAutomationExecutionGrantStmt:                  q.getCurtailmentAutomationExecutionGrantStmt,
 		getCurtailmentAutomationRuleByOrgStmt:                       q.getCurtailmentAutomationRuleByOrgStmt,
 		getCurtailmentDispatchRejectionStmt:                         q.getCurtailmentDispatchRejectionStmt,

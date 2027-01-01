@@ -74,7 +74,9 @@ freshness, and saved intent are checked under the lock with batch inventory and
 assignment queries. Recovery creates assignment records but sends no pool write.
 
 After activation completes, pending placement alone does not block stop or reboot,
-including the container stop action. Normal authorization, binding, and unfinished
+including the container stop action and a scheduled sleep. It also does not block
+**Resume container mining**, because placement does not complete while the container
+is suspended. Normal authorization, binding, and unfinished
 write checks still apply. Mode changes and container-wide pool changes remain
 blocked while board intent is pending.
 

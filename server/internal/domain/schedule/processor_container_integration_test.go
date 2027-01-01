@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strconv"
 	"testing"
@@ -50,7 +51,7 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 	require.NoError(t, err)
 	_, err = siteStore.AssignDevicesToSite(ctx, user.OrganizationID, &site.ID, []string{miner.ID})
 	require.NoError(t, err)
-	_, err = database.DB.ExecContext(ctx, `UPDATE device SET site_id=$1 WHERE id=$2`, site.ID, controller.DatabaseID)
+	_, err = database.DB.ExecContext(ctx, `UPDATE device SET site_id=$1, custom_name='CT1 East' WHERE id=$2`, site.ID, controller.DatabaseID)
 	require.NoError(t, err)
 
 	deviceStore := sqlstores.NewSQLDeviceStore(database.DB)
@@ -84,7 +85,6 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 		action pb.ScheduleAction
 		kind   commandtype.Type
 	}{
-		{pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, commandtype.StopMining},
 		{pb.ScheduleAction_SCHEDULE_ACTION_REBOOT, commandtype.Reboot},
 		{pb.ScheduleAction_SCHEDULE_ACTION_SET_POWER_TARGET, commandtype.SetPowerTarget},
 	} {
@@ -96,6 +96,7 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 			require.Equal(t, []string{miner.ID}, result.DispatchedDeviceIdentifiers)
 			require.Equal(t, []command.SkippedDevice{{
 				DeviceIdentifier: controller.ID,
+				DeviceName:       "CT1 East",
 				FilterName:       command.ScheduleContainerFilterName,
 				Reason:           "containers do not support generic " + tc.kind.String() + " commands",
 			}}, result.Skipped)
@@ -115,6 +116,42 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 			}, time.Second, 10*time.Millisecond)
 		})
 	}
+
+	skipEvents := func(t *testing.T) int {
+		t.Helper()
+		entries, err := activityStore.List(ctx, activitymodels.Filter{OrganizationID: user.OrganizationID, EventTypes: []string{"command_filter_skip"}})
+		require.NoError(t, err)
+		return len(entries)
+	}
+	t.Run("sleep also stops the container", func(t *testing.T) {
+		sched := &pb.Schedule{Action: pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, CreatedBy: user.DatabaseID}
+		cmdCtx := schedulerContext(ctx, sched, user.OrganizationID)
+		require.Equal(t, 2, skipEvents(t), "the reboot and the power target skipped the container")
+		result, err := processor.dispatch(cmdCtx, sched, selector)
+		require.NoError(t, err)
+		require.Equal(t, 2, skipEvents(t), "the container gets its own sleep, so nothing skipped it")
+		require.Equal(t, []string{miner.ID}, result.DispatchedDeviceIdentifiers)
+		containers := processor.sleepContainers(cmdCtx, sched.Id, result)
+		require.Len(t, containers, 1)
+		require.Equal(t, []string{controller.ID}, containers[0].DispatchedDeviceIdentifiers)
+		require.Empty(t, result.Skipped)
+		rows, err := database.DB.QueryContext(ctx, `UPDATE queue_message SET status='FAILED' WHERE status='PENDING' RETURNING device_id, command_type, payload->'request'->>'action'`)
+		require.NoError(t, err)
+		defer rows.Close()
+		sent := map[int64][2]string{}
+		for rows.Next() {
+			var id int64
+			var kind string
+			var action sql.NullString
+			require.NoError(t, rows.Scan(&id, &kind, &action))
+			sent[id] = [2]string{kind, action.String}
+		}
+		require.NoError(t, rows.Err())
+		require.Equal(t, map[int64][2]string{
+			miner.DatabaseID:      {"StopMining", ""},
+			controller.DatabaseID: {"ContainerMining", "sleep"},
+		}, sent)
+	})
 
 	t.Run("window start and restore each link to their finished batch", func(t *testing.T) {
 		schedules := sqlstores.NewSQLScheduleStore(database.DB)
@@ -202,10 +239,19 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 	controllerOnly := &commandpb.DeviceSelector{SelectionType: &commandpb.DeviceSelector_IncludeDevices{
 		IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: []string{controller.ID}},
 	}}
-	sched := &pb.Schedule{Action: pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, CreatedBy: user.DatabaseID}
+	sched := &pb.Schedule{Action: pb.ScheduleAction_SCHEDULE_ACTION_REBOOT, CreatedBy: user.DatabaseID}
 	result, err := processor.dispatch(schedulerContext(ctx, sched, user.OrganizationID), sched, controllerOnly)
 	require.NoError(t, err)
 	require.Zero(t, result.DispatchedCount)
 	require.Empty(t, result.BatchIdentifier)
 	require.Len(t, result.Skipped, 1)
+
+	sched.Action = pb.ScheduleAction_SCHEDULE_ACTION_SLEEP
+	cmdCtx := schedulerContext(ctx, sched, user.OrganizationID)
+	result, err = processor.dispatch(cmdCtx, sched, controllerOnly)
+	require.NoError(t, err)
+	require.Zero(t, result.DispatchedCount)
+	containers := processor.sleepContainers(cmdCtx, sched.Id, result)
+	require.Len(t, containers, 1, "a schedule with only containers stops them too")
+	require.Equal(t, []string{controller.ID}, containers[0].DispatchedDeviceIdentifiers)
 }

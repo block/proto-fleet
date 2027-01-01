@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1361,7 +1362,13 @@ func (s *Service) StopMining(ctx context.Context, deviceSelector *pb.DeviceSelec
 	if err != nil {
 		return nil, err
 	}
-	s.finalizeDispatch(ctx, result, "stop_mining", "Sleep")
+	// A schedule sends each container its own sleep, and records each container that it
+	// cannot stop. Thus activity must not say that this command skipped them.
+	logged := *result
+	logged.Skipped = slices.DeleteFunc(slices.Clone(result.Skipped), func(device SkippedDevice) bool {
+		return device.FilterName == ScheduleContainerFilterName
+	})
+	s.finalizeDispatch(ctx, &logged, "stop_mining", "Sleep")
 	return result, nil
 }
 

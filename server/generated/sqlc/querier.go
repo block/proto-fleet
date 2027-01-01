@@ -876,8 +876,6 @@ type Querier interface {
 	// Supports retrying teardown after authentication revocation has committed.
 	GetCancelledEnrollmentByFleetNode(ctx context.Context, arg GetCancelledEnrollmentByFleetNodeParams) (PendingEnrollment, error)
 	GetConnectedPostgresIdentity(ctx context.Context) (ConnectedPostgresIdentity, error)
-	// Class metadata excludes known containers without live capability discovery.
-	GetContainerIdentifiersForCommands(ctx context.Context, arg GetContainerIdentifiersForCommandsParams) ([]string, error)
 	// Each hour before closed_through has its rows. The closer run that ended at
 	// last_success_at wrote them, so each of them has a capture time at or before
 	// last_success_at.
@@ -895,6 +893,8 @@ type Querier interface {
 	GetContainerTankScope(ctx context.Context, arg GetContainerTankScopeParams) (sql.NullInt64, error)
 	GetContainerTopologyIdentities(ctx context.Context, deviceID int64) ([]GetContainerTopologyIdentitiesRow, error)
 	GetContainerTopologyVersionID(ctx context.Context, arg GetContainerTopologyVersionIDParams) (int64, error)
+	// Class metadata excludes known containers without live capability discovery.
+	GetContainersForCommands(ctx context.Context, arg GetContainersForCommandsParams) ([]GetContainersForCommandsRow, error)
 	GetCurtailmentAutomationExecutionGrant(ctx context.Context, arg GetCurtailmentAutomationExecutionGrantParams) (CurtailmentAutomationExecutionGrant, error)
 	GetCurtailmentAutomationRuleByOrg(ctx context.Context, arg GetCurtailmentAutomationRuleByOrgParams) (GetCurtailmentAutomationRuleByOrgRow, error)
 	GetCurtailmentDispatchRejection(ctx context.Context, arg GetCurtailmentDispatchRejectionParams) (sql.NullString, error)

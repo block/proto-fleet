@@ -56,13 +56,22 @@ unified Miners inventory: module power is PSU input, not container facility powe
 Container and tank detail retain their distinct facility/PDU power measurements.
 Site-selected schedules resolve the current device placement, including CT1s.
 Before enqueueing generic sleep, reboot, or power-target commands, schedules use
-stored device-class metadata to skip containers and report that skip in activity.
-CT1s currently support tank and module controls instead of those generic commands.
+stored device-class metadata to skip containers. For a sleep, the schedule then sends
+each container its own command. That command stops the whole container, also if mining
+groups are enabled, and an operator starts it again from the container menu. The creator
+of the schedule must have the stop permission at the current site of the container.
+A schedule reads the members of a device group when it runs. Thus a user who can change
+the group can add a container that the schedule then stops. Conventional miners have
+the same rule. If an unexpected error prevents the command, Fleet tries three times.
+Then it skips the container until the next run, and activity names the container. A
+one-time schedule has no next run.
+For a reboot or a power target, Fleet reports the skip in activity. A container has one
+power target in watts, and its controller can omit the maximum and the default that a
+schedule uses.
 Curtailment is different. A full-fleet event also stops the CT1s in its scope, and
 a fixed-kW event uses the same metadata to skip them.
 Conventional miners retain their existing dispatch and retry behavior, without
-depending on live capability discovery. Site placement does not add generic CT1
-schedule support.
+depending on live capability discovery.
 
 Moving a container does not rewrite the recorded site on poll-time observations
 or hashboard installations. Module/tank history

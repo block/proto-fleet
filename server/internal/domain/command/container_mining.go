@@ -6,11 +6,13 @@ import (
 	"errors"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/miner/remotenode"
 	"github.com/block/proto-fleet/server/internal/domain/session"
+	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/runtimepolicy"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
@@ -76,6 +78,26 @@ func (s *Service) SetContainerMining(ctx context.Context, identifier string, req
 		}
 		payload := containerMiningPayload{Request: req, OrgID: info.OrganizationID, SiteID: target.SiteID.Int64}
 		return s.queueContainerCommand(txCtx, identifier, &Command{commandType: commandtype.ContainerMining, payload: payload}, "container_mining", "Container mining settings requested: "+req.Action)
+	})
+}
+
+// SleepContainer stops the whole container for a schedule. The creator of the schedule
+// needs the stop permission at the current site: the creation of a schedule does not
+// check each site, and a container can move later.
+func (s *Service) SleepContainer(ctx context.Context, identifier string) (*CommandResult, error) {
+	return s.SetContainerMining(ctx, identifier, sdk.ContainerMiningRequest{Action: sdk.ContainerMiningSleep}, func(ctx context.Context, site *int64, _ sdk.ContainerMiningRequest) error {
+		info, err := session.GetInfo(ctx)
+		if err != nil {
+			return err
+		}
+		creator, err := authz.LoadEffectiveTx(ctx, db.GetTxQueries(ctx), info.UserID, info.OrganizationID)
+		if err != nil {
+			return err
+		}
+		if !creator.Has(authz.PermMinerStopMining, authz.ResourceContext{SiteID: site}) {
+			return fleeterror.NewForbiddenError("the creator of the schedule cannot stop mining at the site of this container")
+		}
+		return nil
 	})
 }
 

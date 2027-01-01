@@ -23,11 +23,13 @@ import (
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	minerservice "github.com/block/proto-fleet/server/internal/domain/miner"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	minermodels "github.com/block/proto-fleet/server/internal/domain/miner/models"
 	"github.com/block/proto-fleet/server/internal/domain/plugins"
@@ -36,9 +38,11 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
 	"github.com/block/proto-fleet/server/internal/domain/telemetry"
 	modelsV2 "github.com/block/proto-fleet/server/internal/domain/telemetry/models/v2"
-	"github.com/block/proto-fleet/server/internal/infrastructure/networking"
+	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
+	"github.com/block/proto-fleet/server/internal/infrastructure/files"
 	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
 	"github.com/block/proto-fleet/server/internal/infrastructure/timescaledb"
+	"github.com/block/proto-fleet/server/internal/testutil"
 	"github.com/block/proto-fleet/server/internal/testutil/ct1sim"
 	"github.com/block/proto-fleet/server/internal/testutil/dbtest"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -73,15 +77,20 @@ func (m *stubMiner) Uncurtail(context.Context, sdk.UncurtailRequest) error {
 	return nil
 }
 
-type simulatedMiners map[int64]interfaces.Miner
+// simulatedMiners resolves the container as production does. Thus each command passes
+// the write admission, which accepts only the kind of command that the queue holds.
+type simulatedMiners struct {
+	*minerservice.Service
+	rigID int64
+	rig   *stubMiner
+}
 
-func (m simulatedMiners) GetMinerForCommand(_ context.Context, id int64) (interfaces.Miner, error) {
-	return m[id], nil
+func (m simulatedMiners) GetMinerForCommand(ctx context.Context, id int64) (interfaces.Miner, error) {
+	if id == m.rigID {
+		return m.rig, nil
+	}
+	return m.Service.GetMinerForCommand(ctx, id)
 }
-func (m simulatedMiners) GetMinerForPasswordUpdate(ctx context.Context, id int64, _ string) (interfaces.Miner, error) {
-	return m.GetMinerForCommand(ctx, id)
-}
-func (simulatedMiners) InvalidateMiner(minermodels.DeviceIdentifier) {}
 
 // containerCurtailment joins the CT1 simulator and the Proto plugin to Fleet's
 // real database, command queue, curtailment service and reconciler.
@@ -136,25 +145,32 @@ func newContainerCurtailment(t *testing.T, env ...string) *containerCurtailment 
 		return id
 	}
 	f.deviceID = pair(simulatedContainer, "CT1", 2, "192.0.2.10", "00:11:22:33:44:55")
+	_, err = conn.ExecContext(t.Context(), `UPDATE discovered_device SET ip_address=$2, port=$3, rpc_port=$4 WHERE device_identifier=$1`, simulatedContainer, info.Host, strconv.Itoa(int(info.Port)), info.RPCPort)
+	require.NoError(t, err)
 	f.rigID = pair(stubbedRig, "Rig", 1, "192.0.2.11", "00:11:22:33:44:56")
 	f.rig = &stubMiner{orgID: f.orgID, siteID: f.siteID}
 
 	plugin, ok := manager.GetPluginByDriverName("proto")
 	require.True(t, ok)
-	handle, err := plugin.Driver.NewDevice(t.Context(), simulatedContainer, info, sdk.SecretBundle{})
+	// The plugin keeps one handle for each ID, and the commands use the one of the container.
+	handle, err := plugin.Driver.NewDevice(t.Context(), "observer", info, sdk.SecretBundle{})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = handle.Device.Close(context.Background()) })
 	f.device = handle.Device
 	pluginService := plugins.NewService(manager)
-	connection, err := networking.NewConnectionInfo(info.Host, strconv.Itoa(int(info.Port)), networking.ProtocolHTTP)
+	testConfig, err := testutil.GetTestConfig()
 	require.NoError(t, err)
-	miner := plugins.NewPluginMiner(f.orgID, f.siteID, simulatedContainer, "proto", pluginService.GetRawCapabilitiesForDevice(t.Context(), "proto", "Proto", "CT1"), info.SerialNumber, *connection, handle.Device, info, nil)
+	encryption, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: testConfig.ServiceMasterKey})
+	require.NoError(t, err)
+	fileStore, err := files.NewService(files.Config{})
+	require.NoError(t, err)
+	containers := minerservice.NewMinerService(conn, sqlstores.NewSQLUserStore(conn), encryption, fileStore, manager)
 
 	f.telemetry, err = timescaledb.NewTelemetryStore(conn, timescaledb.DefaultConfig())
 	require.NoError(t, err)
 	messages := queue.NewDatabaseMessageQueue(&queue.Config{DequeLimit: 10, MaxFailureRetries: 3}, conn)
 	config := &command.Config{MaxWorkers: 2, MasterPollingInterval: 20 * time.Millisecond, WorkerExecutionTimeout: 30 * time.Second, BatchStatusUpdatePollingInterval: 50 * time.Millisecond, DequeueRetries: 3}
-	execution := command.NewExecutionService(config, conn, messages, nil, simulatedMiners{f.deviceID: miner, f.rigID: f.rig}, nil, nil, nil)
+	execution := command.NewExecutionService(config, conn, messages, nil, simulatedMiners{Service: containers, rigID: f.rigID, rig: f.rig}, nil, nil, nil)
 	require.NoError(t, execution.Start(t.Context()))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -574,6 +590,68 @@ func TestCT1StoppedJustBeforeTheEventStaysStopped(t *testing.T) {
 			require.Equal(t, models.EventStateCompleted, latest.State)
 		})
 	}
+}
+
+// sleepBySchedule sends the container command of a schedule that the user created.
+func (f *containerCurtailment) sleepBySchedule() {
+	f.t.Helper()
+	ctx := authn.SetInfo(f.t.Context(), &session.Info{UserID: f.userID, OrganizationID: f.orgID, ExternalUserID: "scheduler", Username: "scheduler", Actor: session.ActorScheduler})
+	_, err := f.commands.SleepContainer(ctx, simulatedContainer)
+	require.NoError(f.t, err)
+	f.settle()
+}
+
+func (f *containerCurtailment) grantAllPermissions() {
+	f.t.Helper()
+	q := sqlc.New(f.conn)
+	roles, err := authz.SeedOrgBuiltins(f.t.Context(), q, f.orgID)
+	require.NoError(f.t, err)
+	_, err = q.AssignRole(f.t.Context(), sqlc.AssignRoleParams{UserID: f.userID, OrganizationID: f.orgID, RoleID: roles[authz.BuiltinKeySuperAdmin], ScopeType: "org"})
+	require.NoError(f.t, err)
+}
+
+// The schedule reports the container as one device, so no mining group can mine on.
+func TestCT1PutToSleepByAScheduleWakesOnlyForTheOperator(t *testing.T) {
+	for _, groups := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mining groups %t", groups), func(t *testing.T) {
+			f := newContainerCurtailment(t)
+			f.grantAllPermissions()
+			wake := sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(true)}
+			if groups {
+				f.enableGroups()
+				wake = sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume}
+			}
+			boards := f.boards()
+			require.Contains(t, boards, "MINING_STATE_MINING")
+
+			sent := len(f.commandsSent())
+			f.sleepBySchedule()
+			f.sleepBySchedule()
+			require.NotContains(t, f.boards(), "MINING_STATE_MINING")
+			require.Equal(t, []string{"ContainerMining SUCCESS", "ContainerMining SUCCESS"}, f.commandsSent()[sent:], "a container that still sleeps is not an error")
+
+			event := f.start()
+			f.tick(event, 5, allConfirmed)
+			f.stop(event)
+			require.NotContains(t, f.boards(), "MINING_STATE_MINING", "the end of an event must not wake the container")
+
+			require.NoError(t, f.operator(wake))
+			require.Equal(t, boards, f.boards())
+		})
+	}
+}
+
+// An operator must see why the container still mines after the schedule ran.
+func TestCT1WithAnOldControllerRefusesTheSleepOfASchedule(t *testing.T) {
+	f := newContainerCurtailment(t, "CT1_VERSION=0.2.35")
+	f.grantAllPermissions()
+	f.enableGroups()
+	boards := f.boards()
+	f.sleepBySchedule()
+	require.Equal(t, boards, f.boards())
+	var reason string
+	require.NoError(t, f.conn.QueryRowContext(t.Context(), `SELECT error_info FROM queue_message WHERE device_id=$1 ORDER BY id DESC LIMIT 1`, f.deviceID).Scan(&reason))
+	require.Contains(t, reason, "update it to 0.2.36 or later")
 }
 
 // The controller reports a container as mining while an isolated board runs. If

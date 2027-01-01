@@ -12,6 +12,8 @@ import (
 	"github.com/block/proto-fleet/server/sdk/v1/mocks"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type containerMiningDevice struct {
@@ -80,4 +82,17 @@ func TestContainerMiningNodeEvidenceDistinguishesRefusalFromDispatch(t *testing.
 	require.ErrorIs(t, err, device.err)
 	require.Equal(t, request, device.received)
 	require.Nil(t, sdk.WriteEvidence(err))
+}
+
+// The operator must see why a sleep cannot succeed, for example that the controller
+// software needs an update. Without this reason, Fleet says that a retry can help.
+func TestContainerMiningNodeKeepsTheReasonOfARefusal(t *testing.T) {
+	command := &pb.MinerCommand{Action: &pb.MinerCommand_ContainerMining{ContainerMining: &pb.ContainerMiningAction{}}}
+	reason := status.Error(codes.FailedPrecondition, "update the controller software")
+	code, message := classifyMinerActionError("execute command", command, sdk.WriteRefused(reason, sdk.WriteStageCapability, sdk.WriteReasonUnsupported))
+	require.Equal(t, pb.AckCode_ACK_CODE_FAILED_PRECONDITION, code)
+	require.Equal(t, "container mining: update the controller software", message)
+
+	code, _ = classifyMinerActionError("execute command", command, reason)
+	require.Equal(t, pb.AckCode_ACK_CODE_INTERNAL, code, "without evidence, the write can have reached the controller")
 }

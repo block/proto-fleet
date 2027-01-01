@@ -22,10 +22,14 @@ const (
 
 // ContainerMiningCommandVersion is the oldest command protocol that runs r.
 func ContainerMiningCommandVersion(r sdk.ContainerMiningRequest) gatewaypb.CommandProtocolVersion {
-	if r.Action == sdk.ContainerMiningResume {
+	switch r.Action {
+	case sdk.ContainerMiningResume:
 		return ContainerRestoreCommandProtocolVersion
+	case sdk.ContainerMiningSleep:
+		return gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V26
+	default:
+		return gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8
 	}
-	return gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8
 }
 
 func (m *Miner) ContainerMining(ctx context.Context, r sdk.ContainerMiningRequest) (sdk.ContainerMiningResult, error) {

@@ -3,6 +3,7 @@ package schedule
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/activity"
 	activitymodels "github.com/block/proto-fleet/server/internal/domain/activity/models"
 	commanddomain "github.com/block/proto-fleet/server/internal/domain/command"
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces/mocks"
 )
@@ -802,7 +804,7 @@ func TestExecuteSchedule_FullyContainerFilteredSkipsExecutionActivity(t *testing
 	p, procStore, targetStore, _, cmdSvc := newTestProcessor(t, now)
 	activityStore := withRecordingActivity(p)
 	sched := &pb.Schedule{
-		Id: 1, Name: "sleep", Action: pb.ScheduleAction_SCHEDULE_ACTION_SLEEP,
+		Id: 1, Name: "reboot", Action: pb.ScheduleAction_SCHEDULE_ACTION_REBOOT,
 		ScheduleType: pb.ScheduleType_SCHEDULE_TYPE_ONE_TIME,
 		StartDate:    "2026-04-01", StartTime: "10:00", Timezone: "UTC", CreatedBy: 42,
 	}
@@ -811,7 +813,7 @@ func TestExecuteSchedule_FullyContainerFilteredSkipsExecutionActivity(t *testing
 	targetStore.EXPECT().GetScheduleTargets(gomock.Any(), int64(1), int64(1)).Return([]*pb.ScheduleTarget{
 		{TargetType: pb.ScheduleTargetType_SCHEDULE_TARGET_TYPE_MINER, TargetId: "ct1"},
 	}, nil)
-	cmdSvc.EXPECT().StopMining(gomock.Any(), gomock.Any()).Return(&commanddomain.CommandResult{
+	cmdSvc.EXPECT().Reboot(gomock.Any(), gomock.Any()).Return(&commanddomain.CommandResult{
 		Skipped: []commanddomain.SkippedDevice{{DeviceIdentifier: "ct1", FilterName: commanddomain.ScheduleContainerFilterName}},
 	}, nil)
 	procStore.EXPECT().UpdateScheduleAfterRun(gomock.Any(), int64(1), gomock.Any(), gomock.Nil(), statusCompleted).Return(nil)
@@ -819,6 +821,59 @@ func TestExecuteSchedule_FullyContainerFilteredSkipsExecutionActivity(t *testing
 	p.executeSchedule(context.Background(), 1)
 
 	assertActivityLinks(t, activityStore, map[string]string{"schedule_container_skip": "", "schedule_completed": ""})
+}
+
+// Only the container command checks the site, so the general command must not reach a container.
+func TestExecuteSchedule_SleepSendsEachContainerItsOwnCommand(t *testing.T) {
+	now := time.Date(2026, 4, 1, 10, 0, 0, 0, time.UTC)
+	p, procStore, targetStore, _, cmdSvc := newTestProcessor(t, now)
+	activityStore := withRecordingActivity(p)
+	sched := &pb.Schedule{
+		Id: 1, Name: "night", Action: pb.ScheduleAction_SCHEDULE_ACTION_SLEEP,
+		ScheduleType: pb.ScheduleType_SCHEDULE_TYPE_ONE_TIME,
+		StartDate:    "2026-04-01", StartTime: "10:00", Timezone: "UTC", CreatedBy: 42,
+	}
+	procStore.EXPECT().SetScheduleRunning(gomock.Any(), int64(1)).Return(int64(1), nil)
+	procStore.EXPECT().GetScheduleByID(gomock.Any(), int64(1)).Return(&interfaces.ScheduleWithOrg{Schedule: sched, OrgID: 1}, nil)
+	targetStore.EXPECT().GetScheduleTargets(gomock.Any(), int64(1), int64(1)).Return([]*pb.ScheduleTarget{
+		{TargetType: pb.ScheduleTargetType_SCHEDULE_TARGET_TYPE_MINER, TargetId: "rig"},
+	}, nil)
+	container := func(identifier string) commanddomain.SkippedDevice {
+		return commanddomain.SkippedDevice{DeviceIdentifier: identifier, DeviceName: "CT1 " + identifier, FilterName: commanddomain.ScheduleContainerFilterName}
+	}
+	curtailed := commanddomain.SkippedDevice{DeviceIdentifier: "curtailed", FilterName: commanddomain.CurtailmentActiveFilterName}
+	cmdSvc.EXPECT().StopMining(gomock.Any(), gomock.Any()).Return(&commanddomain.CommandResult{
+		BatchIdentifier: "miners", DispatchedCount: 3,
+		Skipped: []commanddomain.SkippedDevice{container("ready"), container("curtailed"), container("denied"), container("moved"), container("broken"), container("recovered")},
+	}, nil)
+	internal := fleeterror.NewInternalError("private database detail")
+	p.containerSleepRetryDelay = 0
+	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "ready").Return(&commanddomain.CommandResult{BatchIdentifier: "container", DispatchedCount: 1}, nil)
+	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "curtailed").Return(&commanddomain.CommandResult{Skipped: []commanddomain.SkippedDevice{curtailed}}, nil)
+	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "denied").Return(nil, fleeterror.NewForbiddenError("no permission at the site"))
+	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "moved").Return(nil, fleeterror.NewForbiddenError("no permission at the site"))
+	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "broken").Return(nil, internal).Times(containerSleepAttempts)
+	gomock.InOrder(
+		cmdSvc.EXPECT().SleepContainer(gomock.Any(), "recovered").Return(nil, internal),
+		cmdSvc.EXPECT().SleepContainer(gomock.Any(), "recovered").Return(&commanddomain.CommandResult{BatchIdentifier: "recovered", DispatchedCount: 1}, nil),
+	)
+	procStore.EXPECT().UpdateScheduleAfterRun(gomock.Any(), int64(1), gomock.Any(), gomock.Nil(), statusCompleted).Return(nil)
+
+	p.executeSchedule(context.Background(), 1)
+
+	var logged []string
+	for _, event := range activityStore.inserts {
+		logged = append(logged, fmt.Sprintf("%s [%v]", event.Description, event.Metadata["results_batch_id"]))
+	}
+	assert.Equal(t, []string{
+		`Schedule "night" skipped 1 miners locked by an active curtailment event [<nil>]`,
+		`Schedule "night" skipped CT1 broken: internal error [<nil>]`,
+		`Schedule "night" skipped CT1 denied, CT1 moved: no permission at the site [<nil>]`,
+		`Schedule "night" completed (no future runs remain) [<nil>]`,
+		`Schedule "night" dispatched the "sleep" command. Device count: 3 [miners]`,
+		`Schedule "night" dispatched the "sleep" command. Device count: 1 [container]`,
+		`Schedule "night" dispatched the "sleep" command. Device count: 1 [recovered]`,
+	}, logged)
 }
 
 func TestExecuteSchedule_FullyConflictFilteredSkipsExecutionActivity(t *testing.T) {
