@@ -2,7 +2,10 @@ package foremanimport
 
 import (
 	"fmt"
+	"log/slog"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/block/proto-fleet/server/internal/domain/fleetimport"
 	"github.com/block/proto-fleet/server/internal/infrastructure/foreman"
@@ -92,4 +95,55 @@ func normalizeForemanData(
 		Groups: importGroups,
 		Racks:  importRacks,
 	}
+}
+
+const (
+	// tagGroupSourcePrefix identifies the groups that come from Foreman tags.
+	tagGroupSourcePrefix = "tag:"
+	// tagGroupDescription tells the user where a group came from.
+	tagGroupDescription = "Imported from a Foreman tag."
+	// maxGroupLabelLength is the maximum length of a Fleet group label.
+	maxGroupLabelLength = 100
+)
+
+// tagGroups makes one import group for each Foreman tag. The members of a
+// group are the miners that have the tag. Foreman gives the tags of a miner
+// as a list of names. The result is in name order, thus repeated imports give
+// the same sequence of operations.
+func tagGroups(miners []foreman.Miner) []fleetimport.ImportGroup {
+	membersByTag := make(map[string][]string)
+	for _, m := range miners {
+		sourceID := fmt.Sprintf("%d", m.ID)
+		seen := make(map[string]bool, len(m.Tags))
+		for _, tag := range m.Tags {
+			name := strings.TrimSpace(tag)
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			if utf8.RuneCountInString(name) > maxGroupLabelLength {
+				slog.Warn("Foreman tag is too long for a group label", "tag_length", utf8.RuneCountInString(name))
+				continue
+			}
+			membersByTag[name] = append(membersByTag[name], sourceID)
+		}
+	}
+
+	names := make([]string, 0, len(membersByTag))
+	for name := range membersByTag {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	groups := make([]fleetimport.ImportGroup, 0, len(names))
+	for _, name := range names {
+		groups = append(groups, fleetimport.ImportGroup{
+			SourceID:       tagGroupSourcePrefix + name,
+			Name:           name,
+			Description:    tagGroupDescription,
+			MinerSourceIDs: membersByTag[name],
+			SkipIfEmpty:    true,
+		})
+	}
+	return groups
 }

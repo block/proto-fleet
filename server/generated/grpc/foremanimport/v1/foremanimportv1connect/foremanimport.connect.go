@@ -47,7 +47,8 @@ type ForemanImportServiceClient interface {
 	// Validates Foreman credentials and returns miner IPs for discovery+pairing.
 	// Does NOT create pools/groups/racks — call CompleteImport after pairing.
 	ImportFromForeman(context.Context, *connect.Request[v1.ImportFromForemanRequest]) (*connect.Response[v1.ImportFromForemanResponse], error)
-	// Creates pools/groups/racks and assigns paired devices to their collections.
+	// Creates groups and racks, imports tags as groups, and assigns paired devices
+	// to their collections.
 	// Call this after miners from ImportFromForeman have been discovered and paired.
 	CompleteImport(context.Context, *connect.Request[v1.CompleteImportRequest]) (*connect.Response[v1.CompleteImportResponse], error)
 }
@@ -97,7 +98,8 @@ type ForemanImportServiceHandler interface {
 	// Validates Foreman credentials and returns miner IPs for discovery+pairing.
 	// Does NOT create pools/groups/racks — call CompleteImport after pairing.
 	ImportFromForeman(context.Context, *connect.Request[v1.ImportFromForemanRequest]) (*connect.Response[v1.ImportFromForemanResponse], error)
-	// Creates pools/groups/racks and assigns paired devices to their collections.
+	// Creates groups and racks, imports tags as groups, and assigns paired devices
+	// to their collections.
 	// Call this after miners from ImportFromForeman have been discovered and paired.
 	CompleteImport(context.Context, *connect.Request[v1.CompleteImportRequest]) (*connect.Response[v1.CompleteImportResponse], error)
 }

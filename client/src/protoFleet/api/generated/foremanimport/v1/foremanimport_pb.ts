@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
 export const file_foremanimport_v1_foremanimport: GenFile =
   /*@__PURE__*/
   fileDesc(
-    "CiRmb3JlbWFuaW1wb3J0L3YxL2ZvcmVtYW5pbXBvcnQucHJvdG8SEGZvcmVtYW5pbXBvcnQudjEiOAoSRm9yZW1hbkNyZWRlbnRpYWxzEg8KB2FwaV9rZXkYASABKAkSEQoJY2xpZW50X2lkGAIgASgJIlUKGEltcG9ydEZyb21Gb3JlbWFuUmVxdWVzdBI5CgtjcmVkZW50aWFscxgBIAEoCzIkLmZvcmVtYW5pbXBvcnQudjEuRm9yZW1hbkNyZWRlbnRpYWxzIlQKDEZvcmVtYW5NaW5lchISCgppcF9hZGRyZXNzGAEgASgJEhMKC21hY19hZGRyZXNzGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFbW9kZWwYBCABKAkiSwoZSW1wb3J0RnJvbUZvcmVtYW5SZXNwb25zZRIuCgZtaW5lcnMYASADKAsyHi5mb3JlbWFuaW1wb3J0LnYxLkZvcmVtYW5NaW5lciK4AQoVQ29tcGxldGVJbXBvcnRSZXF1ZXN0EjkKC2NyZWRlbnRpYWxzGAEgASgLMiQuZm9yZW1hbmltcG9ydC52MS5Gb3JlbWFuQ3JlZGVudGlhbHMSFAoMaW1wb3J0X3Bvb2xzGAIgASgIEhUKDWltcG9ydF9ncm91cHMYAyABKAgSFAoMaW1wb3J0X3JhY2tzGAQgASgIEiEKGXBhaXJlZF9kZXZpY2VfaWRlbnRpZmllcnMYBSADKAkiqwEKFkNvbXBsZXRlSW1wb3J0UmVzcG9uc2USFQoNcG9vbHNfY3JlYXRlZBgBIAEoBRIWCg5ncm91cHNfY3JlYXRlZBgCIAEoBRIVCg1yYWNrc19jcmVhdGVkGAMgASgFEhgKEGRldmljZXNfYXNzaWduZWQYBCABKAUSGAoQd29ya2VyX25hbWVzX3NldBgFIAEoBRIXCg9taW5lcl9uYW1lc19zZXQYBiABKAUy6QEKFEZvcmVtYW5JbXBvcnRTZXJ2aWNlEmwKEUltcG9ydEZyb21Gb3JlbWFuEiouZm9yZW1hbmltcG9ydC52MS5JbXBvcnRGcm9tRm9yZW1hblJlcXVlc3QaKy5mb3JlbWFuaW1wb3J0LnYxLkltcG9ydEZyb21Gb3JlbWFuUmVzcG9uc2USYwoOQ29tcGxldGVJbXBvcnQSJy5mb3JlbWFuaW1wb3J0LnYxLkNvbXBsZXRlSW1wb3J0UmVxdWVzdBooLmZvcmVtYW5pbXBvcnQudjEuQ29tcGxldGVJbXBvcnRSZXNwb25zZULgAQoUY29tLmZvcmVtYW5pbXBvcnQudjFCEkZvcmVtYW5pbXBvcnRQcm90b1ABWlNnaXRodWIuY29tL2Jsb2NrL3Byb3RvLWZsZWV0L3NlcnZlci9nZW5lcmF0ZWQvZ3JwYy9mb3JlbWFuaW1wb3J0L3YxO2ZvcmVtYW5pbXBvcnR2MaICA0ZYWKoCEEZvcmVtYW5pbXBvcnQuVjHKAhBGb3JlbWFuaW1wb3J0XFYx4gIcRm9yZW1hbmltcG9ydFxWMVxHUEJNZXRhZGF0YeoCEUZvcmVtYW5pbXBvcnQ6OlYxYgZwcm90bzM",
+    "CiRmb3JlbWFuaW1wb3J0L3YxL2ZvcmVtYW5pbXBvcnQucHJvdG8SEGZvcmVtYW5pbXBvcnQudjEiOAoSRm9yZW1hbkNyZWRlbnRpYWxzEg8KB2FwaV9rZXkYASABKAkSEQoJY2xpZW50X2lkGAIgASgJIlUKGEltcG9ydEZyb21Gb3JlbWFuUmVxdWVzdBI5CgtjcmVkZW50aWFscxgBIAEoCzIkLmZvcmVtYW5pbXBvcnQudjEuRm9yZW1hbkNyZWRlbnRpYWxzIlQKDEZvcmVtYW5NaW5lchISCgppcF9hZGRyZXNzGAEgASgJEhMKC21hY19hZGRyZXNzGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFbW9kZWwYBCABKAkiSwoZSW1wb3J0RnJvbUZvcmVtYW5SZXNwb25zZRIuCgZtaW5lcnMYASADKAsyHi5mb3JlbWFuaW1wb3J0LnYxLkZvcmVtYW5NaW5lciLNAQoVQ29tcGxldGVJbXBvcnRSZXF1ZXN0EjkKC2NyZWRlbnRpYWxzGAEgASgLMiQuZm9yZW1hbmltcG9ydC52MS5Gb3JlbWFuQ3JlZGVudGlhbHMSFAoMaW1wb3J0X3Bvb2xzGAIgASgIEhUKDWltcG9ydF9ncm91cHMYAyABKAgSFAoMaW1wb3J0X3JhY2tzGAQgASgIEiEKGXBhaXJlZF9kZXZpY2VfaWRlbnRpZmllcnMYBSADKAkSEwoLaW1wb3J0X3RhZ3MYBiABKAgixwEKFkNvbXBsZXRlSW1wb3J0UmVzcG9uc2USFQoNcG9vbHNfY3JlYXRlZBgBIAEoBRIWCg5ncm91cHNfY3JlYXRlZBgCIAEoBRIVCg1yYWNrc19jcmVhdGVkGAMgASgFEhgKEGRldmljZXNfYXNzaWduZWQYBCABKAUSGAoQd29ya2VyX25hbWVzX3NldBgFIAEoBRIXCg9taW5lcl9uYW1lc19zZXQYBiABKAUSGgoSdGFnX2dyb3Vwc19jcmVhdGVkGAcgASgFMukBChRGb3JlbWFuSW1wb3J0U2VydmljZRJsChFJbXBvcnRGcm9tRm9yZW1hbhIqLmZvcmVtYW5pbXBvcnQudjEuSW1wb3J0RnJvbUZvcmVtYW5SZXF1ZXN0GisuZm9yZW1hbmltcG9ydC52MS5JbXBvcnRGcm9tRm9yZW1hblJlc3BvbnNlEmMKDkNvbXBsZXRlSW1wb3J0EicuZm9yZW1hbmltcG9ydC52MS5Db21wbGV0ZUltcG9ydFJlcXVlc3QaKC5mb3JlbWFuaW1wb3J0LnYxLkNvbXBsZXRlSW1wb3J0UmVzcG9uc2VC4AEKFGNvbS5mb3JlbWFuaW1wb3J0LnYxQhJGb3JlbWFuaW1wb3J0UHJvdG9QAVpTZ2l0aHViLmNvbS9ibG9jay9wcm90by1mbGVldC9zZXJ2ZXIvZ2VuZXJhdGVkL2dycGMvZm9yZW1hbmltcG9ydC92MTtmb3JlbWFuaW1wb3J0djGiAgNGWFiqAhBGb3JlbWFuaW1wb3J0LlYxygIQRm9yZW1hbmltcG9ydFxWMeICHEZvcmVtYW5pbXBvcnRcVjFcR1BCTWV0YWRhdGHqAhFGb3JlbWFuaW1wb3J0OjpWMWIGcHJvdG8z",
   );
 
 /**
@@ -140,6 +140,15 @@ export type CompleteImportRequest = Message<"foremanimport.v1.CompleteImportRequ
    * @generated from field: repeated string paired_device_identifiers = 5;
    */
   pairedDeviceIdentifiers: string[];
+
+  /**
+   * Import Foreman tags as Fleet groups. Each tag becomes one group that has
+   * the tag name. The group contains the paired miners that have the tag.
+   * A tag with no paired miner does not become a group.
+   *
+   * @generated from field: bool import_tags = 6;
+   */
+  importTags: boolean;
 };
 
 /**
@@ -183,6 +192,14 @@ export type CompleteImportResponse = Message<"foremanimport.v1.CompleteImportRes
    * @generated from field: int32 miner_names_set = 6;
    */
   minerNamesSet: number;
+
+  /**
+   * Number of groups that the server created from Foreman tags. These groups
+   * are not included in groups_created.
+   *
+   * @generated from field: int32 tag_groups_created = 7;
+   */
+  tagGroupsCreated: number;
 };
 
 /**
@@ -209,7 +226,8 @@ export const ForemanImportService: GenService<{
     output: typeof ImportFromForemanResponseSchema;
   };
   /**
-   * Creates pools/groups/racks and assigns paired devices to their collections.
+   * Creates groups and racks, imports tags as groups, and assigns paired devices
+   * to their collections.
    * Call this after miners from ImportFromForeman have been discovered and paired.
    *
    * @generated from rpc foremanimport.v1.ForemanImportService.CompleteImport

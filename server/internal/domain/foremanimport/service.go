@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/foremanimport/v1"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -155,8 +156,9 @@ func (s *Service) filterMinersByAllowlist(ctx context.Context, orgID int64, mine
 	return filtered, nil
 }
 
-// CompleteImport re-fetches Foreman metadata, creates groups/racks, and assigns
-// paired devices to their collections. Pool configurations are never imported.
+// CompleteImport re-fetches Foreman metadata, creates groups/racks, imports tags
+// as groups, and assigns paired devices to their collections. Pool
+// configurations are never imported.
 // Call after miners have been discovered and paired.
 func (s *Service) CompleteImport(ctx context.Context, req *pb.CompleteImportRequest) (*pb.CompleteImportResponse, error) {
 	info, err := session.GetInfo(ctx)
@@ -197,15 +199,29 @@ func (s *Service) CompleteImport(ctx context.Context, req *pb.CompleteImportRequ
 	if !req.ImportRacks {
 		data.Racks = nil
 	}
+	// Tags are in the miner records, thus they need no additional Foreman request.
+	// Tag groups come after the site map groups. If a tag and a site map group
+	// have the same name, the tag adds its miners to that group.
+	if req.ImportTags {
+		data.Groups = append(data.Groups, tagGroups(miners)...)
+	}
 
 	result := s.importer.Import(ctx, orgID, data)
 
+	var tagGroupsCreated int32
+	for _, sourceID := range result.CreatedGroupSourceIDs {
+		if strings.HasPrefix(sourceID, tagGroupSourcePrefix) {
+			tagGroupsCreated++
+		}
+	}
+
 	return &pb.CompleteImportResponse{
-		PoolsCreated:    result.PoolsCreated,
-		GroupsCreated:   result.GroupsCreated,
-		RacksCreated:    result.RacksCreated,
-		DevicesAssigned: result.DevicesAssigned,
-		WorkerNamesSet:  result.WorkerNamesSet,
-		MinerNamesSet:   result.MinerNamesSet,
+		PoolsCreated:     result.PoolsCreated,
+		GroupsCreated:    result.GroupsCreated - tagGroupsCreated,
+		RacksCreated:     result.RacksCreated,
+		DevicesAssigned:  result.DevicesAssigned,
+		WorkerNamesSet:   result.WorkerNamesSet,
+		MinerNamesSet:    result.MinerNamesSet,
+		TagGroupsCreated: tagGroupsCreated,
 	}, nil
 }

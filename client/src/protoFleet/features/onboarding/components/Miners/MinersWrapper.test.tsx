@@ -223,7 +223,7 @@ describe("MinersWrapper", () => {
     });
 
     it.each(["onboarding", "pairing"] as const)(
-      "imports groups, racks, and names without pools after successful %s pairing",
+      "imports groups, racks, tags, and names without pools after successful %s pairing",
       async (mode) => {
         mockPair.mockImplementation(async ({ onSuccess }) => onSuccess([]));
         await discoverForemanMiners(mode);
@@ -238,6 +238,7 @@ describe("MinersWrapper", () => {
               importPools: false,
               importGroups: true,
               importRacks: true,
+              importTags: true,
               pairedDeviceIdentifiers: ["miner-1", "miner-2"],
             }),
           ),
@@ -245,6 +246,23 @@ describe("MinersWrapper", () => {
         expect(pushToast).not.toHaveBeenCalledWith(expect.objectContaining({ status: "error" }));
       },
     );
+
+    it("tells the user what the Foreman import created", async () => {
+      mockPair.mockImplementation(async ({ onSuccess }) => onSuccess([]));
+      mockCompleteImport.mockImplementation(async ({ onSuccess }) => {
+        onSuccess(create(CompleteImportResponseSchema, { groupsCreated: 1, racksCreated: 2, tagGroupsCreated: 3 }));
+      });
+      await discoverForemanMiners("pairing");
+
+      fireEvent.click(screen.getByRole("button", { name: "Continue with 2 miners" }));
+
+      await waitFor(() =>
+        expect(pushToast).toHaveBeenCalledWith({
+          message: "The Foreman import created 1 group, 2 racks, and 3 tag groups.",
+          status: "success",
+        }),
+      );
+    });
 
     it("limits imported Foreman details to miners that paired successfully", async () => {
       mockPair.mockImplementation(async ({ onSuccess }) => onSuccess(["miner-2"]));
@@ -290,7 +308,7 @@ describe("MinersWrapper", () => {
 
         await waitFor(() =>
           expect(pushToast).toHaveBeenCalledWith({
-            message: "Miners added but failed to import groups, racks, and names from Foreman.",
+            message: "Miners added but failed to import groups, racks, tags, and names from Foreman.",
             status: "error",
           }),
         );
