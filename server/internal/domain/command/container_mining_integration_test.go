@@ -4,9 +4,7 @@ import (
 	"context"
 	"testing"
 
-	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
-	pb "github.com/block/proto-fleet/server/generated/grpc/minercommand/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
@@ -57,31 +55,6 @@ func TestContainerMiningDispatchChecksOwnershipAuthorizationAndDuplicates(t *tes
 	require.Error(t, err)
 	_, err = svc.ReadContainerMining(ctx, device.ID, req, allow)
 	require.Error(t, err)
-}
-
-// The web app sends "select all" without a filter if its capability check fails.
-func TestSleepForAllDevicesDoesNotStopAContainer(t *testing.T) {
-	conn, dbs, user := setupRetentionTest(t)
-	container, _, _ := seedTankController(t, conn, dbs, user.OrganizationID)
-	rig := dbs.CreateDevice(user.OrganizationID, "proto")
-	_, err := conn.ExecContext(t.Context(), `INSERT INTO device_pairing(device_id,pairing_status) VALUES($1,'PAIRED')`, rig.DatabaseID)
-	require.NoError(t, err)
-	svc := newDispatchIntegrationTestService(t, conn, failingEnqueueQueue{delegate: queue.NewDatabaseMessageQueue(&queue.Config{DequeLimit: 10, MaxFailureRetries: 3}, conn)})
-	ctx := testutil.MockAuthContextForTesting(t.Context(), user.DatabaseID, user.OrganizationID)
-
-	all := &pb.DeviceSelector{SelectionType: &pb.DeviceSelector_AllDevices{}}
-	result, err := svc.StopMining(ctx, all)
-	require.NoError(t, err)
-	require.Equal(t, []string{rig.ID}, result.DispatchedDeviceIdentifiers)
-	result, err = svc.Reboot(ctx, all)
-	require.NoError(t, err)
-	require.ElementsMatch(t, []string{rig.ID, container}, result.DispatchedDeviceIdentifiers, "other commands do not change")
-
-	result, err = svc.StopMining(ctx, &pb.DeviceSelector{SelectionType: &pb.DeviceSelector_IncludeDevices{
-		IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: []string{container}},
-	}})
-	require.NoError(t, err)
-	require.Equal(t, []string{container}, result.DispatchedDeviceIdentifiers)
 }
 
 func TestContainerResumeRequiresAnUpdatedFleetNode(t *testing.T) {

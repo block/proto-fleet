@@ -22,9 +22,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
-	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
-	commandpb "github.com/block/proto-fleet/server/generated/grpc/minercommand/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
@@ -578,12 +577,30 @@ func TestCT1StoppedJustBeforeTheEventStaysStopped(t *testing.T) {
 	}
 }
 
+// sleepBySchedule sends the container command of a schedule that the user created.
+func (f *containerCurtailment) sleepBySchedule() {
+	f.t.Helper()
+	ctx := authn.SetInfo(f.t.Context(), &session.Info{UserID: f.userID, OrganizationID: f.orgID, ExternalUserID: "scheduler", Username: "scheduler", Actor: session.ActorScheduler})
+	_, err := f.commands.SleepContainer(ctx, simulatedContainer)
+	require.NoError(f.t, err)
+	f.settle()
+}
+
+func (f *containerCurtailment) grantAllPermissions() {
+	f.t.Helper()
+	q := sqlc.New(f.conn)
+	roles, err := authz.SeedOrgBuiltins(f.t.Context(), q, f.orgID)
+	require.NoError(f.t, err)
+	_, err = q.AssignRole(f.t.Context(), sqlc.AssignRoleParams{UserID: f.userID, OrganizationID: f.orgID, RoleID: roles[authz.BuiltinKeySuperAdmin], ScopeType: "org"})
+	require.NoError(f.t, err)
+}
+
 // The schedule reports the container as one device, so no mining group can mine on.
 func TestCT1PutToSleepByAScheduleWakesOnlyForTheOperator(t *testing.T) {
 	for _, groups := range []bool{false, true} {
 		t.Run(fmt.Sprintf("mining groups %t", groups), func(t *testing.T) {
 			f := newContainerCurtailment(t)
-			f.commands.RegisterFilter(command.NewScheduleContainerFilter(f.conn))
+			f.grantAllPermissions()
 			wake := sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(true)}
 			if groups {
 				f.enableGroups()
@@ -592,13 +609,11 @@ func TestCT1PutToSleepByAScheduleWakesOnlyForTheOperator(t *testing.T) {
 			boards := f.boards()
 			require.Contains(t, boards, "MINING_STATE_MINING")
 
-			ctx := authn.SetInfo(t.Context(), &session.Info{UserID: f.userID, OrganizationID: f.orgID, ExternalUserID: "scheduler", Username: "scheduler", Actor: session.ActorScheduler})
-			_, err := f.commands.StopMining(ctx, &commandpb.DeviceSelector{SelectionType: &commandpb.DeviceSelector_IncludeDevices{
-				IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: []string{simulatedContainer}},
-			}})
-			require.NoError(t, err)
-			f.settle()
+			sent := len(f.commandsSent())
+			f.sleepBySchedule()
+			f.sleepBySchedule()
 			require.NotContains(t, f.boards(), "MINING_STATE_MINING")
+			require.Equal(t, []string{"ContainerMining SUCCESS", "ContainerMining SUCCESS"}, f.commandsSent()[sent:], "a container that still sleeps is not an error")
 
 			event := f.start()
 			f.tick(event, 5, allConfirmed)
@@ -609,6 +624,19 @@ func TestCT1PutToSleepByAScheduleWakesOnlyForTheOperator(t *testing.T) {
 			require.Equal(t, boards, f.boards())
 		})
 	}
+}
+
+// An operator must see why the container still mines after the schedule ran.
+func TestCT1WithAnOldControllerRefusesTheSleepOfASchedule(t *testing.T) {
+	f := newContainerCurtailment(t, "CT1_VERSION=0.2.35")
+	f.grantAllPermissions()
+	f.enableGroups()
+	boards := f.boards()
+	f.sleepBySchedule()
+	require.Equal(t, boards, f.boards())
+	var reason string
+	require.NoError(t, f.conn.QueryRowContext(t.Context(), `SELECT error_info FROM queue_message WHERE device_id=$1 ORDER BY id DESC LIMIT 1`, f.deviceID).Scan(&reason))
+	require.Contains(t, reason, "update it to 0.2.36 or later")
 }
 
 // The controller reports a container as mining while an isolated board runs. If

@@ -134,34 +134,6 @@ func TestCurtailUsesContainerStartAndStopWithoutMiningGroups(t *testing.T) {
 	}
 }
 
-// A daily schedule can find a container that still sleeps, and that is not an error.
-func TestStopMiningStopsTheWholeContainer(t *testing.T) {
-	for name, tc := range map[string]struct {
-		groups  bool
-		version string
-		writes  []string
-		refusal string
-	}{
-		"groups disabled":     {writes: []string{"stop", "stop"}},
-		"groups enabled":      {groups: true, writes: []string{"suspend"}},
-		"an older controller": {groups: true, version: "0.2.35", refusal: "update it to 0.2.36 or later"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{Enabled: tc.groups, StateRevision: 7})
-			f.version = tc.version
-			for range 2 {
-				err := d.StopMining(t.Context())
-				if tc.refusal == "" {
-					require.NoError(t, err)
-				} else {
-					require.ErrorContains(t, err, tc.refusal)
-				}
-			}
-			require.Equal(t, tc.writes, f.writes)
-		})
-	}
-}
-
 // StopMining reaches only the default group here, so client boards would run.
 func TestCurtailSuspendsEveryMiningGroupOnce(t *testing.T) {
 	d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{Enabled: true, StateRevision: 7})

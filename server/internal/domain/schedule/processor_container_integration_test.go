@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strconv"
 	"testing"
@@ -33,7 +34,7 @@ func (scheduleTestCapabilities) GetMinerCapabilitiesForDevice(context.Context, *
 	return nil
 }
 
-func TestProcessorDispatchMixedSite(t *testing.T) {
+func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 	cfg, err := testutil.GetTestConfig()
 	require.NoError(t, err)
 	database := testutil.NewDatabaseService(t, cfg)
@@ -81,36 +82,30 @@ func TestProcessorDispatchMixedSite(t *testing.T) {
 	}}
 
 	for _, tc := range []struct {
-		action     pb.ScheduleAction
-		kind       commandtype.Type
-		dispatched []string
-		skipped    int
+		action pb.ScheduleAction
+		kind   commandtype.Type
 	}{
-		{pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, commandtype.StopMining, []string{controller.ID, miner.ID}, 0},
-		{pb.ScheduleAction_SCHEDULE_ACTION_REBOOT, commandtype.Reboot, []string{miner.ID}, 1},
-		{pb.ScheduleAction_SCHEDULE_ACTION_SET_POWER_TARGET, commandtype.SetPowerTarget, []string{miner.ID}, 1},
+		{pb.ScheduleAction_SCHEDULE_ACTION_REBOOT, commandtype.Reboot},
+		{pb.ScheduleAction_SCHEDULE_ACTION_SET_POWER_TARGET, commandtype.SetPowerTarget},
 	} {
 		t.Run(tc.action.String(), func(t *testing.T) {
 			sched := &pb.Schedule{Action: tc.action, CreatedBy: user.DatabaseID}
 			result, err := processor.dispatch(schedulerContext(ctx, sched, user.OrganizationID), sched, selector)
 			require.NoError(t, err)
-			require.Len(t, tc.dispatched, result.DispatchedCount)
-			require.ElementsMatch(t, tc.dispatched, result.DispatchedDeviceIdentifiers)
-			require.Len(t, result.Skipped, tc.skipped)
-			for _, skipped := range result.Skipped {
-				require.Equal(t, command.SkippedDevice{
-					DeviceIdentifier: controller.ID,
-					FilterName:       command.ScheduleContainerFilterName,
-					Reason:           "containers do not support generic " + tc.kind.String() + " commands",
-				}, skipped)
-			}
+			require.Equal(t, 1, result.DispatchedCount)
+			require.Equal(t, []string{miner.ID}, result.DispatchedDeviceIdentifiers)
+			require.Equal(t, []command.SkippedDevice{{
+				DeviceIdentifier: controller.ID,
+				FilterName:       command.ScheduleContainerFilterName,
+				Reason:           "containers do not support generic " + tc.kind.String() + " commands",
+			}}, result.Skipped)
 			var count, deviceID int64
 			var kind string
-			require.NoError(t, database.DB.QueryRowContext(ctx, `SELECT count(*), max(device_id), min(command_type) FROM queue_message WHERE command_batch_log_uuid=$1`, result.BatchIdentifier).Scan(&count, &deviceID, &kind))
-			require.EqualValues(t, len(tc.dispatched), count)
+			require.NoError(t, database.DB.QueryRowContext(ctx, `SELECT count(*), min(device_id), min(command_type) FROM queue_message WHERE command_batch_log_uuid=$1`, result.BatchIdentifier).Scan(&count, &deviceID, &kind))
+			require.EqualValues(t, 1, count)
 			require.Equal(t, miner.DatabaseID, deviceID)
 			require.Equal(t, tc.kind.String(), kind)
-			// Finish the admitted rows so their normal status tracker can exit.
+			// Finish the admitted row so its normal status tracker can exit.
 			_, err = database.DB.ExecContext(ctx, `UPDATE queue_message SET status='FAILED' WHERE command_batch_log_uuid=$1`, result.BatchIdentifier)
 			require.NoError(t, err)
 			require.Eventually(t, func() bool {
@@ -120,6 +115,31 @@ func TestProcessorDispatchMixedSite(t *testing.T) {
 			}, time.Second, 10*time.Millisecond)
 		})
 	}
+
+	t.Run("sleep also stops the container", func(t *testing.T) {
+		sched := &pb.Schedule{Action: pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, CreatedBy: user.DatabaseID}
+		result, err := processor.dispatch(schedulerContext(ctx, sched, user.OrganizationID), sched, selector)
+		require.NoError(t, err)
+		require.Equal(t, 2, result.DispatchedCount)
+		require.Empty(t, result.Skipped)
+		require.Equal(t, []string{miner.ID}, result.DispatchedDeviceIdentifiers, "the batch contains only miners")
+		rows, err := database.DB.QueryContext(ctx, `UPDATE queue_message SET status='FAILED' WHERE status='PENDING' RETURNING device_id, command_type, payload->>'whole_container'`)
+		require.NoError(t, err)
+		defer rows.Close()
+		sent := map[int64][2]string{}
+		for rows.Next() {
+			var id int64
+			var kind string
+			var whole sql.NullString
+			require.NoError(t, rows.Scan(&id, &kind, &whole))
+			sent[id] = [2]string{kind, whole.String}
+		}
+		require.NoError(t, rows.Err())
+		require.Equal(t, map[int64][2]string{
+			miner.DatabaseID:      {"StopMining", ""},
+			controller.DatabaseID: {"ContainerMining", "true"},
+		}, sent)
+	})
 
 	t.Run("window start and restore each link to their finished batch", func(t *testing.T) {
 		schedules := sqlstores.NewSQLScheduleStore(database.DB)

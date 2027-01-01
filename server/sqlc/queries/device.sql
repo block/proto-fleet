@@ -1195,7 +1195,6 @@ WHERE d.org_id = sqlc.arg('org_id')
     AND (sqlc.narg('device_status')::text IS NULL OR effective_status.status = sqlc.narg('device_status')::text)
     AND (sqlc.narg('model_filter')::text IS NULL OR dd.model = ANY(string_to_array(sqlc.narg('model_filter'), ',')))
     AND (sqlc.narg('manufacturer_filter')::text IS NULL OR dd.manufacturer = ANY(string_to_array(sqlc.narg('manufacturer_filter'), ',')))
-    AND (NOT sqlc.arg('exclude_containers')::boolean OR dd.device_class <> 2)
 ORDER BY d.device_identifier;
 
 -- name: GetDeviceInfoForCapabilityCheck :many

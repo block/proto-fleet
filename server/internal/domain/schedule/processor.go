@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/activity"
 	activitymodels "github.com/block/proto-fleet/server/internal/domain/activity/models"
 	"github.com/block/proto-fleet/server/internal/domain/command"
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	scheduletargets "github.com/block/proto-fleet/server/internal/domain/schedule/targets"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
@@ -40,6 +43,7 @@ type CommandDispatcher interface {
 	SetPowerTarget(ctx context.Context, selector *commandpb.DeviceSelector, mode commandpb.PerformanceMode) (*command.CommandResult, error)
 	Reboot(ctx context.Context, selector *commandpb.DeviceSelector) (*command.CommandResult, error)
 	StopMining(ctx context.Context, selector *commandpb.DeviceSelector) (*command.CommandResult, error)
+	SleepContainer(ctx context.Context, identifier string) (*command.CommandResult, error)
 }
 
 // jobEntry tracks a registered cron/timer job and its timing fingerprint.
@@ -527,9 +531,7 @@ func (p *Processor) executeSchedule(ctx context.Context, scheduleID int64) {
 	if curtailmentSkips > 0 {
 		p.logCurtailmentActiveSkip(ctx, sched, orgID, curtailmentSkips)
 	}
-	if containerSkips > 0 {
-		p.logContainerSkip(ctx, sched, orgID, containerSkips)
-	}
+	p.logContainerSkips(ctx, sched, orgID, result)
 
 	dispatched := 0
 	if result != nil {
@@ -612,13 +614,43 @@ func (p *Processor) dispatch(ctx context.Context, sched *pb.Schedule, selector *
 		return p.commandSvc.Reboot(ctx, selector)
 
 	case pb.ScheduleAction_SCHEDULE_ACTION_SLEEP:
-		return p.commandSvc.StopMining(ctx, selector)
+		result, err := p.commandSvc.StopMining(ctx, selector)
+		if err == nil && result != nil {
+			p.sleepContainers(ctx, sched.Id, result)
+		}
+		return result, err
 
 	case pb.ScheduleAction_SCHEDULE_ACTION_UNSPECIFIED:
 		return nil, fmt.Errorf("unspecified schedule action for schedule %d", sched.Id)
 
 	default:
 		return nil, fmt.Errorf("unsupported schedule action %v for schedule %d", sched.Action, sched.Id)
+	}
+}
+
+// sleepContainers sends the container command to each container that the general command
+// skipped, and adds the outcome to result. Only that command checks the site.
+func (p *Processor) sleepContainers(ctx context.Context, scheduleID int64, result *command.CommandResult) {
+	skipped := result.Skipped
+	result.Skipped = nil
+	for _, device := range skipped {
+		if device.FilterName != command.ScheduleContainerFilterName {
+			result.Skipped = append(result.Skipped, device)
+			continue
+		}
+		sleep, err := p.commandSvc.SleepContainer(ctx, device.DeviceIdentifier)
+		if err != nil {
+			slog.Error("failed to put container to sleep", "schedule_id", scheduleID, "device_identifier", device.DeviceIdentifier, "error", err)
+			device.Reason = "internal error"
+			var refusal fleeterror.FleetError
+			if errors.As(err, &refusal) && refusal.IsExpected() {
+				device.Reason = refusal.DebugMessage
+			}
+			result.Skipped = append(result.Skipped, device)
+			continue
+		}
+		result.DispatchedCount += sleep.DispatchedCount
+		result.Skipped = append(result.Skipped, sleep.Skipped...)
 	}
 }
 
@@ -818,9 +850,7 @@ func (p *Processor) checkEndOfWindow(ctx context.Context) {
 			if skipped := countSkipsByFilter(result, command.CurtailmentActiveFilterName); skipped > 0 {
 				p.logCurtailmentActiveSkip(ctx, sched, sw.OrgID, skipped)
 			}
-			if skipped := countSkipsByFilter(result, command.ScheduleContainerFilterName); skipped > 0 {
-				p.logContainerSkip(ctx, sched, sw.OrgID, skipped)
-			}
+			p.logContainerSkips(ctx, sched, sw.OrgID, result)
 		}
 
 		// A status write failure leaves the window eligible for retry, but it
@@ -947,18 +977,27 @@ func (p *Processor) logCurtailmentActiveSkip(ctx context.Context, sched *pb.Sche
 	})
 }
 
-func (p *Processor) logContainerSkip(ctx context.Context, sched *pb.Schedule, orgID int64, skipped int) {
-	if p.activitySvc == nil {
+// logContainerSkips records one event for each reason.
+func (p *Processor) logContainerSkips(ctx context.Context, sched *pb.Schedule, orgID int64, result *command.CommandResult) {
+	if p.activitySvc == nil || result == nil {
 		return
 	}
+	counts := make(map[string]int)
+	for _, device := range result.Skipped {
+		if device.FilterName == command.ScheduleContainerFilterName {
+			counts[device.Reason]++
+		}
+	}
 	actor := schedulerActorName
-	p.activitySvc.Log(ctx, activitymodels.Event{
-		Category:       activitymodels.CategorySchedule,
-		Type:           "schedule_container_skip",
-		Description:    fmt.Sprintf("Schedule %q skipped %d containers because they do not support this action", sched.Name, skipped),
-		ActorType:      activitymodels.ActorScheduler,
-		UserID:         &actor,
-		Username:       &actor,
-		OrganizationID: &orgID,
-	})
+	for _, reason := range slices.Sorted(maps.Keys(counts)) {
+		p.activitySvc.Log(ctx, activitymodels.Event{
+			Category:       activitymodels.CategorySchedule,
+			Type:           "schedule_container_skip",
+			Description:    fmt.Sprintf("Schedule %q skipped %d containers: %s", sched.Name, counts[reason], reason),
+			ActorType:      activitymodels.ActorScheduler,
+			UserID:         &actor,
+			Username:       &actor,
+			OrganizationID: &orgID,
+		})
+	}
 }
