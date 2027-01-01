@@ -72,6 +72,33 @@ jobs:
       - name: Validate uninstaller updater cleanup
         run: ./deployment-files/tests/test-uninstall-updater-cleanup.sh
 
+  # Keep these commands the same as in proto-fleet-artifact-build.yml. Without
+  # this job, only the nightly and release builds install the Patroni
+  # requirements, so a hash for the wrong version does not fail the PR.
+  ha-image:
+    name: HA image
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: pr-check
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Build the TimescaleDB image
+        run: docker build --tag "proto-fleet-timescaledb:${IMAGE_TAG}" server/timescaledb
+
+      - name: Build the HA image
+        run: |
+          docker build \
+            --file deployment-files/ha/patroni.Dockerfile \
+            --build-arg SOURCE_COMMIT="${GITHUB_SHA}" \
+            --build-arg "TIMESCALEDB_IMAGE_TAG=${IMAGE_TAG}" \
+            --tag "proto-fleet-timescaledb-ha:${IMAGE_TAG}" \
+            deployment-files/ha
+
+      - name: Validate the HA image
+        run: ./deployment-files/ha/tests/validate-image.sh "proto-fleet-timescaledb-ha:${IMAGE_TAG}" "${GITHUB_SHA}"
+
   protoos-frigate-package:
     name: ProtoOS Frigate package
     runs-on: ubuntu-latest
