@@ -183,9 +183,6 @@ func (d *Device) Unpair(context.Context) error { return nil }
 func (d *Device) StartMining(context.Context) error {
 	return sdk.UnsupportedWrite("mining_start")
 }
-func (d *Device) StopMining(context.Context) error {
-	return sdk.UnsupportedWrite("mining_stop")
-}
 func (d *Device) BlinkLED(context.Context) error {
 	return sdk.UnsupportedWrite("led_blink")
 }

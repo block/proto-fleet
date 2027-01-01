@@ -955,7 +955,7 @@ func (p *Processor) logContainerSkip(ctx context.Context, sched *pb.Schedule, or
 	p.activitySvc.Log(ctx, activitymodels.Event{
 		Category:       activitymodels.CategorySchedule,
 		Type:           "schedule_container_skip",
-		Description:    fmt.Sprintf("Schedule %q skipped %d containers because they do not support generic miner commands", sched.Name, skipped),
+		Description:    fmt.Sprintf("Schedule %q skipped %d containers because they do not support this action", sched.Name, skipped),
 		ActorType:      activitymodels.ActorScheduler,
 		UserID:         &actor,
 		Username:       &actor,

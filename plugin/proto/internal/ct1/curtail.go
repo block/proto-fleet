@@ -20,20 +20,38 @@ func (d *Device) Curtail(ctx context.Context, req sdk.CurtailRequest) error {
 	if req.Level != sdk.CurtailLevelFull {
 		return sdk.WriteRefused(sdk.NewErrCurtailCapabilityNotSupported(d.id, int32(req.Level)), sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
 	}
-	return d.setCurtailed(ctx, true)
+	return d.changeMining(ctx, func(ctx context.Context, c *Client, groups *mdk.MiningGroupCapability) error {
+		if err := checkNotStopped(ctx, c, groups); err != nil {
+			return err
+		}
+		return d.stopContainer(ctx, c, groups)
+	})
+}
+
+// StopMining is the sleep action of a schedule. ContainerMining stops only the
+// default group if mining groups are enabled, and a schedule cannot tell the
+// operator that the other groups still mine.
+func (d *Device) StopMining(ctx context.Context) error {
+	return d.changeMining(ctx, d.stopContainer)
 }
 
 // Uncurtail lets the container mine again. A mining group that was paused
 // before Curtail stays paused.
 func (d *Device) Uncurtail(ctx context.Context, _ sdk.UncurtailRequest) error {
-	return d.setCurtailed(ctx, false)
+	return d.changeMining(ctx, func(ctx context.Context, c *Client, groups *mdk.MiningGroupCapability) error {
+		if !groups.GetEnabled() {
+			_, err := c.mining.StartMining(ctx, &mdk.StartMiningRequest{})
+			return err
+		}
+		if !groups.GetSuspended() {
+			return checkGroupMines(ctx, c)
+		}
+		return setContainerSuspended(ctx, c, groups, false)
+	})
 }
 
-// setCurtailed uses the control that reaches the most boards in each mode.
-// StopMining skips isolated boards, and it reaches just the default group once
-// mining groups are enabled. The controller refuses a suspension while they are
-// disabled.
-func (d *Device) setCurtailed(ctx context.Context, curtailed bool) error {
+// changeMining gives the verified controller and its mining-group mode to change.
+func (d *Device) changeMining(ctx context.Context, change func(context.Context, *Client, *mdk.MiningGroupCapability) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	d.writeMu.Lock()
@@ -42,32 +60,28 @@ func (d *Device) setCurtailed(ctx context.Context, curtailed bool) error {
 	if err != nil {
 		return err
 	}
-	capability, err := readMiningGroupMode(ctx, c)
+	groups, err := readMiningGroupMode(ctx, c)
 	if err != nil {
 		return err
 	}
-	if curtailed {
-		if err := checkNotStopped(ctx, c, capability); err != nil {
+	return change(ctx, c, groups)
+}
+
+// stopContainer uses the control that reaches the most boards in each mode.
+// The controller's StopMining skips isolated boards, and it reaches just the
+// default group once mining groups are enabled. The controller refuses a
+// suspension while they are disabled.
+func (d *Device) stopContainer(ctx context.Context, c *Client, groups *mdk.MiningGroupCapability) error {
+	if !groups.GetEnabled() {
+		_, err := c.mining.StopMining(ctx, &mdk.StopMiningRequest{})
+		return err
+	}
+	if !groups.GetSuspended() {
+		if err := d.checkSuspensionCanEnd(ctx, c); err != nil {
 			return err
 		}
 	}
-	if capability.GetEnabled() {
-		if !capability.GetSuspended() {
-			if !curtailed {
-				return checkGroupMines(ctx, c)
-			}
-			if err := d.checkSuspensionCanEnd(ctx, c); err != nil {
-				return err
-			}
-		}
-		return setContainerSuspended(ctx, c, capability, curtailed)
-	}
-	if curtailed {
-		_, err = c.mining.StopMining(ctx, &mdk.StopMiningRequest{})
-	} else {
-		_, err = c.mining.StartMining(ctx, &mdk.StartMiningRequest{})
-	}
-	return err
+	return setContainerSuspended(ctx, c, groups, true)
 }
 
 // checkNotStopped refuses to stop a container that is already stopped. Fleet can

@@ -812,6 +812,9 @@ func (s *Service) resolveSelectorIdentifiers(ctx context.Context, selector *pb.D
 				DeviceStatus:        deviceStatus,
 				ModelFilter:         modelFilter,
 				ManufacturerFilter:  manufacturerFilter,
+				// The miner list does not show containers, and a generic start cannot
+				// wake one. "Select all" must not stop a load of about 1 MW.
+				ExcludeContainers: commandType == commandtype.StopMining,
 			})
 		}
 		if q := db.GetTxQueries(ctx); q != nil {

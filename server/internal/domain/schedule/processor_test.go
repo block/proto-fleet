@@ -802,7 +802,7 @@ func TestExecuteSchedule_FullyContainerFilteredSkipsExecutionActivity(t *testing
 	p, procStore, targetStore, _, cmdSvc := newTestProcessor(t, now)
 	activityStore := withRecordingActivity(p)
 	sched := &pb.Schedule{
-		Id: 1, Name: "sleep", Action: pb.ScheduleAction_SCHEDULE_ACTION_SLEEP,
+		Id: 1, Name: "reboot", Action: pb.ScheduleAction_SCHEDULE_ACTION_REBOOT,
 		ScheduleType: pb.ScheduleType_SCHEDULE_TYPE_ONE_TIME,
 		StartDate:    "2026-04-01", StartTime: "10:00", Timezone: "UTC", CreatedBy: 42,
 	}
@@ -811,7 +811,7 @@ func TestExecuteSchedule_FullyContainerFilteredSkipsExecutionActivity(t *testing
 	targetStore.EXPECT().GetScheduleTargets(gomock.Any(), int64(1), int64(1)).Return([]*pb.ScheduleTarget{
 		{TargetType: pb.ScheduleTargetType_SCHEDULE_TARGET_TYPE_MINER, TargetId: "ct1"},
 	}, nil)
-	cmdSvc.EXPECT().StopMining(gomock.Any(), gomock.Any()).Return(&commanddomain.CommandResult{
+	cmdSvc.EXPECT().Reboot(gomock.Any(), gomock.Any()).Return(&commanddomain.CommandResult{
 		Skipped: []commanddomain.SkippedDevice{{DeviceIdentifier: "ct1", FilterName: commanddomain.ScheduleContainerFilterName}},
 	}, nil)
 	procStore.EXPECT().UpdateScheduleAfterRun(gomock.Any(), int64(1), gomock.Any(), gomock.Nil(), statusCompleted).Return(nil)

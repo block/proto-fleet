@@ -22,6 +22,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
+	commandpb "github.com/block/proto-fleet/server/generated/grpc/minercommand/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment"
@@ -572,6 +574,39 @@ func TestCT1StoppedJustBeforeTheEventStaysStopped(t *testing.T) {
 			latest, err := f.store.GetEventByUUID(t.Context(), f.orgID, event.EventUUID)
 			require.NoError(t, err)
 			require.Equal(t, models.EventStateCompleted, latest.State)
+		})
+	}
+}
+
+// The schedule reports the container as one device, so no mining group can mine on.
+func TestCT1PutToSleepByAScheduleWakesOnlyForTheOperator(t *testing.T) {
+	for _, groups := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mining groups %t", groups), func(t *testing.T) {
+			f := newContainerCurtailment(t)
+			f.commands.RegisterFilter(command.NewScheduleContainerFilter(f.conn))
+			wake := sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(true)}
+			if groups {
+				f.enableGroups()
+				wake = sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume}
+			}
+			boards := f.boards()
+			require.Contains(t, boards, "MINING_STATE_MINING")
+
+			ctx := authn.SetInfo(t.Context(), &session.Info{UserID: f.userID, OrganizationID: f.orgID, ExternalUserID: "scheduler", Username: "scheduler", Actor: session.ActorScheduler})
+			_, err := f.commands.StopMining(ctx, &commandpb.DeviceSelector{SelectionType: &commandpb.DeviceSelector_IncludeDevices{
+				IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: []string{simulatedContainer}},
+			}})
+			require.NoError(t, err)
+			f.settle()
+			require.NotContains(t, f.boards(), "MINING_STATE_MINING")
+
+			event := f.start()
+			f.tick(event, 5, allConfirmed)
+			f.stop(event)
+			require.NotContains(t, f.boards(), "MINING_STATE_MINING", "the end of an event must not wake the container")
+
+			require.NoError(t, f.operator(wake))
+			require.Equal(t, boards, f.boards())
 		})
 	}
 }

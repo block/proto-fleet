@@ -33,7 +33,7 @@ func (scheduleTestCapabilities) GetMinerCapabilitiesForDevice(context.Context, *
 	return nil
 }
 
-func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
+func TestProcessorDispatchMixedSite(t *testing.T) {
 	cfg, err := testutil.GetTestConfig()
 	require.NoError(t, err)
 	database := testutil.NewDatabaseService(t, cfg)
@@ -81,31 +81,36 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 	}}
 
 	for _, tc := range []struct {
-		action pb.ScheduleAction
-		kind   commandtype.Type
+		action     pb.ScheduleAction
+		kind       commandtype.Type
+		dispatched []string
+		skipped    int
 	}{
-		{pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, commandtype.StopMining},
-		{pb.ScheduleAction_SCHEDULE_ACTION_REBOOT, commandtype.Reboot},
-		{pb.ScheduleAction_SCHEDULE_ACTION_SET_POWER_TARGET, commandtype.SetPowerTarget},
+		{pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, commandtype.StopMining, []string{controller.ID, miner.ID}, 0},
+		{pb.ScheduleAction_SCHEDULE_ACTION_REBOOT, commandtype.Reboot, []string{miner.ID}, 1},
+		{pb.ScheduleAction_SCHEDULE_ACTION_SET_POWER_TARGET, commandtype.SetPowerTarget, []string{miner.ID}, 1},
 	} {
 		t.Run(tc.action.String(), func(t *testing.T) {
 			sched := &pb.Schedule{Action: tc.action, CreatedBy: user.DatabaseID}
 			result, err := processor.dispatch(schedulerContext(ctx, sched, user.OrganizationID), sched, selector)
 			require.NoError(t, err)
-			require.Equal(t, 1, result.DispatchedCount)
-			require.Equal(t, []string{miner.ID}, result.DispatchedDeviceIdentifiers)
-			require.Equal(t, []command.SkippedDevice{{
-				DeviceIdentifier: controller.ID,
-				FilterName:       command.ScheduleContainerFilterName,
-				Reason:           "containers do not support generic " + tc.kind.String() + " commands",
-			}}, result.Skipped)
+			require.Len(t, tc.dispatched, result.DispatchedCount)
+			require.ElementsMatch(t, tc.dispatched, result.DispatchedDeviceIdentifiers)
+			require.Len(t, result.Skipped, tc.skipped)
+			for _, skipped := range result.Skipped {
+				require.Equal(t, command.SkippedDevice{
+					DeviceIdentifier: controller.ID,
+					FilterName:       command.ScheduleContainerFilterName,
+					Reason:           "containers do not support generic " + tc.kind.String() + " commands",
+				}, skipped)
+			}
 			var count, deviceID int64
 			var kind string
-			require.NoError(t, database.DB.QueryRowContext(ctx, `SELECT count(*), min(device_id), min(command_type) FROM queue_message WHERE command_batch_log_uuid=$1`, result.BatchIdentifier).Scan(&count, &deviceID, &kind))
-			require.EqualValues(t, 1, count)
+			require.NoError(t, database.DB.QueryRowContext(ctx, `SELECT count(*), max(device_id), min(command_type) FROM queue_message WHERE command_batch_log_uuid=$1`, result.BatchIdentifier).Scan(&count, &deviceID, &kind))
+			require.EqualValues(t, len(tc.dispatched), count)
 			require.Equal(t, miner.DatabaseID, deviceID)
 			require.Equal(t, tc.kind.String(), kind)
-			// Finish the admitted row so its normal status tracker can exit.
+			// Finish the admitted rows so their normal status tracker can exit.
 			_, err = database.DB.ExecContext(ctx, `UPDATE queue_message SET status='FAILED' WHERE command_batch_log_uuid=$1`, result.BatchIdentifier)
 			require.NoError(t, err)
 			require.Eventually(t, func() bool {
@@ -202,7 +207,7 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 	controllerOnly := &commandpb.DeviceSelector{SelectionType: &commandpb.DeviceSelector_IncludeDevices{
 		IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: []string{controller.ID}},
 	}}
-	sched := &pb.Schedule{Action: pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, CreatedBy: user.DatabaseID}
+	sched := &pb.Schedule{Action: pb.ScheduleAction_SCHEDULE_ACTION_REBOOT, CreatedBy: user.DatabaseID}
 	result, err := processor.dispatch(schedulerContext(ctx, sched, user.OrganizationID), sched, controllerOnly)
 	require.NoError(t, err)
 	require.Zero(t, result.DispatchedCount)

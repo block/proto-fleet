@@ -13,7 +13,9 @@ import (
 
 const ScheduleContainerFilterName = "schedule_container"
 
-// ScheduleContainerFilter excludes containers from generic scheduled commands.
+// ScheduleContainerFilter excludes containers from scheduled reboots and power
+// targets. A container has one target in watts, and its controller can omit the
+// maximum and the default that a schedule uses.
 // Class metadata is authoritative; transient capability-discovery failures must
 // not turn conventional miner commands (especially window restores) into skips.
 type ScheduleContainerFilter struct {
@@ -30,7 +32,7 @@ func (f *ScheduleContainerFilter) Apply(ctx context.Context, in CommandFilterInp
 	if in.Actor != session.ActorScheduler || len(in.DeviceIdentifiers) == 0 {
 		return CommandFilterOutput{Kept: in.DeviceIdentifiers}, nil
 	}
-	if in.CommandType != commandtype.StopMining && in.CommandType != commandtype.Reboot && in.CommandType != commandtype.SetPowerTarget {
+	if in.CommandType != commandtype.Reboot && in.CommandType != commandtype.SetPowerTarget {
 		return CommandFilterOutput{Kept: in.DeviceIdentifiers}, nil
 	}
 	containers, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) ([]string, error) {

@@ -1299,6 +1299,7 @@ WHERE d.org_id = $1
     AND ($3::text IS NULL OR effective_status.status = $3::text)
     AND ($4::text IS NULL OR dd.model = ANY(string_to_array($4, ',')))
     AND ($5::text IS NULL OR dd.manufacturer = ANY(string_to_array($5, ',')))
+    AND (NOT $6::boolean OR dd.device_class <> 2)
 ORDER BY d.device_identifier
 `
 
@@ -1308,6 +1309,7 @@ type GetFilteredDeviceIdentifiersParams struct {
 	DeviceStatus        sql.NullString
 	ModelFilter         sql.NullString
 	ManufacturerFilter  sql.NullString
+	ExcludeContainers   bool
 }
 
 // Zone / building filters are not handled by this static query;
@@ -1323,6 +1325,7 @@ func (q *Queries) GetFilteredDeviceIdentifiers(ctx context.Context, arg GetFilte
 		arg.DeviceStatus,
 		arg.ModelFilter,
 		arg.ManufacturerFilter,
+		arg.ExcludeContainers,
 	)
 	if err != nil {
 		return nil, err
