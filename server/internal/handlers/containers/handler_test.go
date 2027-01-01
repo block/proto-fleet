@@ -101,7 +101,7 @@ func TestGetContainerCurrentSite(t *testing.T) {
 	_, err = handler.ListContainerPlacements(ctx, connect.NewRequest(&pb.ListContainerPlacementsRequest{}))
 	require.True(t, fleeterror.IsAuthenticationError(err))
 	inventory := inventoryhandler.NewHandler(inventorydomain.NewService(q))
-	assertInventoryCanAssign := func(t *testing.T, caller context.Context, want bool) {
+	assertInventoryAccess := func(t *testing.T, caller context.Context, wantAssign, wantRename bool) {
 		t.Helper()
 		response, err := inventory.ListInventory(caller, connect.NewRequest(&inventorypb.ListInventoryRequest{
 			View:  inventorypb.InventoryView_INVENTORY_VIEW_FACILITIES,
@@ -111,7 +111,8 @@ func TestGetContainerCurrentSite(t *testing.T) {
 		require.Len(t, response.Msg.Items, 1)
 		container := response.Msg.Items[0].GetContainer()
 		require.NotNil(t, container)
-		require.Equal(t, want, container.CanAssignSite)
+		require.Equal(t, wantAssign, container.CanAssignSite)
+		require.Equal(t, wantRename, container.CanRename)
 	}
 	withPermissions := func(permissions []string) context.Context {
 		authenticated := authn.SetInfo(ctx, &session.Info{UserID: 1, OrganizationID: orgID})
@@ -154,12 +155,16 @@ func TestGetContainerCurrentSite(t *testing.T) {
 		name        string
 		assignments []authz.Assignment
 		canAssign   bool
+		canRename   bool
 	}{
 		{name: "read only"},
 		{name: "current site manager", assignments: []authz.Assignment{handlerstest.SiteAssignment(site.ID, append(append([]string{}, read...), authz.PermSiteManage)...)}, canAssign: true},
+		{name: "current site renamer", assignments: []authz.Assignment{handlerstest.SiteAssignment(site.ID, append(append([]string{}, read...), authz.PermMinerRename)...)}, canRename: true},
 		{name: "other site manager", assignments: []authz.Assignment{handlerstest.SiteAssignment(other.ID, authz.PermSiteManage)}},
+		{name: "other site renamer", assignments: []authz.Assignment{handlerstest.SiteAssignment(other.ID, append(append([]string{}, read...), authz.PermMinerRename)...)}},
 		{name: "org manager", assignments: []authz.Assignment{handlerstest.OrgAssignment(authz.PermSiteManage)}, canAssign: true},
-		{name: "site override", assignments: []authz.Assignment{handlerstest.OrgAssignment(authz.PermSiteManage), handlerstest.SiteAssignment(site.ID, read...)}},
+		{name: "org renamer", assignments: []authz.Assignment{handlerstest.OrgAssignment(authz.PermMinerRename)}, canRename: true},
+		{name: "site override", assignments: []authz.Assignment{handlerstest.OrgAssignment(authz.PermSiteManage, authz.PermMinerRename), handlerstest.SiteAssignment(site.ID, read...)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assignments := append([]authz.Assignment{handlerstest.OrgAssignment(read...)}, tc.assignments...)
@@ -167,11 +172,13 @@ func TestGetContainerCurrentSite(t *testing.T) {
 			detail, err := handler.GetContainer(caller, request)
 			require.NoError(t, err)
 			require.Equal(t, tc.canAssign, detail.Msg.Container.CanAssignSite)
+			require.Equal(t, tc.canRename, detail.Msg.Container.CanRename)
 			list, err := handler.ListContainers(caller, connect.NewRequest(&pb.ListContainersRequest{}))
 			require.NoError(t, err)
 			require.Len(t, list.Msg.Containers, 1)
 			require.Equal(t, tc.canAssign, list.Msg.Containers[0].CanAssignSite)
-			assertInventoryCanAssign(t, caller, tc.canAssign)
+			require.Equal(t, tc.canRename, list.Msg.Containers[0].CanRename)
+			assertInventoryAccess(t, caller, tc.canAssign, tc.canRename)
 		})
 	}
 	for i := range read {
@@ -190,13 +197,14 @@ func TestGetContainerCurrentSite(t *testing.T) {
 	assertPlacement(t, placementManager, nil, true)
 	assertPlacement(t, handlerstest.CtxWithAssignments(t, orgID, handlerstest.SiteAssignment(other.ID, authz.PermSiteRead, authz.PermSiteManage)), nil, false)
 	for _, assignment := range []authz.Assignment{
-		handlerstest.SiteAssignment(site.ID, authz.PermSiteManage),
-		handlerstest.OrgAssignment(authz.PermSiteManage),
+		handlerstest.SiteAssignment(site.ID, authz.PermSiteManage, authz.PermMinerRename),
+		handlerstest.OrgAssignment(authz.PermSiteManage, authz.PermMinerRename),
 	} {
 		caller := handlerstest.CtxWithAssignments(t, orgID, handlerstest.OrgAssignment(read...), assignment)
 		response, err := handler.GetContainer(caller, request)
 		require.NoError(t, err)
 		require.Equal(t, assignment.ScopeType == authz.ScopeOrg, response.Msg.Container.CanAssignSite, "unassigned containers require org-wide authority")
-		assertInventoryCanAssign(t, caller, assignment.ScopeType == authz.ScopeOrg)
+		require.Equal(t, assignment.ScopeType == authz.ScopeOrg, response.Msg.Container.CanRename, "unassigned containers require org-wide authority")
+		assertInventoryAccess(t, caller, assignment.ScopeType == authz.ScopeOrg, assignment.ScopeType == authz.ScopeOrg)
 	}
 }

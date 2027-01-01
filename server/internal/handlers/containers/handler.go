@@ -56,6 +56,7 @@ func (h *Handler) ListContainers(ctx context.Context, req *connect.Request[pb.Li
 	for _, container := range rows {
 		container.CanControlEquipment = canWriteEquipment(ctx, container)
 		container.CanAssignSite = CanAssignSite(ctx, container)
+		container.CanRename = CanRename(ctx, container)
 	}
 	return connect.NewResponse(&pb.ListContainersResponse{Containers: rows}), nil
 }
@@ -172,6 +173,7 @@ func (h *Handler) GetEquipmentCommandResult(ctx context.Context, req *connect.Re
 func decorateCallerAccess(ctx context.Context, container *pb.Container) {
 	container.CanControlEquipment = canWriteEquipment(ctx, container)
 	container.CanAssignSite = CanAssignSite(ctx, container)
+	container.CanRename = CanRename(ctx, container)
 	var site *int64
 	if container.Site != nil {
 		site = &container.Site.Id
@@ -197,4 +199,13 @@ func CanAssignSite(ctx context.Context, container *pb.Container) bool {
 	}
 	_, err := middleware.RequirePermission(ctx, authz.PermSiteManage, authz.ResourceContext{SiteID: site})
 	return err == nil
+}
+
+// CanRename checks rename authority at the container's current site.
+func CanRename(ctx context.Context, container *pb.Container) bool {
+	var site *int64
+	if container.Site != nil {
+		site = &container.Site.Id
+	}
+	return authorizeRename(ctx, site) == nil
 }

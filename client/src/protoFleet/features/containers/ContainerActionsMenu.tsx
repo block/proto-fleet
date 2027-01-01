@@ -225,8 +225,7 @@ export default function ContainerActionsMenu({
       onClick: () => setFrigateUpdateOpen(true),
     });
 
-  // Fleet checks the same permission at the container's site before the write.
-  if (permissions.includes("miner:read") && hasActionPermissions(settingsActions.rename))
+  if (container.canRename)
     actions.push({
       label: "Rename",
       icon: <Edit />,
