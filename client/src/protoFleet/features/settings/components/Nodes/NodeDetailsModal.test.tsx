@@ -67,6 +67,7 @@ const show = (overrides: Partial<FleetNodeItem> = {}, peerNode?: FleetNodeItem) 
       peerNode={peerNode}
       canFindMiners
       onDismiss={vi.fn()}
+      onViewDevices={vi.fn()}
       onFindMiners={vi.fn()}
     />,
   );
@@ -87,7 +88,7 @@ describe("NodeDetailsModal", () => {
     expect(screen.getByText("Discovery").nextSibling).toHaveTextContent("Ready to scan");
     expect(screen.getByText("v0.5.1-internal.3")).toBeVisible();
     expect(screen.getByText("operator@example.com")).toBeVisible();
-    expect(screen.getByText("12")).toBeVisible();
+    expect(screen.getByRole("button", { name: "View paired devices for node-01 (12)" })).toHaveTextContent("12");
     expect(screen.getByText("Registered")).toBeVisible();
     expect(screen.getByText(node.createdAt!.toLocaleString())).toBeVisible();
     expect(screen.getByText("Technical details").closest("details")).not.toHaveAttribute("open");

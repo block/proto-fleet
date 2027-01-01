@@ -6,10 +6,12 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import NodesPage from "./NodesPage";
 import { fleetNodeAdminClient } from "@/protoFleet/api/clients";
 import {
+  FleetNodeDeviceSummarySchema,
   FleetNodeEnrollmentStatus,
   FleetNodeHARole,
   type FleetNodeSummary,
   FleetNodeSummarySchema,
+  ListFleetNodeDevicesResponseSchema,
   ListFleetNodesResponseSchema,
 } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
 import { useFleetStore } from "@/protoFleet/store";
@@ -122,9 +124,24 @@ const NodesStoryHarness = ({ children, nodes }: { children: ReactNode; nodes: No
   useLayoutEffect(() => {
     const previousAuth = useFleetStore.getState().auth;
     const originalListFleetNodes = mutableFleetNodeAdminClient.listFleetNodes;
+    const originalListDevices = mutableFleetNodeAdminClient.listFleetNodeDevices;
 
     mutableFleetNodeAdminClient.listFleetNodes = async () =>
       create(ListFleetNodesResponseSchema, { fleetNodes: nodes() });
+    mutableFleetNodeAdminClient.listFleetNodeDevices = async ({ fleetNodeId }) => {
+      const selected = nodes().find((item) => item.fleetNodeId === fleetNodeId);
+      return create(ListFleetNodeDevicesResponseSchema, {
+        pairs: Array.from({ length: Number(selected?.pairedDeviceCount ?? 0n) }, (_, index) =>
+          create(FleetNodeDeviceSummarySchema, {
+            fleetNodeId,
+            deviceId: BigInt(index + 1),
+            deviceIdentifier: `node-${fleetNodeId}-device-${index + 1}`,
+            model: index % 2 ? "Proto Rig" : "Proto Container",
+            assignedAt: secondsAgo(3600 * (index + 1)),
+          }),
+        ),
+      });
+    };
 
     useFleetStore.setState((current) => ({
       auth: {
@@ -139,6 +156,7 @@ const NodesStoryHarness = ({ children, nodes }: { children: ReactNode; nodes: No
 
     return () => {
       mutableFleetNodeAdminClient.listFleetNodes = originalListFleetNodes;
+      mutableFleetNodeAdminClient.listFleetNodeDevices = originalListDevices;
       useFleetStore.setState({ auth: previousAuth });
     };
   }, [nodes]);
@@ -168,6 +186,13 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   parameters: { nodes: allStates },
+};
+
+export const PairedDevices: Story = {
+  parameters: { nodes: allStates },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "View paired devices for fleet-pi-5 (1)" }));
+  },
 };
 
 export const Empty: Story = {

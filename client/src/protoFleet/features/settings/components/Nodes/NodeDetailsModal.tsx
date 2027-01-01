@@ -5,6 +5,7 @@ import NodeRefreshStatus from "./NodeRefreshStatus";
 import NodeRole from "./NodeRole";
 import NodeStatusBadge from "./NodeStatusBadge";
 import NodeVersion from "./NodeVersion";
+import { PairedDeviceCount } from "./PairedDevices";
 import { FleetNodeHARole } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
 import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import { Alert, Copy } from "@/shared/assets/icons";
@@ -22,6 +23,7 @@ interface NodeDetailsModalProps {
   onRetry?: () => void;
   canFindMiners: boolean;
   onDismiss: () => void;
+  onViewDevices: () => void;
   onFindMiners: () => void;
   onRevoke?: () => void;
 }
@@ -59,6 +61,7 @@ const NodeDetailsModal = ({
   onRetry,
   canFindMiners,
   onDismiss,
+  onViewDevices,
   onFindMiners,
   onRevoke,
 }: NodeDetailsModalProps) => {
@@ -85,7 +88,9 @@ const NodeDetailsModal = ({
           </DetailField>
           <DetailField label="Discovery ranges">{discoveryRangesLabel(node)}</DetailField>
           <DetailField label="Discovery">{blockedReason ?? "Ready to scan"}</DetailField>
-          <DetailField label="Paired miners">{node.pairedDeviceCount}</DetailField>
+          <DetailField label="Paired devices">
+            <PairedDeviceCount node={node} onClick={onViewDevices} />
+          </DetailField>
           <DetailField label="IP addresses">
             {node.ipAddresses.length
               ? node.ipAddresses.map((ip) => (
