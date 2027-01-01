@@ -1,11 +1,15 @@
 import type { ReactNode } from "react";
+import { compareHaRanges, discoveryBlockedReason, discoveryRangesLabel } from "./getNodeDisplayStatus";
+import { nodeDiagnostics } from "./nodeDiagnostics";
+import NodeRefreshStatus from "./NodeRefreshStatus";
 import NodeRole from "./NodeRole";
 import NodeStatusBadge from "./NodeStatusBadge";
 import NodeVersion from "./NodeVersion";
 import { FleetNodeHARole } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
 import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
-import { Copy } from "@/shared/assets/icons";
+import { Alert, Copy } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
+import Callout from "@/shared/components/Callout";
 import Modal from "@/shared/components/Modal";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
@@ -13,6 +17,9 @@ import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
 
 interface NodeDetailsModalProps {
   node: FleetNodeItem;
+  peerNode?: FleetNodeItem;
+  lastRefresh?: Date;
+  onRetry?: () => void;
   canFindMiners: boolean;
   onDismiss: () => void;
   onFindMiners: () => void;
@@ -22,7 +29,7 @@ interface NodeDetailsModalProps {
 const DetailField = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0 phone:flex-col phone:gap-1">
     <dt className="shrink-0 text-text-primary-50">{label}</dt>
-    <dd className="min-w-0 text-right break-words text-text-primary phone:text-left">{children}</dd>
+    <dd className="max-w-full min-w-0 text-right wrap-anywhere text-text-primary phone:text-left">{children}</dd>
   </div>
 );
 
@@ -45,13 +52,26 @@ const CopyableIdentity = ({ label, value }: { label: string; value: string }) =>
   </span>
 );
 
-const NodeDetailsModal = ({ node, canFindMiners, onDismiss, onFindMiners, onRevoke }: NodeDetailsModalProps) => {
+const NodeDetailsModal = ({
+  node,
+  peerNode,
+  lastRefresh,
+  onRetry,
+  canFindMiners,
+  onDismiss,
+  onFindMiners,
+  onRevoke,
+}: NodeDetailsModalProps) => {
   const isHaMember = node.haRole !== FleetNodeHARole.FLEET_NODE_HA_ROLE_UNSPECIFIED;
   const isStandby = node.haRole === FleetNodeHARole.FLEET_NODE_HA_ROLE_STANDBY;
+  const blockedReason = onRetry ? "Refresh node data to check discovery." : discoveryBlockedReason(node);
+  const haRanges = onRetry ? "unavailable" : compareHaRanges(node, peerNode);
   return (
-    <Modal open onDismiss={onDismiss} title={node.name} testId="node-details-modal">
+    <Modal open manageFocus dialogLabel={node.name} onDismiss={onDismiss} title={node.name} testId="node-details-modal">
       <div className="flex flex-col gap-4 text-300">
+        <NodeRefreshStatus lastRefresh={lastRefresh} onRetry={onRetry} />
         <dl className="divide-y divide-border-5">
+          <DetailField label="Fleet server">{window.location.hostname}</DetailField>
           <DetailField label="Role">
             <NodeRole node={node} />
           </DetailField>
@@ -63,6 +83,8 @@ const NodeDetailsModal = ({ node, canFindMiners, onDismiss, onFindMiners, onRevo
               {node.lastSeenAt ? getRelativeTimeFromEpoch(node.lastSeenAt.getTime()) : "Never"}
             </span>
           </DetailField>
+          <DetailField label="Discovery ranges">{discoveryRangesLabel(node)}</DetailField>
+          <DetailField label="Discovery">{blockedReason ?? "Ready to scan"}</DetailField>
           <DetailField label="Paired miners">{node.pairedDeviceCount}</DetailField>
           <DetailField label="IP addresses">
             {node.ipAddresses.length
@@ -82,9 +104,27 @@ const NodeDetailsModal = ({ node, canFindMiners, onDismiss, onFindMiners, onRevo
         {isHaMember ? (
           <dl className="divide-y divide-border-5" data-testid="node-ha-details">
             <DetailField label={isStandby ? "Standby for" : "Standby node"}>
-              {node.haPeerNodeName || node.haPeerNodeId || INACTIVE_PLACEHOLDER}
+              {peerNode?.name || node.haPeerNodeName || node.haPeerNodeId || INACTIVE_PLACEHOLDER}
             </DetailField>
+            <DetailField label="Peer connection">
+              {peerNode ? (peerNode.controlStreamConnected ? "Connected" : "Disconnected") : "Unavailable"}
+            </DetailField>
+            <DetailField label="Standby readiness">{node.haStandbyReady ? "Key ready" : "Key not ready"}</DetailField>
             {node.haStatusReason ? <DetailField label="HA status">{node.haStatusReason}</DetailField> : null}
+            <DetailField label="HA discovery ranges">
+              {haRanges === "mismatch" ? (
+                <Callout
+                  intent="warning"
+                  prefixIcon={<Alert />}
+                  title="HA ranges differ"
+                  subtitle="Configure the same ranges on both nodes."
+                />
+              ) : haRanges === "match" ? (
+                "Ranges match"
+              ) : (
+                "Comparison unavailable"
+              )}
+            </DetailField>
           </dl>
         ) : null}
         <details className="rounded-xl border border-border-5 bg-surface-base p-4">
@@ -98,6 +138,19 @@ const NodeDetailsModal = ({ node, canFindMiners, onDismiss, onFindMiners, onRevo
             </DetailField>
           </dl>
         </details>
+        <Button
+          variant={variants.textOnly}
+          size={sizes.textOnly}
+          prefixIcon={<Copy />}
+          text="Copy diagnostics"
+          className="self-start"
+          onClick={() => {
+            void copyToClipboardWithToast(nodeDiagnostics(node, peerNode), {
+              copied: "Node diagnostics copied to clipboard",
+              failed: "Failed to copy node diagnostics",
+            });
+          }}
+        />
         {canFindMiners || onRevoke ? (
           <div className="flex items-center justify-end gap-3 pt-2 phone:flex-col phone:items-stretch">
             {onRevoke ? (
@@ -110,19 +163,14 @@ const NodeDetailsModal = ({ node, canFindMiners, onDismiss, onFindMiners, onRevo
               />
             ) : null}
             {canFindMiners ? (
-              <>
-                {isStandby ? (
-                  <span className="text-200 text-text-primary-50">Standby nodes can't find miners.</span>
-                ) : null}
-                <Button
-                  variant={variants.primary}
-                  size={sizes.compact}
-                  text="Find miners"
-                  disabled={!node.controlStreamConnected || node.commandProtocolUpgradeRequired || isStandby}
-                  onClick={onFindMiners}
-                  className="phone:w-full"
-                />
-              </>
+              <Button
+                variant={variants.primary}
+                size={sizes.compact}
+                text="Find miners"
+                disabled={!!blockedReason}
+                onClick={onFindMiners}
+                className="phone:w-full"
+              />
             ) : null}
           </div>
         ) : null}

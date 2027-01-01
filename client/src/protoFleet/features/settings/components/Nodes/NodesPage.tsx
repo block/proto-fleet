@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import type { FleetNodeDeviceSummary } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
 import { FleetNodeEnrollmentStatus } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
+import { getErrorCause, isAuthOrPermissionError } from "@/protoFleet/api/requestErrors";
 import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import { useFleetNodes } from "@/protoFleet/api/useFleetNodes";
 import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import EnrollNodeModal from "@/protoFleet/features/settings/components/Nodes/EnrollNodeModal";
 import FindNodeMinersModal from "@/protoFleet/features/settings/components/Nodes/FindNodeMinersModal";
+import { discoveryRangesLabel } from "@/protoFleet/features/settings/components/Nodes/getNodeDisplayStatus";
 import NodeDetailsModal from "@/protoFleet/features/settings/components/Nodes/NodeDetailsModal";
+import NodeRefreshStatus from "@/protoFleet/features/settings/components/Nodes/NodeRefreshStatus";
 import NodeRole from "@/protoFleet/features/settings/components/Nodes/NodeRole";
 import NodeStatusBadge from "@/protoFleet/features/settings/components/Nodes/NodeStatusBadge";
 import NodeVersion from "@/protoFleet/features/settings/components/Nodes/NodeVersion";
@@ -38,12 +41,6 @@ const colTitles: ColTitles<NodeColumns> = {
   version: "Version",
   miners: "Paired miners",
   lastSeen: "Last heartbeat",
-};
-
-const discoveryRangesLabel = (node: FleetNodeItem) => {
-  if (!node.controlStreamConnected) return "Unavailable";
-  if (!node.discoveryConfigReported) return "Upgrade node to report ranges";
-  return node.discoveryRanges?.join(", ") || "Not configured";
 };
 
 const activeCols: NodeColumns[] = ["name", "ipAddresses", "ranges", "role", "status", "version", "miners", "lastSeen"];
@@ -84,7 +81,8 @@ const NodesPage = () => {
   const canManageNodes = useHasPermission("fleetnode:manage");
   const canPairMiners = useHasPermission("miner:pair");
   const [nodes, setNodes] = useState<FleetNodeItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [lastRefresh, setLastRefresh] = useState<Date>();
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [showEnrollModal, setShowEnrollModal] = useState(false);
   const [resumeNode, setResumeNode] = useState<FleetNodeItem | null>(null);
   const [detailsNodeId, setDetailsNodeId] = useState<string | null>(null);
@@ -96,7 +94,6 @@ const NodesPage = () => {
   const [revokeImpactLoading, setRevokeImpactLoading] = useState(false);
   const [revokeImpactError, setRevokeImpactError] = useState("");
   const [isRevoking, setIsRevoking] = useState(false);
-  const notifyNextLoadErrorRef = useRef(true);
   const revokeImpactRequestRef = useRef(0);
   const revokePeerConnectedRef = useRef<boolean | undefined>(undefined);
   const scansByNodeRef = useRef(
@@ -136,29 +133,24 @@ const NodesPage = () => {
     [discoverOnFleetNode],
   );
 
-  const fetchNodes = useCallback(async () => {
-    const notifyError = notifyNextLoadErrorRef.current;
-    notifyNextLoadErrorRef.current = false;
-    try {
-      setNodes(await listFleetNodes());
-    } catch (error) {
-      if (notifyError) {
-        pushToast({
-          message: error instanceof Error ? error.message : "Failed to load nodes",
-          status: STATUSES.error,
-        });
+  const { refetch: fetchNodes } = usePoll({
+    fetchData: async (signal) => {
+      try {
+        const updated = await listFleetNodes(signal);
+        if (signal.aborted) return;
+        setNodes(updated);
+        setLastRefresh(new Date());
+        setRefreshFailed(false);
+      } catch (error) {
+        if (signal.aborted) return;
+        if (isAuthOrPermissionError(getErrorCause(error) ?? error)) {
+          setNodes([]);
+          setLastRefresh(undefined);
+        }
+        setRefreshFailed(true);
       }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [listFleetNodes]);
-
-  // Initial fetch plus polling: last_seen_at (and therefore the derived
-  // online/stale status) only moves when the list is refetched. Poll errors
-  // stay silent so a blip doesn't spam toasts every interval.
-  usePoll({
-    fetchData: fetchNodes,
-    params: fetchNodes,
+    },
+    params: listFleetNodes,
     poll: true,
     pollIntervalMs: POLL_INTERVAL_MS,
     enabled: canReadNodes,
@@ -168,10 +160,6 @@ const NodesPage = () => {
     setShowEnrollModal(false);
     setResumeNode(null);
   }, []);
-
-  const handleNodesUpdated = useCallback(() => {
-    void fetchNodes();
-  }, [fetchNodes]);
 
   const rememberPairing = useCallback((nodeId: string, identifiers: string[]) => {
     setBlockedPairingByNode((current) => ({
@@ -282,7 +270,7 @@ const NodesPage = () => {
           status: STATUSES.success,
         });
         dismissRevoke();
-        void fetchNodes();
+        fetchNodes();
       } catch (error) {
         pushToast({
           message: error instanceof Error ? error.message : "Failed to revoke node",
@@ -389,10 +377,14 @@ const NodesPage = () => {
         ) : null}
       </div>
 
+      {!detailsNode ? (
+        <NodeRefreshStatus lastRefresh={lastRefresh} onRetry={refreshFailed ? fetchNodes : undefined} />
+      ) : null}
       <div>
-        {isLoading ? (
+        {!lastRefresh && !refreshFailed ? (
           <div className="text-center text-text-primary-50">Loading nodes...</div>
-        ) : (
+        ) : null}
+        {lastRefresh ? (
           <List<NodeTableItem, string, NodeColumns>
             items={tableNodes}
             itemKey="fleetNodeId"
@@ -416,18 +408,21 @@ const NodesPage = () => {
                 : undefined
             }
           />
-        )}
+        ) : null}
       </div>
 
       <EnrollNodeModal
         open={showEnrollModal}
         resumeNode={resumeNode}
         onDismiss={handleEnrollDismiss}
-        onUpdated={handleNodesUpdated}
+        onUpdated={fetchNodes}
       />
       {detailsNode ? (
         <NodeDetailsModal
           node={detailsNode}
+          peerNode={nodes.find((node) => node.fleetNodeId === detailsNode.haPeerNodeId)}
+          lastRefresh={lastRefresh}
+          onRetry={refreshFailed ? fetchNodes : undefined}
           canFindMiners={Boolean(canManageNodes)}
           onDismiss={() => setDetailsNodeId(null)}
           onFindMiners={() => {
@@ -452,7 +447,7 @@ const NodesPage = () => {
           blockedPairingIdentifiers={blockedPairingByNode[findingNode.fleetNodeId] ?? []}
           settledPairingRevision={finderRevisionByNode[findingNode.fleetNodeId] ?? 0}
           onDismiss={() => setFindingNodeId(null)}
-          onUpdated={handleNodesUpdated}
+          onUpdated={fetchNodes}
           onPairingStarted={(identifiers) => rememberPairing(findingNode.fleetNodeId, identifiers)}
           onPairingCompleted={(identifiers) => forgetPairing(findingNode.fleetNodeId, identifiers)}
           onPairingSettledAfterDismiss={() => refreshReopenedFinder(findingNode.fleetNodeId)}

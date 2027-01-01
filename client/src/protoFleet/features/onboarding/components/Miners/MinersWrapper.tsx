@@ -3,10 +3,6 @@ import { create } from "@bufbuild/protobuf";
 import Miners from "./Miners";
 import { type MinerDiscoveryMode, type RemoteDiscoveryReadiness } from "./types";
 import { DeviceIdentifierListSchema } from "@/protoFleet/api/generated/common/v1/device_selector_pb";
-import {
-  FleetNodeEnrollmentStatus,
-  FleetNodeHARole,
-} from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
 import { DeviceSelectorSchema } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import {
   Device,
@@ -21,6 +17,7 @@ import { useNetworkInfo } from "@/protoFleet/api/useNetworkInfo";
 import { useOnboardedStatus } from "@/protoFleet/api/useOnboardedStatus";
 import { defaultTimeout } from "@/protoFleet/features/onboarding/constants";
 import { useHasPermission } from "@/protoFleet/store";
+import { discoveryBlocker } from "@/protoFleet/utils/fleetNodeDiscovery";
 import { minerDiscoveryModes } from "@/shared/components/Setup/miners.constants";
 import { pushToast, removeToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 import { useNavigate } from "@/shared/hooks/useNavigate";
@@ -29,13 +26,6 @@ import { ManualDiscoveryTargets } from "@/shared/utils/ipParsing";
 
 // Show a toast if pairing takes longer than this threshold
 const LONG_PAIRING_THRESHOLD_MS = 3000;
-
-const isActiveNode = (node: FleetNodeItem) =>
-  node.enrollmentStatus !== FleetNodeEnrollmentStatus.REVOKED &&
-  node.haRole !== FleetNodeHARole.FLEET_NODE_HA_ROLE_STANDBY;
-
-const isDiscoveryConfigured = (node: FleetNodeItem, canReadFleetNodes: boolean) =>
-  !canReadFleetNodes || (!!node.discoveryConfigReported && !!node.discoveryRanges?.length);
 
 type MinersPageProps = {
   /**
@@ -89,15 +79,14 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
       .then((nodes) => {
         if (requestId !== requestState.latestId) return;
         setFleetNodes(nodes);
-        const hasIneligibleNode = nodes.some((node) => node.discoveryCoverageDegraded);
-        const activeNodes = nodes.filter(isActiveNode);
-        if (hasIneligibleNode) {
+        const blockers = nodes.map((node) => discoveryBlocker(node, canReadFleetNodes));
+        if (nodes.some((node) => node.discoveryCoverageDegraded)) {
           setRemoteDiscoveryReadiness("partialCoverage");
-        } else if (activeNodes.length === 0) {
+        } else if (blockers.every((reason) => reason === "revoked" || reason === "standby")) {
           setRemoteDiscoveryReadiness("noNodes");
-        } else if (activeNodes.some((node) => node.enrollmentStatus !== FleetNodeEnrollmentStatus.CONFIRMED)) {
+        } else if (blockers.includes("enrollment")) {
           setRemoteDiscoveryReadiness("enrollmentIncomplete");
-        } else if (activeNodes.some((node) => !isDiscoveryConfigured(node, canReadFleetNodes))) {
+        } else if (blockers.includes("unreported") || blockers.includes("empty")) {
           setRemoteDiscoveryReadiness("discoveryNotConfigured");
         } else {
           setRemoteDiscoveryReadiness("none");
@@ -215,15 +204,7 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
   );
 
   const scanAvailable =
-    !!networkInfo?.subnet ||
-    (canPairMiners &&
-      fleetNodes.some(
-        (node) =>
-          isActiveNode(node) &&
-          node.enrollmentStatus === FleetNodeEnrollmentStatus.CONFIRMED &&
-          !node.discoveryCoverageDegraded &&
-          isDiscoveryConfigured(node, canReadFleetNodes),
-      ));
+    !!networkInfo?.subnet || (canPairMiners && fleetNodes.some((node) => !discoveryBlocker(node, canReadFleetNodes)));
 
   const networkInfoPendingForScan = networkInfoPending && !scanAvailable;
 

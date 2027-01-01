@@ -1,5 +1,6 @@
 import { FleetNodeEnrollmentStatus } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
 import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
+import { discoveryBlocker, effectiveDiscoveryRanges } from "@/protoFleet/utils/fleetNodeDiscovery";
 
 // Four missed heartbeats matches the miner availability and alert thresholds.
 export const STALE_AFTER_MS = 120_000;
@@ -39,3 +40,36 @@ export const getNodeUpgradeStatus = (node: FleetNodeItem): NodeUpgradeStatus | n
   if (node.commandProtocolUpgradeRequired) return "required";
   return node.commandProtocolUpgradeRecommended ? "recommended" : null;
 };
+
+export const discoveryRangesLabel = (node: FleetNodeItem) => {
+  if (!node.controlStreamConnected) return "Unavailable";
+  const ranges = effectiveDiscoveryRanges(node);
+  if (!ranges) return "Upgrade node to report ranges";
+  return ranges.join(", ") || "Not configured";
+};
+
+const discoveryGuidance = {
+  revoked: "This node was revoked. Enroll a new node.",
+  enrollment: "Complete node enrollment before you run discovery.",
+  standby: "Standby nodes can't find miners. Run discovery on the active node.",
+  disconnected: "No command connection. Check the node service and its connection to Fleet.",
+  upgrade: "Upgrade the node to run discovery.",
+  unreported: "The node has not reported its configuration. Upgrade the node to report ranges.",
+  empty: "Configure at least one discovery range on the node.",
+};
+
+export function discoveryBlockedReason(node: FleetNodeItem) {
+  const blocker = discoveryBlocker(node);
+  return blocker ? discoveryGuidance[blocker] : null;
+}
+
+export function compareHaRanges(node: FleetNodeItem, peer?: FleetNodeItem) {
+  const ranges = effectiveDiscoveryRanges(node);
+  const peerRanges = peer && effectiveDiscoveryRanges(peer);
+  if (!ranges || !peerRanges) return "unavailable";
+  if (node.discoveryConfigMismatch || peer.discoveryConfigMismatch) return "mismatch";
+  if (!ranges.length || !peerRanges.length) return "unavailable";
+  return ranges.length === peerRanges.length && ranges.every((range, i) => range === peerRanges[i])
+    ? "match"
+    : "mismatch";
+}

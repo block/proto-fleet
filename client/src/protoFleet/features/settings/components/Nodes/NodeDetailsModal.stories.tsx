@@ -20,6 +20,8 @@ const meta = {
       commandProtocolUpgradeRecommended: false,
       controlStreamConnected: true,
       discoveryCoverageDegraded: false,
+      discoveryConfigReported: true,
+      discoveryRanges: ["192.0.2.1-192.0.2.100", "198.51.100.0/24"],
       pairedDeviceCount: 128,
       haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_UNSPECIFIED,
       haPeerNodeId: null,
@@ -32,6 +34,8 @@ const meta = {
       version: "v0.5.1-internal.3",
       enrolledBy: "operator@example.com",
     },
+    lastRefresh: new Date(),
+    onRetry: undefined,
     canFindMiners: true,
     onDismiss: fn(),
     onFindMiners: fn(),
@@ -42,6 +46,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Connected: Story = {};
+export const EmptyRanges: Story = {
+  args: { node: { ...meta.args.node, discoveryRanges: [] } },
+};
+export const RefreshFailed: Story = {
+  args: { onRetry: fn() },
+};
 export const UpgradeRecommended: Story = {
   args: {
     node: { ...meta.args.node, commandProtocolUpgradeRecommended: true },
@@ -60,27 +70,36 @@ export const Unavailable: Story = {
   },
 };
 
+const active = {
+  ...meta.args.node,
+  haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_ACTIVE,
+  haPeerNodeId: "8",
+  haPeerNodeName: "node-01",
+  haStandbyReady: true,
+};
+const standby = {
+  ...meta.args.node,
+  fleetNodeId: "8",
+  name: "node-01",
+  haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_STANDBY,
+  haPeerNodeId: active.fleetNodeId,
+  haPeerNodeName: active.name,
+  haStandbyReady: true,
+};
 export const Active: Story = {
+  args: { node: active, peerNode: standby },
+};
+export const DisconnectedStandby: Story = {
+  args: { node: active, peerNode: { ...standby, controlStreamConnected: false } },
+};
+export const RangeMismatch: Story = {
   args: {
-    node: {
-      ...meta.args.node,
-      haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_ACTIVE,
-      haPeerNodeId: "8",
-      haPeerNodeName: "node-01",
-      haStandbyReady: true,
-    },
+    node: { ...active, discoveryConfigMismatch: true },
+    peerNode: { ...standby, discoveryRanges: ["192.0.2.1-192.0.2.100"] },
   },
 };
 export const Standby: Story = {
-  args: {
-    node: {
-      ...meta.args.node,
-      haRole: FleetNodeHARole.FLEET_NODE_HA_ROLE_STANDBY,
-      haPeerNodeId: "3",
-      haPeerNodeName: "node-00",
-      haStandbyReady: true,
-    },
-  },
+  args: { node: standby, peerNode: active },
 };
 export const PreparingStandby: Story = {
   args: {
