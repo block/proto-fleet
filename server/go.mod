@@ -37,7 +37,7 @@ require (
 	github.com/sourcegraph/jsonrpc2 v0.2.5
 	github.com/sqlc-dev/pqtype v0.3.0
 	github.com/stretchr/testify v1.12.1
-	github.com/urfave/cli/v3 v3.16.0
+	github.com/urfave/cli/v3 v3.16.3
 	go.etcd.io/etcd/api/v3 v3.7.5
 	go.etcd.io/etcd/client/v3 v3.7.5
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
