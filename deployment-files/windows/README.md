@@ -27,7 +27,7 @@ From the repository root:
 ```
 
 `build-fleet-installer.ps1` uses the local `NuGet.Config` in this folder, so it does not depend on user-level NuGet source setup.
-The local `global.json` pins the .NET SDK line to .NET 8 for reproducible builds even if newer SDKs (for example .NET 10) are installed.
+The local `global.json` pins the .NET SDK line to .NET 10 for reproducible builds even if newer SDKs (for example .NET 11) are installed.
 
 The generated executable is `installer.exe`.
 
@@ -111,20 +111,20 @@ Run all setup commands in an elevated PowerShell session.
 ### Required
 - Windows 11 (x64) with local Administrator access
 - Virtualization enabled in BIOS/UEFI
-- .NET SDK 8.x (compatible with `global.json`)
+- .NET SDK 10.x (compatible with `global.json`)
 - WSL feature support (`Microsoft-Windows-Subsystem-Linux`, `VirtualMachinePlatform`)
 
 ### Install with winget (preferred)
 ```powershell
 winget --version
-winget install --id Microsoft.DotNet.SDK.8 --source winget
+winget install --id Microsoft.DotNet.SDK.10 --source winget
 winget install --id Microsoft.WSL --source winget
 ```
 
 After installing prerequisites, open a new elevated PowerShell session before continuing so updated PATH/tooling is available.
 
 ### Fallback official links
-- .NET SDK 8 downloads: `https://dotnet.microsoft.com/download/dotnet/8.0`
+- .NET SDK 10 downloads: `https://dotnet.microsoft.com/download/dotnet/10.0`
 - WSL install docs: `https://learn.microsoft.com/windows/wsl/install`
 
 ### Quick verification
