@@ -19,6 +19,7 @@ import type {
   ActiveCurtailmentEvent,
   ActiveCurtailmentTargetSiteCoverage,
   ActiveCurtailmentUnavailableReasonCount,
+  CurtailmentFailureDetails,
 } from "@/protoFleet/api/curtailmentTypes";
 import { formatCurtailmentKw as formatKw } from "@/protoFleet/api/curtailmentUtils";
 import CurtailmentFailureList from "@/protoFleet/features/energy/CurtailmentFailureList";
@@ -33,6 +34,8 @@ import { pluralize } from "@/shared/utils/countLabel";
 
 interface ActiveCurtailmentStatusProps {
   event: ActiveCurtailmentEvent;
+  /** The failures of a completed event. Its `event` comes from the history, which has none. */
+  failureDetails?: CurtailmentFailureDetails;
   className?: string;
   onDismissRestored?: () => void;
   onRequestEdit?: () => void;
@@ -705,6 +708,7 @@ function getActiveCurtailmentStatusIcon({
 
 export default function ActiveCurtailmentStatus({
   event,
+  failureDetails,
   className,
   onDismissRestored,
   onRequestEdit,
@@ -759,7 +763,9 @@ export default function ActiveCurtailmentStatus({
     displayFlags.isRestored ||
     Boolean(event.endedAt) ||
     (remainingRestoreSeconds > 0 && estimatedCompletion !== unavailableTimeLabel);
-  const failureValue = formatMinerCount(event.failures?.count ?? compliance.restoreFailedCount);
+  const failures = event.failures ?? failureDetails?.failures;
+  // Zero means that the count is not known yet.
+  const failureCount = failures?.count ?? compliance.restoreFailedCount;
   const statusIcon =
     displayState === "unknown" ? (
       <Alert className="text-text-primary-50" />
@@ -809,7 +815,9 @@ export default function ActiveCurtailmentStatus({
               <StatBlock label="Restore" value={formatRestoreProfile(event)} />
               <StatBlock label={restoreTimeLabel} value={restoreTimeValue} />
               {displayFlags.isRestoreIncomplete ? (
-                <StatBlock label="Failed" value={failureValue} />
+                failureCount > 0 ? (
+                  <StatBlock label="Failed" value={formatMinerCount(failureCount)} />
+                ) : null
               ) : shouldRenderRestoreCompletion ? (
                 <StatBlock label={restoreCompletionLabel} value={restoreCompletionValue} />
               ) : null}
@@ -856,7 +864,10 @@ export default function ActiveCurtailmentStatus({
           />
         ) : null}
 
-        {event.failures ? <CurtailmentFailureList failures={event.failures} className="mt-4" /> : null}
+        <CurtailmentFailureList
+          details={{ failures, loadFailed: failureDetails?.loadFailed ?? false }}
+          className="mt-4"
+        />
 
         {event.isAutomationOwned ? (
           <div className="mt-6 rounded-lg bg-intent-warning-10 px-4 py-3 text-300 text-text-primary">

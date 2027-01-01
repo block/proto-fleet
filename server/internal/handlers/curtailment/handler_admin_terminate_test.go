@@ -44,6 +44,7 @@ type adminTerminateStubStore struct {
 	// Targets returned by ListTargetsByEvent; admin-terminate fetches them
 	// post-terminate so the response shape mirrors the read endpoints.
 	targets                 []*models.Target
+	rollup                  *models.TargetRollup // counted from the targets, if nil
 	targetsErr              error
 	listTargetsCalls        int
 	targetSiteIDs           []int64
@@ -180,7 +181,10 @@ func (s *adminTerminateStubStore) ListTargetSiteCoverageByEvents(context.Context
 	panic("ListTargetSiteCoverageByEvents not exercised by AdminTerminate handler tests")
 }
 func (s *adminTerminateStubStore) GetTargetRollupByEvent(context.Context, int64, uuid.UUID) (*models.TargetRollup, error) {
-	panic("GetTargetRollupByEvent not exercised by AdminTerminate handler tests")
+	if s.rollup != nil {
+		return s.rollup, nil
+	}
+	return stubTargetRollup(s.targets), nil
 }
 func (s *adminTerminateStubStore) BeginRestoreTransition(context.Context, int64, uuid.UUID, interfaces.BeginRestoreTransitionParams) (*models.Event, error) {
 	panic("BeginRestoreTransition not exercised by AdminTerminate handler tests")
@@ -1034,6 +1038,10 @@ func TestHandler_AdminTerminateEvent_ResponseCarriesScopeAndTargets(t *testing.T
 				DesiredState:       models.DesiredStateCurtailed,
 			},
 		},
+		rollup: &models.TargetRollup{
+			RestoreFailed: 1, Total: 1, FailureCount: 1,
+			FailureReasons: []models.TargetFailureReason{{Phase: models.TargetPhaseCurtail, Reason: "test", Count: 1, DeviceNames: []string{"Rig 1"}}},
+		},
 	}
 	h := newTestHandler(domainCurtailment.NewService(store))
 
@@ -1047,6 +1055,10 @@ func TestHandler_AdminTerminateEvent_ResponseCarriesScopeAndTargets(t *testing.T
 	)
 	require.NoError(t, err)
 	require.NotNil(t, resp.Msg.Event)
+	rollup := resp.Msg.Event.TargetRollup
+	assert.Equal(t, int32(1), rollup.FailureCount, "a count of zero would hide the failure")
+	require.Len(t, rollup.FailureReasons, 1)
+	assert.Equal(t, []string{"Rig 1"}, rollup.FailureReasons[0].DeviceNames)
 	assert.NotNil(t, resp.Msg.Event.Scope, "response must carry the persisted scope so cached clients keep it")
 	require.Len(t, resp.Msg.Event.Targets, 1, "response must carry the post-sweep targets")
 	assert.Equal(t, "miner-1", resp.Msg.Event.Targets[0].DeviceIdentifier)

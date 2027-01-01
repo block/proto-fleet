@@ -1,11 +1,10 @@
 import type { ReactElement } from "react";
 import clsx from "clsx";
 
-import { formatCurtailmentMinerCount } from "@/protoFleet/api/curtailmentDisplayUtils";
-import type { CurtailmentFailureReason, CurtailmentFailures } from "@/protoFleet/api/curtailmentTypes";
+import type { CurtailmentFailureDetails, CurtailmentFailureReason } from "@/protoFleet/api/curtailmentTypes";
 
 interface CurtailmentFailureListProps {
-  failures: CurtailmentFailures;
+  details: CurtailmentFailureDetails;
   className?: string;
 }
 
@@ -15,9 +14,15 @@ function formatFailedDevices({ deviceNames, count }: CurtailmentFailureReason): 
   return unnamedCount > 0 ? `${names} and ${unnamedCount.toLocaleString()} more` : names;
 }
 
-export default function CurtailmentFailureList({ failures, className }: CurtailmentFailureListProps): ReactElement {
-  const explainedCount = failures.reasons.reduce((total, { count }) => total + count, 0);
-  const otherCount = failures.count - explainedCount;
+export default function CurtailmentFailureList({
+  details: { failures, loadFailed },
+  className,
+}: CurtailmentFailureListProps): ReactElement | null {
+  if (!failures) {
+    return loadFailed ? (
+      <div className={clsx("text-200 text-text-primary-70", className)}>Failure details are unavailable.</div>
+    ) : null;
+  }
 
   return (
     <ul className={clsx("grid gap-1 text-200 text-text-primary-70", className)} data-testid="curtailment-failures">
@@ -27,7 +32,6 @@ export default function CurtailmentFailureList({ failures, className }: Curtailm
           {`: ${failure.reason}`}
         </li>
       ))}
-      {otherCount > 0 ? <li>{`${formatCurtailmentMinerCount(otherCount)} failed for other reasons`}</li> : null}
     </ul>
   );
 }

@@ -286,9 +286,8 @@ function CurtailmentManagementPanel({
   const recoveryStopError = getRecoveryStopErrorMessage(stopError, activeEvent?.isAutomationOwned, canUseRecovery);
   const errorMessage =
     (modalMode === null ? (startError ?? updateError) : null) ?? recoveryStopError ?? adminTerminateError ?? loadError;
-  const [viewedHistoryEvent, setViewedHistoryEvent] = useState<CurtailmentHistoryEvent>();
-  const viewedEventFailures = useCurtailmentFailures(
-    viewedHistoryEvent?.state === "completedWithFailures" ? viewedHistoryEvent.id : undefined,
+  const completedEventFailures = useCurtailmentFailures(
+    activeEventId && activeEvent?.state === "completedWithFailures" ? activeEventId : undefined,
   );
   const isInitialLoading = isLoading && !activeEvent && historyEvents.length === 0;
   const isStopConfirmationSubmitting =
@@ -680,6 +679,7 @@ function CurtailmentManagementPanel({
           {activeEvent ? (
             <ActiveCurtailmentStatus
               event={activeEvent}
+              failureDetails={completedEventFailures}
               onDismissRestored={dismissTerminalCurtailment}
               onRequestTerminateRecovery={
                 canTerminateActiveRecovery && !didActiveTerminateRecoveryFail
@@ -708,8 +708,6 @@ function CurtailmentManagementPanel({
             hasNextPage={historyHasNextPage}
             hasPreviousPage={historyHasPreviousPage}
             selectedStatusFilters={historyStatusFilters}
-            onViewEvent={setViewedHistoryEvent}
-            viewedEventFailures={viewedEventFailures}
             onPageChange={handleHistoryPageChange}
             onStatusFiltersChange={handleHistoryStatusFiltersChange}
             onManageActiveEvent={enableManage ? openHistoryManageModal : undefined}

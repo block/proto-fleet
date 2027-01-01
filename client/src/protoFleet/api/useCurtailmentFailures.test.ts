@@ -1,5 +1,5 @@
-import { renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
 import {
@@ -31,9 +31,13 @@ describe("useCurtailmentFailures", () => {
     getCurtailmentEvent.mockReset();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("reads the failures of the selected event only", async () => {
     getCurtailmentEvent.mockImplementation(({ eventUuid }: { eventUuid: string }) =>
-      Promise.resolve(eventWithFailure(eventUuid, `failed to curtail device: reason of ${eventUuid}`)),
+      Promise.resolve(eventWithFailure(eventUuid, `reason of ${eventUuid}`)),
     );
     const { result, rerender } = renderHook(({ eventId }) => useCurtailmentFailures(eventId), {
       initialProps: { eventId: undefined as string | undefined },
@@ -56,9 +60,24 @@ describe("useCurtailmentFailures", () => {
     expect(getCurtailmentEvent).toHaveBeenCalledTimes(2);
   });
 
-  it("reports a failed read", async () => {
+  it("reports a failed read, and tries again until the event closes", async () => {
+    vi.useFakeTimers();
     getCurtailmentEvent.mockRejectedValue(new Error("unavailable"));
-    const { result } = renderHook(() => useCurtailmentFailures("event"));
-    await waitFor(() => expect(result.current).toEqual({ loadFailed: true }));
+    const { result, unmount } = renderHook(() => useCurtailmentFailures("event"));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current).toEqual({ loadFailed: true });
+
+    getCurtailmentEvent.mockResolvedValueOnce(eventWithFailure("event", "no route to host"));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(result.current.failures?.reasons[0].reason).toBe("no route to host");
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(getCurtailmentEvent).toHaveBeenCalledTimes(2);
+
+    unmount();
+    const { unmount: close } = renderHook(() => useCurtailmentFailures("event"));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(getCurtailmentEvent).toHaveBeenCalledTimes(3);
   });
 });

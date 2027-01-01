@@ -77,6 +77,7 @@ vi.mock("react-router-dom", () => ({
 
 vi.mock("@/protoFleet/features/energy/ActiveCurtailmentStatus", () => ({
   default: ({
+    failureDetails,
     onDismissRestored,
     onRequestEdit,
     onRequestForceRelease,
@@ -84,6 +85,7 @@ vi.mock("@/protoFleet/features/energy/ActiveCurtailmentStatus", () => ({
     onRequestStop,
     onRequestTerminateRecovery,
   }: {
+    failureDetails?: CurtailmentFailureDetails;
     onDismissRestored?: () => void;
     onRequestEdit?: () => void;
     onRequestForceRelease?: () => void;
@@ -92,6 +94,7 @@ vi.mock("@/protoFleet/features/energy/ActiveCurtailmentStatus", () => ({
     onRequestTerminateRecovery?: () => void;
   }) => (
     <div data-testid="active-curtailment-status">
+      <div data-testid="active-failures">{failureDetails?.failures?.count}</div>
       <button type="button" onClick={onDismissRestored}>
         Dismiss restored
       </button>
@@ -138,8 +141,6 @@ vi.mock("@/protoFleet/features/energy/CurtailmentHistory", () => ({
     onStatusFiltersChange,
     onStopActiveEvent,
     onStopActiveEventRequested,
-    onViewEvent,
-    viewedEventFailures,
   }: {
     currentPage?: number;
     events: CurtailmentHistoryEvent[];
@@ -153,16 +154,8 @@ vi.mock("@/protoFleet/features/energy/CurtailmentHistory", () => ({
     onStatusFiltersChange?: (filters: string[]) => void;
     onStopActiveEvent?: (event: CurtailmentHistoryEvent) => void | Promise<unknown>;
     onStopActiveEventRequested?: (event: CurtailmentHistoryEvent) => void;
-    onViewEvent?: (event: CurtailmentHistoryEvent) => void;
-    viewedEventFailures?: CurtailmentFailureDetails;
   }) => (
     <div data-testid="curtailment-history">
-      {events.map((event) => (
-        <button key={event.id} type="button" onClick={() => onViewEvent?.(event)}>
-          {`View ${event.state} event`}
-        </button>
-      ))}
-      <div data-testid="viewed-failures">{viewedEventFailures?.failures?.count}</div>
       <div data-testid="history-page">{currentPage}</div>
       <div data-testid="history-page-size">{pageSize}</div>
       <div data-testid="history-has-next">{String(hasNextPage)}</div>
@@ -451,19 +444,19 @@ describe("CurtailmentManagementPanel", () => {
     });
   });
 
-  it("reads the failures of a viewed event only if it completed with failures", async () => {
-    const user = userEvent.setup();
-    const historyEvents = ["completed", "completedWithFailures"].map(
-      (state) => ({ ...historyEvent, id: state, state }) as CurtailmentHistoryEvent,
-    );
-    mocks.useCurtailmentApi.mockReturnValue(createApiResult({ historyEvents }));
-    render(<CurtailmentManagementPanel />);
+  it("reads the failures of the active event only after it completed with failures", () => {
+    const show = (state: "restoring" | "completedWithFailures") =>
+      mocks.useCurtailmentApi.mockReturnValue(
+        createApiResult({ activeEvent: { ...activeEvent, state }, activeEventId: "event-1" }),
+      );
+    show("restoring");
+    const { rerender } = render(<CurtailmentManagementPanel />);
+    expect(screen.getByTestId("active-failures")).toBeEmptyDOMElement();
 
-    await user.click(screen.getByRole("button", { name: "View completed event" }));
-    expect(screen.getByTestId("viewed-failures")).toBeEmptyDOMElement();
-    await user.click(screen.getByRole("button", { name: "View completedWithFailures event" }));
-    expect(screen.getByTestId("viewed-failures")).toHaveTextContent("3");
-    expect(mocks.useCurtailmentFailures).toHaveBeenLastCalledWith("completedWithFailures");
+    show("completedWithFailures");
+    rerender(<CurtailmentManagementPanel />);
+    expect(screen.getByTestId("active-failures")).toHaveTextContent("3");
+    expect(mocks.useCurtailmentFailures).toHaveBeenLastCalledWith("event-1");
   });
 
   it("loads site names and passes them to curtailment hooks when the operator can read sites", async () => {

@@ -1027,18 +1027,16 @@ func (s *Service) lookupIdempotentReplay(ctx context.Context, req StartRequest) 
 // idempotency replay; the retry body is ignored — the row is the source
 // of truth.
 func (s *Service) replayPlanFromPersistedEvent(ctx context.Context, orgID int64, event *models.Event) (*Plan, error) {
+	var err error
+	event.TargetRollup, err = s.store.GetTargetRollupByEvent(ctx, orgID, event.EventUUID)
+	if err != nil {
+		return nil, err
+	}
 	var targets []*models.Target
-	if event.ForceIncludeAllPairedMiners {
-		// All-paired starts persist one row per paired-like miner, so a
-		// replay must stay count-only like the first-time response —
-		// hydrating per-target rows would return a fleet-sized payload.
-		rollup, err := s.store.GetTargetRollupByEvent(ctx, orgID, event.EventUUID)
-		if err != nil {
-			return nil, err
-		}
-		event.TargetRollup = rollup
-	} else {
-		var err error
+	// All-paired starts persist one row per paired-like miner, so a
+	// replay must stay count-only like the first-time response —
+	// hydrating per-target rows would return a fleet-sized payload.
+	if !event.ForceIncludeAllPairedMiners {
 		targets, err = s.store.ListTargetsByEvent(ctx, orgID, event.EventUUID)
 		if err != nil {
 			return nil, err
@@ -1159,6 +1157,11 @@ func (s *Service) GetEventWithTargets(ctx context.Context, req GetEventWithTarge
 		return nil, nil, "", err
 	}
 	return event, targets, nextToken, nil
+}
+
+// GetTargetRollup counts the targets of an event by state, and explains its failures.
+func (s *Service) GetTargetRollup(ctx context.Context, orgID int64, eventUUID uuid.UUID) (*models.TargetRollup, error) {
+	return s.store.GetTargetRollupByEvent(ctx, orgID, eventUUID)
 }
 
 func (s *Service) ListTargetsByEvent(ctx context.Context, orgID int64, eventUUID uuid.UUID) ([]*models.Target, error) {

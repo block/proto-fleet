@@ -83,9 +83,15 @@ policy targets can remain parked until commandable.
 
 The target rollup of an event explains its failures. `failure_count` is the number of
 targets that failed to curtail or to restore. A target that failed to curtail counts
-also after its restore. `failure_reasons` groups these targets by phase and reason, and
-contains the names of some devices. If the last command of a target failed, its reason
-is the stored error of this command. If not, the reason is a confirmation timeout.
+also during and after its restore. `failure_reasons` groups these targets by phase and
+reason, and contains the names of some devices. A target that failed in both phases is
+in two groups, but it counts once. Groups with a container come first. Only ten reasons
+have their own group. In each phase, the other targets share the reason `other`.
+
+If the last command of a target failed, the reason is the stored error of this command,
+without the ID of the device. If telemetry did not confirm the command, the reason is a
+confirmation timeout. A refusal or a dispatch failure keeps the reason that the
+reconciler records. A container in which isolated boards still mine has its own reason.
 
 A full-fleet event or an all-paired policy also curtails the containers in its
 scope. A container is one target, and its power is the facility power. A fixed-kW

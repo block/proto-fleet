@@ -336,6 +336,15 @@ func TestUnsupportedAnswerAfterDispatchEndsTheAttempt(t *testing.T) {
 	target.RestorePhase = &models.TargetPhaseSummary{Phase: models.TargetPhaseRestore}
 	reconciler.confirmDispatchedRestores(context.Background(), event, []*models.Target{target})
 	assert.Equal(t, models.TargetStateRestoreFailed, target.State)
+
+	// Another failure of the restore can be temporary, and it keeps the stored error too.
+	dispatched := now.Add(-time.Hour)
+	store.failedCommands["node-miner"] = "unavailable: no route to host"
+	target.State, target.RetryCount, target.LastError, target.LastDispatchedAt = models.TargetStateDispatched, 0, nil, &dispatched
+	reconciler.confirmDispatchedRestores(context.Background(), event, []*models.Target{target})
+	assert.NotEqual(t, models.TargetStateRestoreFailed, target.State)
+	require.NotNil(t, target.LastError)
+	assert.Equal(t, "no route to host", *target.LastError)
 }
 
 // A miner that cannot curtail is often the oldest and least efficient, so it

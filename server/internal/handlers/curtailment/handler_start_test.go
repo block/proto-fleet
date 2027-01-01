@@ -184,11 +184,10 @@ func (s *startStubStore) ListTargetSiteCoverageByEvents(context.Context, int64, 
 }
 
 func (s *startStubStore) GetTargetRollupByEvent(_ context.Context, _ int64, eventUUID uuid.UUID) (*models.TargetRollup, error) {
-	rollup, ok := s.rollupByEventUUID[eventUUID]
-	if !ok {
-		panic("GetTargetRollupByEvent not seeded for this handler Start test")
+	if rollup, ok := s.rollupByEventUUID[eventUUID]; ok {
+		return rollup, nil
 	}
-	return rollup, nil
+	return stubTargetRollup(s.targetsByEventUUID[eventUUID]), nil
 }
 
 func (s *startStubStore) GetHeartbeat(context.Context) (*models.Heartbeat, error) {

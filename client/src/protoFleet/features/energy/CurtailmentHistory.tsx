@@ -11,10 +11,10 @@ import {
 } from "@/protoFleet/api/curtailmentDisplayUtils";
 import type {
   CurtailmentEventState,
-  CurtailmentFailureDetails,
   CurtailmentHistoryEvent,
   CurtailmentPriority,
 } from "@/protoFleet/api/curtailmentTypes";
+import { useCurtailmentFailures } from "@/protoFleet/api/useCurtailmentFailures";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
 import CurtailmentFailureList from "@/protoFleet/features/energy/CurtailmentFailureList";
 import CurtailmentStopConfirmationDialog from "@/protoFleet/features/energy/CurtailmentStopConfirmationDialog";
@@ -37,8 +37,6 @@ interface CurtailmentHistoryProps {
   selectedStatusFilters?: CurtailmentEventState[];
   className?: string;
   onViewEvent?: (event: CurtailmentHistoryEvent) => void;
-  /** Why the event that `onViewEvent` last reported completed with failures. */
-  viewedEventFailures?: CurtailmentFailureDetails;
   onPageChange?: (page: number) => void;
   onStatusFilterChange?: (filter?: CurtailmentEventState) => void;
   onStatusFiltersChange?: (filters: CurtailmentEventState[]) => void;
@@ -73,7 +71,6 @@ interface DetailRowProps {
 
 interface CurtailmentSummaryModalProps {
   event: CurtailmentHistoryEvent;
-  failureDetails?: CurtailmentFailureDetails;
   open: boolean;
   onDismiss: () => void;
   onManage?: () => void;
@@ -305,7 +302,6 @@ function shouldIgnoreRowActivation(eventTarget: EventTarget | null, currentTarge
 
 function CurtailmentSummaryModal({
   event,
-  failureDetails,
   open,
   onDismiss,
   onManage,
@@ -313,6 +309,7 @@ function CurtailmentSummaryModal({
   onStop,
   stopDisabled,
 }: CurtailmentSummaryModalProps): ReactElement {
+  const failureDetails = useCurtailmentFailures(event.state === "completedWithFailures" ? event.id : undefined);
   const createdAt = formatDateTime(event.createdAt);
   const endedAt = formatDateTime(event.endedAt);
   // Ended events can lack startedAt from the backend; use createdAt so completed history never reads as unstarted.
@@ -373,14 +370,10 @@ function CurtailmentSummaryModal({
           <DetailRow label="Source" value={event.sourceLabel} />
         </div>
       </section>
-      {failureDetails?.failures || failureDetails?.loadFailed ? (
+      {failureDetails.failures || failureDetails.loadFailed ? (
         <section className="mt-6">
           <div className="mb-2 text-emphasis-300 text-text-primary">Failures</div>
-          {failureDetails.failures ? (
-            <CurtailmentFailureList failures={failureDetails.failures} />
-          ) : (
-            <div className="text-200 text-text-primary-70">Failure details are unavailable.</div>
-          )}
+          <CurtailmentFailureList details={failureDetails} />
         </section>
       ) : null}
     </Modal>
@@ -487,7 +480,6 @@ function CurtailmentHistory({
   selectedStatusFilters: controlledSelectedStatusFilters,
   className,
   onViewEvent,
-  viewedEventFailures,
   onPageChange,
   onStatusFilterChange,
   onStatusFiltersChange,
@@ -775,7 +767,6 @@ function CurtailmentHistory({
         <CurtailmentSummaryModal
           key={selectedDetailEvent.id}
           event={selectedDetailEvent}
-          failureDetails={viewedEventFailures}
           open
           onDismiss={handleDismissSummary}
           onManage={handleManageSelectedDetailEvent}

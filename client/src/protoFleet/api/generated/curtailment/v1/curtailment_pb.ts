@@ -597,14 +597,17 @@ export type CurtailmentTargetRollup = Message<"curtailment.v1.CurtailmentTargetR
 
   /**
    * All targets that failed to curtail or to restore. A target that failed to curtail
-   * counts also after its restore, because its event then completes with failures.
+   * counts also during and after its restore, because its event then completes with
+   * failures.
    *
    * @generated from field: int32 failure_count = 11;
    */
   failureCount: number;
 
   /**
-   * Why these targets failed: at most ten groups, the largest first.
+   * Why these targets failed. Groups with a container come first, and then the largest
+   * groups. Only ten reasons have their own group. In each phase, the targets that
+   * failed for a different reason share the reason "other".
    *
    * @generated from field: repeated curtailment.v1.CurtailmentFailureReason failure_reasons = 12;
    */
@@ -621,7 +624,7 @@ export const CurtailmentTargetRollupSchema: GenMessage<CurtailmentTargetRollup> 
 
 /**
  * CurtailmentFailureReason groups the targets that failed in one phase for the same
- * reason.
+ * reason. A target that failed in both phases is in two groups.
  *
  * @generated from message curtailment.v1.CurtailmentFailureReason
  */

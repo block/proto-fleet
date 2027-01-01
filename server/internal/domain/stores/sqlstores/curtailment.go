@@ -1823,11 +1823,11 @@ func (s *SQLCurtailmentStore) ListActiveEvents(ctx context.Context, orgID int64)
 	return events, nil
 }
 
-// addFailureReasons completes the rollup of each event that has finished targets.
+// addFailureReasons completes the rollup of each event that has targets.
 func (s *SQLCurtailmentStore) addFailureReasons(ctx context.Context, orgID int64, rollups map[uuid.UUID]*models.TargetRollup) error {
 	eventUUIDs := make([]uuid.UUID, 0, len(rollups))
 	for eventUUID, rollup := range rollups {
-		if rollup.RestoreFailed+rollup.Resolved+rollup.Released > 0 {
+		if rollup.Total > 0 {
 			eventUUIDs = append(eventUUIDs, eventUUID)
 		}
 	}

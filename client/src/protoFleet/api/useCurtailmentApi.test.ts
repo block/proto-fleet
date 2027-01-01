@@ -303,7 +303,7 @@ describe("useCurtailmentApi", () => {
       targetRollup: create(CurtailmentTargetRollupSchema, {
         restoreFailed: 2,
         total: 9,
-        failureCount: 3,
+        failureCount: 4,
         failureReasons: [
           {
             phase: CurtailmentTargetPhase.RESTORE,
@@ -313,10 +313,17 @@ describe("useCurtailmentApi", () => {
           },
           {
             phase: CurtailmentTargetPhase.CURTAIL,
-            reason: "failed to curtail device: read mining state: no route to host",
+            reason: "read mining state: no route to host",
             count: 1,
             deviceNames: ["CT1 North"],
           },
+          {
+            phase: CurtailmentTargetPhase.CURTAIL,
+            reason: "transient curtail failure",
+            count: 1,
+            deviceNames: ["Rig 2"],
+          },
+          { phase: CurtailmentTargetPhase.CURTAIL, reason: "other", count: 1, deviceNames: ["Rig 3"] },
         ],
       }),
     });
@@ -329,10 +336,12 @@ describe("useCurtailmentApi", () => {
     });
 
     expect(result.current.activeEvent?.failures).toEqual({
-      count: 3,
+      count: 4,
       reasons: [
         { phase: "restore", reason: "no confirmation from telemetry", count: 2, deviceNames: ["Rig 1", "Rig 2"] },
         { phase: "curtail", reason: "read mining state: no route to host", count: 1, deviceNames: ["CT1 North"] },
+        { phase: "curtail", reason: "connection or command error", count: 1, deviceNames: ["Rig 2"] },
+        { phase: "curtail", reason: "other reasons", count: 1, deviceNames: ["Rig 3"] },
       ],
     });
   });
