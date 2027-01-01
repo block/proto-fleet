@@ -3,7 +3,6 @@ package command
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -185,43 +184,14 @@ func TestContainerMiningQueuedCommandRetainsAuthorizedSite(t *testing.T) {
 	}
 }
 
-// sleepingMiner refuses the stop of curtailment while it sleeps, as a CT1 does.
-type sleepingMiner struct {
-	*containerMiningSiteMiner
-	asleep bool
-	err    error
-	stops  []sdk.CurtailLevel
-}
-
-func (m *sleepingMiner) Curtail(_ context.Context, req sdk.CurtailRequest) error {
-	m.stops = append(m.stops, req.Level)
-	if m.asleep {
-		return sdk.WriteRefused(errors.New("already stopped"), sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
-	}
-	return m.err
-}
-
-func (m *sleepingMiner) ContainerMining(_ context.Context, req sdk.ContainerMiningRequest) (sdk.ContainerMiningResult, error) {
-	if req.Action != "status" {
-		return sdk.ContainerMiningResult{}, errors.New("this command stops only the default mining group")
-	}
-	return sdk.ContainerMiningResult{Status: &sdk.ContainerMiningStatus{Mining: new(!m.asleep)}}, nil
-}
-
-func TestScheduledContainerSleep(t *testing.T) {
-	refused := sdk.NewWriteEvidence(sdk.WriteNotDispatched, sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
-	refusal := sdk.WithWriteEvidence(fleeterror.NewUnimplementedError("update the controller"), refused)
+// The general sleep command checks the permission for the organization only.
+func TestScheduledSleepNeedsThePermissionAtTheSiteOfTheContainer(t *testing.T) {
 	for name, tc := range map[string]struct {
-		noPermission, moved, asleep bool
-		err                         error
-		refused, failed             string
+		noPermission, moved bool
 	}{
-		"stops the whole container":           {},
-		"container that still sleeps":         {asleep: true},
-		"controller that needs an update":     {err: refusal, failed: "update the controller"},
-		"unknown outcome":                     {err: errors.New("timeout"), failed: "outcome unconfirmed"},
-		"container that moved after dispatch": {moved: true, failed: "site changed"},
-		"creator without permission at site":  {noPermission: true, refused: "cannot stop mining at the site"},
+		"creator with permission":                {},
+		"creator without permission at the site": {noPermission: true},
+		"container that moved after dispatch":    {moved: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := setupContainerMiningSiteTest(t)
@@ -236,15 +206,12 @@ func TestScheduledContainerSleep(t *testing.T) {
 				_, err = f.q.AssignRole(t.Context(), sqlc.AssignRoleParams{UserID: f.session.UserID, OrganizationID: f.orgID, RoleID: role, ScopeType: "site", ScopeID: sql.NullInt64{Int64: f.siteA, Valid: true}})
 				require.NoError(t, err)
 			}
-			miner := &sleepingMiner{containerMiningSiteMiner: f.miner, asleep: tc.asleep, err: tc.err}
-			f.execution.minerService = containerMiningSiteGetter{miner: miner}
 			info := *f.session
 			info.Actor = session.ActorScheduler
 
 			_, err = f.svc.SleepContainer(authn.SetInfo(t.Context(), &info), f.identifier)
-			if tc.refused != "" {
+			if tc.noPermission {
 				require.True(t, fleeterror.IsForbiddenError(err), "got %v", err)
-				require.ErrorContains(t, err, tc.refused)
 				return
 			}
 			require.NoError(t, err)
@@ -255,17 +222,13 @@ func TestScheduledContainerSleep(t *testing.T) {
 				f.move(t, f.siteB)
 			}
 			_, _, err = f.execution.executeQueuedCommand(t.Context(), messages[0])
-			if tc.failed == "" {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, tc.failed)
-				require.True(t, fleeterror.IsFailedPreconditionError(err), "the queue must not repeat the command")
-			}
 			if tc.moved {
-				require.Empty(t, miner.stops)
-			} else {
-				require.Equal(t, []sdk.CurtailLevel{sdk.CurtailLevelFull}, miner.stops)
+				require.ErrorContains(t, err, "site changed")
+				require.Zero(t, f.miner.calls)
+				return
 			}
+			require.NoError(t, err)
+			require.Equal(t, sdk.ContainerMiningRequest{Action: sdk.ContainerMiningSleep}, f.miner.request)
 		})
 	}
 }

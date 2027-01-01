@@ -19,6 +19,7 @@ func TestContainerCurtailmentNodeVersions(t *testing.T) {
 		v1  = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V1
 		v24 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V24
 		v25 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V25
+		v26 = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V26
 	)
 	for name, tc := range map[string]struct {
 		run            func(context.Context, *Miner) error
@@ -34,6 +35,10 @@ func TestContainerCurtailmentNodeVersions(t *testing.T) {
 			_, err := m.ContainerMining(ctx, sdk.ContainerMiningRequest{Action: sdk.ContainerMiningResume})
 			return err
 		}, v24, v24},
+		"sleep": {func(ctx context.Context, m *Miner) error {
+			_, err := m.ContainerMining(ctx, sdk.ContainerMiningRequest{Action: sdk.ContainerMiningSleep})
+			return err
+		}, v26, v26},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sender := &fakeSender{ack: &gatewaypb.ControlAck{Code: gatewaypb.AckCode_ACK_CODE_OK, Succeeded: true, Payload: []byte(`{}`)}}

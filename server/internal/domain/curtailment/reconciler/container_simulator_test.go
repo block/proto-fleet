@@ -29,6 +29,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	minerservice "github.com/block/proto-fleet/server/internal/domain/miner"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	minermodels "github.com/block/proto-fleet/server/internal/domain/miner/models"
 	"github.com/block/proto-fleet/server/internal/domain/plugins"
@@ -37,9 +38,11 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
 	"github.com/block/proto-fleet/server/internal/domain/telemetry"
 	modelsV2 "github.com/block/proto-fleet/server/internal/domain/telemetry/models/v2"
-	"github.com/block/proto-fleet/server/internal/infrastructure/networking"
+	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
+	"github.com/block/proto-fleet/server/internal/infrastructure/files"
 	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
 	"github.com/block/proto-fleet/server/internal/infrastructure/timescaledb"
+	"github.com/block/proto-fleet/server/internal/testutil"
 	"github.com/block/proto-fleet/server/internal/testutil/ct1sim"
 	"github.com/block/proto-fleet/server/internal/testutil/dbtest"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -74,15 +77,20 @@ func (m *stubMiner) Uncurtail(context.Context, sdk.UncurtailRequest) error {
 	return nil
 }
 
-type simulatedMiners map[int64]interfaces.Miner
+// simulatedMiners resolves the container as production does. Thus each command passes
+// the write admission, which accepts only the kind of command that the queue holds.
+type simulatedMiners struct {
+	*minerservice.Service
+	rigID int64
+	rig   *stubMiner
+}
 
-func (m simulatedMiners) GetMinerForCommand(_ context.Context, id int64) (interfaces.Miner, error) {
-	return m[id], nil
+func (m simulatedMiners) GetMinerForCommand(ctx context.Context, id int64) (interfaces.Miner, error) {
+	if id == m.rigID {
+		return m.rig, nil
+	}
+	return m.Service.GetMinerForCommand(ctx, id)
 }
-func (m simulatedMiners) GetMinerForPasswordUpdate(ctx context.Context, id int64, _ string) (interfaces.Miner, error) {
-	return m.GetMinerForCommand(ctx, id)
-}
-func (simulatedMiners) InvalidateMiner(minermodels.DeviceIdentifier) {}
 
 // containerCurtailment joins the CT1 simulator and the Proto plugin to Fleet's
 // real database, command queue, curtailment service and reconciler.
@@ -137,25 +145,32 @@ func newContainerCurtailment(t *testing.T, env ...string) *containerCurtailment 
 		return id
 	}
 	f.deviceID = pair(simulatedContainer, "CT1", 2, "192.0.2.10", "00:11:22:33:44:55")
+	_, err = conn.ExecContext(t.Context(), `UPDATE discovered_device SET ip_address=$2, port=$3, rpc_port=$4 WHERE device_identifier=$1`, simulatedContainer, info.Host, strconv.Itoa(int(info.Port)), info.RPCPort)
+	require.NoError(t, err)
 	f.rigID = pair(stubbedRig, "Rig", 1, "192.0.2.11", "00:11:22:33:44:56")
 	f.rig = &stubMiner{orgID: f.orgID, siteID: f.siteID}
 
 	plugin, ok := manager.GetPluginByDriverName("proto")
 	require.True(t, ok)
-	handle, err := plugin.Driver.NewDevice(t.Context(), simulatedContainer, info, sdk.SecretBundle{})
+	// The plugin keeps one handle for each ID, and the commands use the one of the container.
+	handle, err := plugin.Driver.NewDevice(t.Context(), "observer", info, sdk.SecretBundle{})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = handle.Device.Close(context.Background()) })
 	f.device = handle.Device
 	pluginService := plugins.NewService(manager)
-	connection, err := networking.NewConnectionInfo(info.Host, strconv.Itoa(int(info.Port)), networking.ProtocolHTTP)
+	testConfig, err := testutil.GetTestConfig()
 	require.NoError(t, err)
-	miner := plugins.NewPluginMiner(f.orgID, f.siteID, simulatedContainer, "proto", pluginService.GetRawCapabilitiesForDevice(t.Context(), "proto", "Proto", "CT1"), info.SerialNumber, *connection, handle.Device, info, nil)
+	encryption, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: testConfig.ServiceMasterKey})
+	require.NoError(t, err)
+	fileStore, err := files.NewService(files.Config{})
+	require.NoError(t, err)
+	containers := minerservice.NewMinerService(conn, sqlstores.NewSQLUserStore(conn), encryption, fileStore, manager)
 
 	f.telemetry, err = timescaledb.NewTelemetryStore(conn, timescaledb.DefaultConfig())
 	require.NoError(t, err)
 	messages := queue.NewDatabaseMessageQueue(&queue.Config{DequeLimit: 10, MaxFailureRetries: 3}, conn)
 	config := &command.Config{MaxWorkers: 2, MasterPollingInterval: 20 * time.Millisecond, WorkerExecutionTimeout: 30 * time.Second, BatchStatusUpdatePollingInterval: 50 * time.Millisecond, DequeueRetries: 3}
-	execution := command.NewExecutionService(config, conn, messages, nil, simulatedMiners{f.deviceID: miner, f.rigID: f.rig}, nil, nil, nil)
+	execution := command.NewExecutionService(config, conn, messages, nil, simulatedMiners{Service: containers, rigID: f.rigID, rig: f.rig}, nil, nil, nil)
 	require.NoError(t, execution.Start(t.Context()))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

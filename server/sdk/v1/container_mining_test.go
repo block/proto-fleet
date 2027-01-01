@@ -10,14 +10,14 @@ import (
 func TestContainerMiningRequestRejectsIgnoredFieldsAndInvalidPower(t *testing.T) {
 	for _, r := range []ContainerMiningRequest{
 		{Action: "status"}, {Action: "power_target"},
-		{Action: "set_mining", Mining: new(false)}, {Action: ContainerMiningResume},
+		{Action: "set_mining", Mining: new(false)}, {Action: ContainerMiningResume}, {Action: ContainerMiningSleep},
 		{Action: "set_power_target", Power: &ContainerPowerTarget{Watts: 100000, PerformanceMode: "PERFORMANCE_MODE_EFFICIENCY", BalanceBays: new(false)}},
 	} {
 		require.NoError(t, r.Validate())
 	}
 	for _, r := range []ContainerMiningRequest{
 		{}, {Action: "start"}, {Action: "set_mining"},
-		{Action: "status", Mining: new(true)}, {Action: ContainerMiningResume, Mining: new(true)},
+		{Action: "status", Mining: new(true)}, {Action: ContainerMiningResume, Mining: new(true)}, {Action: ContainerMiningSleep, Mining: new(false)},
 		{Action: "power_target", Power: &ContainerPowerTarget{Watts: 5}},
 		{Action: "set_mining", Mining: new(true), Power: &ContainerPowerTarget{Watts: 5}},
 		{Action: "set_power_target", Power: &ContainerPowerTarget{Watts: 0}},
@@ -44,7 +44,7 @@ func TestContainerMiningResultsRequireExplicitObservation(t *testing.T) {
 }
 
 func TestContainerMiningWriteResults(t *testing.T) {
-	for _, action := range []string{"set_mining", "set_power_target", ContainerMiningResume} {
+	for _, action := range []string{"set_mining", "set_power_target", ContainerMiningResume, ContainerMiningSleep} {
 		t.Run(action, func(t *testing.T) {
 			request := ContainerMiningRequest{Action: action}
 			result, err := DecodeContainerMiningResult([]byte(`{}`), request)

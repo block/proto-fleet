@@ -350,6 +350,8 @@ enum CommandProtocolVersion {
     // refuses to curtail a container that is already stopped, or that the
     // controllers could fail to start again.
     COMMAND_PROTOCOL_VERSION_V25 = 25;
+    // V26 puts a whole CT1 container to sleep, also if mining groups are enabled.
+    COMMAND_PROTOCOL_VERSION_V26 = 26;
 }
 
 message ControlHello {

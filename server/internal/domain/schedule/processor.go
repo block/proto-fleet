@@ -522,6 +522,11 @@ func (p *Processor) executeSchedule(ctx context.Context, scheduleID int64) {
 		return
 	}
 
+	batches := []*command.CommandResult{result}
+	if sched.Action == pb.ScheduleAction_SCHEDULE_ACTION_SLEEP && result != nil {
+		batches = append(batches, p.sleepContainers(cmdCtx, scheduleID, result)...)
+	}
+
 	conflictSkips := countSkipsByFilter(result, command.ScheduleConflictFilterName)
 	curtailmentSkips := countSkipsByFilter(result, command.CurtailmentActiveFilterName)
 	containerSkips := countSkipsByFilter(result, command.ScheduleContainerFilterName)
@@ -533,24 +538,21 @@ func (p *Processor) executeSchedule(ctx context.Context, scheduleID int64) {
 	}
 	p.logContainerSkips(ctx, sched, orgID, result)
 
-	dispatched := 0
-	if result != nil {
-		dispatched = result.DispatchedCount
-		if dispatched == 0 && len(result.Skipped) > 0 {
-			slog.Info("all miners overridden by preflight filters", "schedule_id", scheduleID)
-		}
+	batches = slices.DeleteFunc(batches, func(batch *command.CommandResult) bool { return batch == nil || batch.DispatchedCount == 0 })
+	if len(batches) == 0 && result != nil && len(result.Skipped) > 0 {
+		slog.Info("all miners overridden by preflight filters", "schedule_id", scheduleID)
 	}
 
 	p.updateAfterRunWithGeneration(ctx, sched, orgID, now, gen, hasGen)
+	action := strings.TrimPrefix(sched.Action.String(), "SCHEDULE_ACTION_")
+	action = strings.ToLower(strings.ReplaceAll(action, "_", " "))
+	// Each batch has its own results.
+	for _, batch := range batches {
+		p.logDispatch(ctx, orgID, "schedule_executed", fmt.Sprintf("Schedule %q dispatched the %q command. Device count: %d", sched.Name, action, batch.DispatchedCount), batch)
+	}
 	// Fully-filtered dispatches are already logged via per-filter skip events.
-	if dispatched > 0 || (conflictSkips == 0 && curtailmentSkips == 0 && containerSkips == 0) {
-		action := strings.TrimPrefix(sched.Action.String(), "SCHEDULE_ACTION_")
-		action = strings.ToLower(strings.ReplaceAll(action, "_", " "))
-		description := fmt.Sprintf("Schedule %q (%s): no command was dispatched", sched.Name, action)
-		if dispatched > 0 {
-			description = fmt.Sprintf("Schedule %q dispatched the %q command. Device count: %d", sched.Name, action, dispatched)
-		}
-		p.logDispatch(ctx, orgID, "schedule_executed", description, result)
+	if len(batches) == 0 && conflictSkips == 0 && curtailmentSkips == 0 && containerSkips == 0 {
+		p.logDispatch(ctx, orgID, "schedule_executed", fmt.Sprintf("Schedule %q (%s): no command was dispatched", sched.Name, action), result)
 	}
 }
 
@@ -614,11 +616,7 @@ func (p *Processor) dispatch(ctx context.Context, sched *pb.Schedule, selector *
 		return p.commandSvc.Reboot(ctx, selector)
 
 	case pb.ScheduleAction_SCHEDULE_ACTION_SLEEP:
-		result, err := p.commandSvc.StopMining(ctx, selector)
-		if err == nil && result != nil {
-			p.sleepContainers(ctx, sched.Id, result)
-		}
-		return result, err
+		return p.commandSvc.StopMining(ctx, selector)
 
 	case pb.ScheduleAction_SCHEDULE_ACTION_UNSPECIFIED:
 		return nil, fmt.Errorf("unspecified schedule action for schedule %d", sched.Id)
@@ -629,8 +627,8 @@ func (p *Processor) dispatch(ctx context.Context, sched *pb.Schedule, selector *
 }
 
 // sleepContainers sends the container command to each container that the general command
-// skipped, and adds the outcome to result. Only that command checks the site.
-func (p *Processor) sleepContainers(ctx context.Context, scheduleID int64, result *command.CommandResult) {
+// skipped, and returns the new batches. Only that command checks the site.
+func (p *Processor) sleepContainers(ctx context.Context, scheduleID int64, result *command.CommandResult) (batches []*command.CommandResult) {
 	skipped := result.Skipped
 	result.Skipped = nil
 	for _, device := range skipped {
@@ -649,9 +647,12 @@ func (p *Processor) sleepContainers(ctx context.Context, scheduleID int64, resul
 			result.Skipped = append(result.Skipped, device)
 			continue
 		}
-		result.DispatchedCount += sleep.DispatchedCount
 		result.Skipped = append(result.Skipped, sleep.Skipped...)
+		if sleep.DispatchedCount > 0 {
+			batches = append(batches, sleep)
+		}
 	}
+	return batches
 }
 
 // expandTargets converts a slice of ScheduleTarget into deduplicated device identifiers.

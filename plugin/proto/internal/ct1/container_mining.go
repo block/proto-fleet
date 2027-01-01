@@ -67,6 +67,10 @@ func (d *Device) ContainerMining(ctx context.Context, req sdk.ContainerMiningReq
 		if err := resumeContainer(ctx, c); err != nil {
 			return result, err
 		}
+	case sdk.ContainerMiningSleep:
+		if err := d.sleepContainer(ctx, c); err != nil {
+			return result, err
+		}
 	case "set_power_target":
 		p := req.Power
 		_, err = c.mining.SetTargetPower(ctx, &mdk.SetTargetPowerRequest{Watts: p.Watts, PerformanceMode: mdk.PerformanceMode(mdk.PerformanceMode_value[p.PerformanceMode]), BalanceBays: p.BalanceBays, HashOnDisconnect: p.HashOnDisconnect})

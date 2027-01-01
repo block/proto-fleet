@@ -19,6 +19,10 @@ const containerMiningPowerTarget = "power_target"
 // the default group.
 const ContainerMiningResume = "resume"
 
+// ContainerMiningSleep stops the whole container, also if mining groups are enabled.
+// A schedule uses it, because set_mining stops only the default group then.
+const ContainerMiningSleep = "sleep"
+
 // ContainerGroupCurtailMinVersion is the first controller release that starts a
 // container with mining groups again while one of its hashboards is missing.
 // With an older release, one board that goes offline during an event keeps the
@@ -84,9 +88,9 @@ func (r ContainerMiningRequest) Validate() error {
 		if r.Mining == nil || r.Power != nil {
 			return fmt.Errorf("explicit mining state required")
 		}
-	case ContainerMiningResume:
+	case ContainerMiningResume, ContainerMiningSleep:
 		if r.Mining != nil || r.Power != nil {
-			return fmt.Errorf("unexpected fields on container resume")
+			return fmt.Errorf("unexpected fields on container %s", r.Action)
 		}
 	case "set_power_target":
 		if r.Mining != nil || r.Power == nil {
@@ -132,7 +136,7 @@ func (r ContainerMiningResult) Validate(req ContainerMiningRequest) error {
 				return fmt.Errorf("invalid power limits")
 			}
 		}
-	case "set_mining", "set_power_target", ContainerMiningResume:
+	case "set_mining", "set_power_target", ContainerMiningResume, ContainerMiningSleep:
 		if r.Status != nil || r.Power != nil {
 			return fmt.Errorf("unexpected fields on container write result")
 		}

@@ -2,6 +2,7 @@ package ct1
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -29,10 +30,6 @@ func (d *Device) Uncurtail(ctx context.Context, _ sdk.UncurtailRequest) error {
 	return d.setCurtailed(ctx, false)
 }
 
-// setCurtailed uses the control that reaches the most boards in each mode.
-// StopMining skips isolated boards, and it reaches just the default group once
-// mining groups are enabled. The controller refuses a suspension while they are
-// disabled.
 func (d *Device) setCurtailed(ctx context.Context, curtailed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -50,22 +47,47 @@ func (d *Device) setCurtailed(ctx context.Context, curtailed bool) error {
 		if err := checkNotStopped(ctx, c, capability); err != nil {
 			return err
 		}
+		return d.stopContainer(ctx, c, capability)
 	}
-	if capability.GetEnabled() {
-		if !capability.GetSuspended() {
-			if !curtailed {
-				return checkGroupMines(ctx, c)
-			}
-			if err := d.checkSuspensionCanEnd(ctx, c); err != nil {
-				return err
-			}
-		}
-		return setContainerSuspended(ctx, c, capability, curtailed)
-	}
-	if curtailed {
-		_, err = c.mining.StopMining(ctx, &mdk.StopMiningRequest{})
-	} else {
+	if !capability.GetEnabled() {
 		_, err = c.mining.StartMining(ctx, &mdk.StartMiningRequest{})
+		return err
+	}
+	if !capability.GetSuspended() {
+		return checkGroupMines(ctx, c)
+	}
+	return setContainerSuspended(ctx, c, capability, false)
+}
+
+// stopContainer uses the control that reaches the most boards in each mode.
+// StopMining skips isolated boards, and it reaches just the default group once
+// mining groups are enabled. The controller refuses a suspension while they are
+// disabled.
+func (d *Device) stopContainer(ctx context.Context, c *Client, capability *mdk.MiningGroupCapability) error {
+	if !capability.GetEnabled() {
+		_, err := c.mining.StopMining(ctx, &mdk.StopMiningRequest{})
+		return err
+	}
+	if !capability.GetSuspended() {
+		if err := d.checkSuspensionCanEnd(ctx, c); err != nil {
+			return err
+		}
+	}
+	return setContainerSuspended(ctx, c, capability, true)
+}
+
+// sleepContainer accepts a container that is already stopped: a daily schedule can find
+// one that still sleeps.
+func (d *Device) sleepContainer(ctx context.Context, c *Client) error {
+	capability, err := readMiningGroupMode(ctx, c)
+	if err != nil {
+		return err
+	}
+	err = d.stopContainer(ctx, c, capability)
+	var refusal sdk.SDKError
+	if errors.As(err, &refusal) {
+		// The command queue shows the reason of this code, and does not repeat the command.
+		return sdk.WriteRefused(status.Error(codes.FailedPrecondition, refusal.Message), sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
 	}
 	return err
 }

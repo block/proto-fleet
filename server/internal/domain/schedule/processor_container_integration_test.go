@@ -118,26 +118,29 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 
 	t.Run("sleep also stops the container", func(t *testing.T) {
 		sched := &pb.Schedule{Action: pb.ScheduleAction_SCHEDULE_ACTION_SLEEP, CreatedBy: user.DatabaseID}
-		result, err := processor.dispatch(schedulerContext(ctx, sched, user.OrganizationID), sched, selector)
+		cmdCtx := schedulerContext(ctx, sched, user.OrganizationID)
+		result, err := processor.dispatch(cmdCtx, sched, selector)
 		require.NoError(t, err)
-		require.Equal(t, 2, result.DispatchedCount)
+		require.Equal(t, []string{miner.ID}, result.DispatchedDeviceIdentifiers)
+		containers := processor.sleepContainers(cmdCtx, sched.Id, result)
+		require.Len(t, containers, 1)
+		require.Equal(t, []string{controller.ID}, containers[0].DispatchedDeviceIdentifiers)
 		require.Empty(t, result.Skipped)
-		require.Equal(t, []string{miner.ID}, result.DispatchedDeviceIdentifiers, "the batch contains only miners")
-		rows, err := database.DB.QueryContext(ctx, `UPDATE queue_message SET status='FAILED' WHERE status='PENDING' RETURNING device_id, command_type, payload->>'whole_container'`)
+		rows, err := database.DB.QueryContext(ctx, `UPDATE queue_message SET status='FAILED' WHERE status='PENDING' RETURNING device_id, command_type, payload->'request'->>'action'`)
 		require.NoError(t, err)
 		defer rows.Close()
 		sent := map[int64][2]string{}
 		for rows.Next() {
 			var id int64
 			var kind string
-			var whole sql.NullString
-			require.NoError(t, rows.Scan(&id, &kind, &whole))
-			sent[id] = [2]string{kind, whole.String}
+			var action sql.NullString
+			require.NoError(t, rows.Scan(&id, &kind, &action))
+			sent[id] = [2]string{kind, action.String}
 		}
 		require.NoError(t, rows.Err())
 		require.Equal(t, map[int64][2]string{
 			miner.DatabaseID:      {"StopMining", ""},
-			controller.DatabaseID: {"ContainerMining", "true"},
+			controller.DatabaseID: {"ContainerMining", "sleep"},
 		}, sent)
 	})
 

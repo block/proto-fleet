@@ -3,6 +3,7 @@ package schedule
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -842,7 +843,7 @@ func TestExecuteSchedule_SleepSendsEachContainerItsOwnCommand(t *testing.T) {
 	}
 	curtailed := commanddomain.SkippedDevice{DeviceIdentifier: "curtailed", FilterName: commanddomain.CurtailmentActiveFilterName}
 	cmdSvc.EXPECT().StopMining(gomock.Any(), gomock.Any()).Return(&commanddomain.CommandResult{
-		BatchIdentifier: "rigs", DispatchedCount: 1,
+		BatchIdentifier: "miners", DispatchedCount: 3,
 		Skipped: []commanddomain.SkippedDevice{container("ready"), container("curtailed"), container("denied"), container("broken")},
 	}, nil)
 	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "ready").Return(&commanddomain.CommandResult{BatchIdentifier: "container", DispatchedCount: 1}, nil)
@@ -853,17 +854,18 @@ func TestExecuteSchedule_SleepSendsEachContainerItsOwnCommand(t *testing.T) {
 
 	p.executeSchedule(context.Background(), 1)
 
-	var descriptions []string
+	var logged []string
 	for _, event := range activityStore.inserts {
-		descriptions = append(descriptions, event.Description)
+		logged = append(logged, fmt.Sprintf("%s [%v]", event.Description, event.Metadata["results_batch_id"]))
 	}
 	assert.Equal(t, []string{
-		`Schedule "night" skipped 1 miners locked by an active curtailment event`,
-		`Schedule "night" skipped 1 containers: internal error`,
-		`Schedule "night" skipped 1 containers: no permission at the site`,
-		`Schedule "night" completed (no future runs remain)`,
-		`Schedule "night" dispatched the "sleep" command. Device count: 2`,
-	}, descriptions)
+		`Schedule "night" skipped 1 miners locked by an active curtailment event [<nil>]`,
+		`Schedule "night" skipped 1 containers: internal error [<nil>]`,
+		`Schedule "night" skipped 1 containers: no permission at the site [<nil>]`,
+		`Schedule "night" completed (no future runs remain) [<nil>]`,
+		`Schedule "night" dispatched the "sleep" command. Device count: 3 [miners]`,
+		`Schedule "night" dispatched the "sleep" command. Device count: 1 [container]`,
+	}, logged)
 }
 
 func TestExecuteSchedule_FullyConflictFilteredSkipsExecutionActivity(t *testing.T) {

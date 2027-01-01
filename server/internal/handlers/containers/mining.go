@@ -25,6 +25,8 @@ func authorizeContainerMining(ctx context.Context, site *int64, req sdk.Containe
 		}
 	case sdk.ContainerMiningResume:
 		permissions = append(permissions, authz.PermMinerStartMining)
+	case sdk.ContainerMiningSleep:
+		permissions = append(permissions, authz.PermMinerStopMining)
 	case "set_power_target":
 		permissions = append(permissions, authz.PermMinerSetPowerTarget)
 	}

@@ -906,6 +906,13 @@ If the container is stopped and has mining groups, the menu reads the live state
 from the controller. It then shows the resume action or the wake action. If this read
 fails, the menu shows neither action.
 
+A scheduled sleep uses the `sleep` action. It stops the whole container with the same
+controls as curtailment, also if mining groups are enabled. It requires node protocol
+V26. The creator of the schedule must have the stop-mining permission at the current
+site of the container. If the container is already stopped, the command succeeds. If
+the controller software cannot reliably end a suspension, the plugin refuses the
+command and the result shows the reason.
+
 Fleet checks the curtailment lock when it accepts a mining command for a container, a
 tank, or a module. It checks the lock again immediately before it sends the command,
 because an event can start in between.

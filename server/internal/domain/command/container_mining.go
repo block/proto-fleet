@@ -25,8 +25,6 @@ type containerMiningPayload struct {
 	Request sdk.ContainerMiningRequest `json:"request"`
 	OrgID   int64                      `json:"org_id"`
 	SiteID  int64                      `json:"site_id"`
-	// WholeContainer extends a stop to the boards outside the default mining group.
-	WholeContainer bool `json:"whole_container,omitempty"`
 }
 
 func (s *Service) SetContainerMining(ctx context.Context, identifier string, req sdk.ContainerMiningRequest, authorize containerMiningAuthorization) (*CommandResult, error) {
@@ -39,42 +37,9 @@ func (s *Service) SetContainerMining(ctx context.Context, identifier string, req
 	if authorize == nil {
 		return nil, fleeterror.NewForbiddenError("container authorization required")
 	}
-	return s.dispatchContainerMining(ctx, identifier, containerMiningPayload{Request: req}, authorize)
-}
-
-// SleepContainer stops the whole container for a schedule. The sleep action of the
-// container menu stops only the default group if mining groups are enabled, but a
-// schedule cannot tell the operator that the other groups still mine.
-func (s *Service) SleepContainer(ctx context.Context, identifier string) (*CommandResult, error) {
-	stop := sdk.ContainerMiningRequest{Action: "set_mining", Mining: new(false)}
-	return s.dispatchContainerMining(ctx, identifier, containerMiningPayload{Request: stop, WholeContainer: true}, authorizeScheduleCreator)
-}
-
-// authorizeScheduleCreator reads the current permissions. The creation of a schedule
-// does not check the permission at each site, and a container can move later.
-func authorizeScheduleCreator(ctx context.Context, site *int64, _ sdk.ContainerMiningRequest) error {
-	info, err := session.GetInfo(ctx)
-	if err != nil {
-		return err
-	}
-	creator, err := authz.LoadEffectiveTx(ctx, db.GetTxQueries(ctx), info.UserID, info.OrganizationID)
-	if err != nil {
-		return err
-	}
-	if !creator.Has(authz.PermMinerStopMining, authz.ResourceContext{SiteID: site}) {
-		return fleeterror.NewForbiddenError("the creator of the schedule cannot stop mining at the site of this container")
-	}
-	return nil
-}
-
-func (s *Service) dispatchContainerMining(ctx context.Context, identifier string, payload containerMiningPayload, authorize containerMiningAuthorization) (*CommandResult, error) {
 	info, err := session.GetInfo(ctx)
 	if err != nil {
 		return nil, err
-	}
-	version, action := remotenode.ContainerMiningCommandVersion(payload.Request), payload.Request.Action
-	if payload.WholeContainer {
-		version, action = remotenode.ContainerCurtailCommandProtocolVersion, "sleep"
 	}
 	return withContainerCommandTransaction(ctx, s, func(txCtx context.Context, q sqlc.Querier) (*CommandResult, error) {
 		target, err := q.LockContainerCommandTarget(txCtx, sqlc.LockContainerCommandTargetParams{DeviceIdentifier: identifier, OrgID: info.OrganizationID})
@@ -92,7 +57,7 @@ func (s *Service) dispatchContainerMining(ctx context.Context, identifier string
 		if target.SiteID.Valid {
 			site = &target.SiteID.Int64
 		}
-		if err := authorize(txCtx, site, payload.Request); err != nil {
+		if err := authorize(txCtx, site, req); err != nil {
 			return nil, err
 		}
 		routes, err := s.resolveDeviceCommandRoutes(txCtx, info.OrganizationID, []resolvedDevice{{id: target.ID, identifier: identifier}})
@@ -100,7 +65,7 @@ func (s *Service) dispatchContainerMining(ctx context.Context, identifier string
 			return nil, err
 		}
 		for _, route := range routes {
-			if route.FleetNodeID.Valid && s.protocolChecker != nil && s.protocolChecker.CommandProtocolUpgradeRequiredForDispatch(route.FleetNodeID.Int64, version) {
+			if route.FleetNodeID.Valid && s.protocolChecker != nil && s.protocolChecker.CommandProtocolUpgradeRequiredForDispatch(route.FleetNodeID.Int64, remotenode.ContainerMiningCommandVersion(req)) {
 				return nil, fleeterror.NewFailedPreconditionError("container commands require an upgraded Fleet Node")
 			}
 		}
@@ -111,8 +76,28 @@ func (s *Service) dispatchContainerMining(ctx context.Context, identifier string
 		if pending {
 			return nil, fleeterror.NewFailedPreconditionError("a mining command is already pending for this container")
 		}
-		payload.OrgID, payload.SiteID = info.OrganizationID, target.SiteID.Int64
-		return s.queueContainerCommand(txCtx, identifier, &Command{commandType: commandtype.ContainerMining, payload: payload}, "container_mining", "Container mining settings requested: "+action)
+		payload := containerMiningPayload{Request: req, OrgID: info.OrganizationID, SiteID: target.SiteID.Int64}
+		return s.queueContainerCommand(txCtx, identifier, &Command{commandType: commandtype.ContainerMining, payload: payload}, "container_mining", "Container mining settings requested: "+req.Action)
+	})
+}
+
+// SleepContainer stops the whole container for a schedule. The creator of the schedule
+// needs the stop permission at the current site: the creation of a schedule does not
+// check each site, and a container can move later.
+func (s *Service) SleepContainer(ctx context.Context, identifier string) (*CommandResult, error) {
+	return s.SetContainerMining(ctx, identifier, sdk.ContainerMiningRequest{Action: sdk.ContainerMiningSleep}, func(ctx context.Context, site *int64, _ sdk.ContainerMiningRequest) error {
+		info, err := session.GetInfo(ctx)
+		if err != nil {
+			return err
+		}
+		creator, err := authz.LoadEffectiveTx(ctx, db.GetTxQueries(ctx), info.UserID, info.OrganizationID)
+		if err != nil {
+			return err
+		}
+		if !creator.Has(authz.PermMinerStopMining, authz.ResourceContext{SiteID: site}) {
+			return fleeterror.NewForbiddenError("the creator of the schedule cannot stop mining at the site of this container")
+		}
+		return nil
 	})
 }
 
@@ -125,39 +110,12 @@ func (es *ExecutionService) executeContainerMining(ctx context.Context, deviceID
 		noun: "container", upgradeMessage: "container commands require an upgraded Fleet Node",
 		changesMining: true,
 	}, nil, func(ctx context.Context) error {
-		if payload.WholeContainer {
-			return stopWholeContainer(ctx, controller)
-		}
 		result, err := controller.ContainerMining(ctx, payload.Request)
 		if err == nil {
 			err = result.Validate(payload.Request)
 		}
 		return err
 	})
-}
-
-// stopWholeContainer uses the stop of curtailment. That stop refuses a container that
-// is already stopped, and a daily schedule can find one that still sleeps.
-func stopWholeContainer(ctx context.Context, controller sdk.DeviceContainerMining) error {
-	stopper, ok := controller.(sdk.DeviceCurtailment)
-	if !ok {
-		return sdk.UnsupportedWrite(sdk.CapabilityCurtailFull)
-	}
-	err := stopper.Curtail(ctx, sdk.CurtailRequest{Level: sdk.CurtailLevelFull})
-	if !devicewrite.IsNotDispatched(err) {
-		return err
-	}
-	read := sdk.ContainerMiningRequest{Action: "status"}
-	result, readErr := controller.ContainerMining(ctx, read)
-	if readErr == nil && result.Validate(read) == nil && !*result.Status.Mining {
-		return nil
-	}
-	var refusal fleeterror.FleetError
-	if fleeterror.IsUnimplementedError(err) && errors.As(err, &refusal) {
-		// A repetition cannot help, for example if the controller needs an update.
-		return devicewrite.NotDispatched(fleeterror.NewFailedPreconditionError(refusal.DebugMessage))
-	}
-	return err
 }
 
 func (s *Service) ReadContainerMining(ctx context.Context, identifier string, req sdk.ContainerMiningRequest, authorize containerMiningAuthorization) (sdk.ContainerMiningResult, error) {
