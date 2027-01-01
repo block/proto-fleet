@@ -3,9 +3,9 @@ import { Link } from "react-router-dom";
 import clsx from "clsx";
 import FoundMiners from "./FoundMiners";
 import FoundMinersModal from "./FoundMinersModal";
-import { type MinerDiscoveryMode, type RemoteDiscoveryReadiness } from "./types";
+import type { DiscoveryDevice, MinerDiscoveryMode, RemoteDiscoveryReadiness } from "./types";
 import ValidationErrorDialog from "./ValidationErrorDialog";
-import { Device } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
+import { DeviceClass } from "@/protoFleet/api/generated/common/v1/common_pb";
 import { type FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import FullScreenModalHeaderActions from "@/protoFleet/components/FullScreenModalHeaderActions";
 import NullState from "@/protoFleet/components/NullState";
@@ -21,6 +21,7 @@ import Modal from "@/shared/components/Modal";
 import PageOverlay from "@/shared/components/PageOverlay";
 import Textarea from "@/shared/components/Textarea";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
+import { countLabel } from "@/shared/utils/countLabel";
 import { CategorizedInvalidEntries, ManualDiscoveryTargets, parseManualTargets } from "@/shared/utils/ipParsing";
 
 const REMOTE_DISCOVERY_GUIDANCE: Record<
@@ -60,7 +61,9 @@ interface MinersProps {
   pairingPending: boolean;
   networkInfoPending: boolean;
   scanAvailable: boolean;
-  foundMiners: Device[];
+  foundMiners: DiscoveryDevice[];
+  warnings?: readonly string[];
+  nodeFinder?: { name: string; hasScanned: boolean; existingCount: number; readState: "loading" | "failed" | "ready" };
   fleetNodes?: FleetNodeItem[];
   onCancelScan: () => void;
   onManualDiscover: (targets: ManualDiscoveryTargets) => void;
@@ -88,6 +91,8 @@ const Miners = ({
   networkInfoPending,
   scanAvailable,
   foundMiners,
+  warnings = [],
+  nodeFinder,
   fleetNodes,
   onCancelScan,
   onManualDiscover,
@@ -104,7 +109,7 @@ const Miners = ({
   children,
   allowDismissWhilePairing = false,
 }: MinersProps) => {
-  const [deselectedMiners, setDeselectedMiners] = useState<Device["deviceIdentifier"][]>([]);
+  const [deselectedMiners, setDeselectedMiners] = useState<string[]>([]);
   const loadingTimeoutId = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showScanLoading, setShowScanLoading] = useState(false);
   const [textareaValue, setTextareaValue] = useState<string>("");
@@ -121,34 +126,42 @@ const Miners = ({
   const { isPhone } = useWindowDimensions();
 
   const discoveryPending = scanDiscoveryPending || manualDiscoveryPending;
-  const showLoadingSkeleton = showScanLoading || discoveryPending;
-  const displayMiners = useMemo(() => {
+  const { displayMiners, existingCount: pairedMatches } = useMemo(() => {
     const seen = new Set<string>();
-
-    return foundMiners.filter((miner) => {
+    let existingCount = 0;
+    const displayMiners = foundMiners.filter((miner) => {
       const identity = miner.deviceIdentifier || (miner.ipAddress && `${miner.ipAddress}:${miner.port}`);
-      if (!identity) {
-        return true;
-      }
-      if (seen.has(identity)) {
+      if (identity && seen.has(identity)) return false;
+      if (identity) seen.add(identity);
+      // Only the candidates reach the picker, its bulk actions and Continue.
+      // Onboarding still needs existing records for authentication recovery.
+      if (mode === "pairing" && miner.alreadyPaired) {
+        existingCount++;
         return false;
       }
-      seen.add(identity);
       return true;
     });
-  }, [foundMiners]);
+    return { displayMiners, existingCount };
+  }, [foundMiners, mode]);
+  const existingCount = nodeFinder?.existingCount ?? pairedMatches;
+  const showLoadingSkeleton = discoveryPending || (showScanLoading && !existingCount);
   const deselectedMinerIds = useMemo(() => new Set(deselectedMiners), [deselectedMiners]);
   const selectedDisplayMiners = useMemo(
     () => displayMiners.filter((miner) => !deselectedMinerIds.has(miner.deviceIdentifier)),
     [displayMiners, deselectedMinerIds],
   );
+  const containerSelected = selectedDisplayMiners.some((device) => device.deviceClass === DeviceClass.CONTAINER);
+  const waitForScan = discoveryPending && (containerSelected || !!nodeFinder);
+  const selectionLabel = countLabel(selectedDisplayMiners.length, containerSelected ? "device" : "miner");
+  const continueLabel = pairingPending ? `Adding ${selectionLabel}...` : `Continue with ${selectionLabel}`;
+  const viewingStored = !!nodeFinder && !nodeFinder.hasScanned;
+  const canReview =
+    displayMiners.length > 1 ||
+    (displayMiners.length === 1 && (mode === "pairing" || displayMiners[0].deviceClass === DeviceClass.CONTAINER));
   const useCompactHeaderActions = isPhone;
   const canReadFleetNodes = useHasPermission("fleetnode:read");
   const canManageFleetNodes = useHasPermission("fleetnode:manage");
-  const visibleFleetNodes = useMemo(
-    () => fleetNodes && (canReadFleetNodes ? fleetNodes : []),
-    [fleetNodes, canReadFleetNodes],
-  );
+  const visibleFleetNodes = canReadFleetNodes ? fleetNodes : undefined;
   const guidance =
     remoteDiscoveryReadiness && remoteDiscoveryReadiness !== "none"
       ? REMOTE_DISCOVERY_GUIDANCE[remoteDiscoveryReadiness]
@@ -281,7 +294,7 @@ const Miners = ({
   };
 
   const headerButtons: ButtonProps[] =
-    showLoadingSkeleton && displayMiners.length === 0
+    showLoadingSkeleton && !displayMiners.length && !existingCount && !warnings.length
       ? []
       : [
           ...(activeStep === "pairing"
@@ -292,21 +305,25 @@ const Miners = ({
                     setDeselectedMiners([]);
                     onRescan();
                   },
-                  text: discoveryPending ? "Scanning" : "Rescan network",
-                  disabled: pairingPending || discoveryPending,
+                  text: discoveryPending ? "Scanning" : viewingStored ? "Run discovery" : "Rescan network",
+                  disabled:
+                    pairingPending ||
+                    discoveryPending ||
+                    (nodeFinder && (!scanAvailable || nodeFinder.readState === "loading")),
                   loading: discoveryPending,
                   testId: "add-miners-rescan-network",
                 },
               ]
             : []),
-          ...(activeStep === "pairing" && canAddMiners && displayMiners.length > 1
+          ...(activeStep === "pairing" && canReview
             ? [
                 {
                   variant: variants.secondary,
                   onClick: () => {
                     setShowFoundMinersModal(true);
                   },
-                  text: "Choose miners",
+                  text:
+                    displayMiners.length === 1 ? "Review device" : canAddMiners ? "Choose miners" : "Review devices",
                   disabled: pairingPending,
                   testId: "add-miners-choose-miners",
                 },
@@ -317,27 +334,19 @@ const Miners = ({
                 {
                   variant: variants.primary,
                   loading: pairingPending,
-                  ariaLabel: useCompactHeaderActions
-                    ? pairingPending
-                      ? `Adding ${selectedDisplayMiners.length} miners...`
-                      : `Continue with ${selectedDisplayMiners.length} miners`
-                    : undefined,
+                  ariaLabel: useCompactHeaderActions ? continueLabel : undefined,
                   onClick: () => {
+                    if (waitForScan) return;
                     const selectedMinerIdentifiers = selectedDisplayMiners.map((miner) => miner.deviceIdentifier);
                     onContinue(selectedMinerIdentifiers);
                   },
                   disabled:
                     pairingPending ||
+                    waitForScan ||
                     selectedDisplayMiners.length === 0 ||
                     (maxSelectedMiners !== undefined && selectedDisplayMiners.length > maxSelectedMiners),
                   testId: "add-miners-continue",
-                  text: pairingPending
-                    ? useCompactHeaderActions
-                      ? "Adding..."
-                      : `Adding ${selectedDisplayMiners.length} miners...`
-                    : useCompactHeaderActions
-                      ? "Continue"
-                      : `Continue with ${selectedDisplayMiners.length} miners`,
+                  text: useCompactHeaderActions ? (pairingPending ? "Adding..." : "Continue") : continueLabel,
                 },
               ]
             : []),
@@ -499,13 +508,38 @@ const Miners = ({
             <div className="mx-auto w-full max-w-4xl px-6 pt-10">
               {remoteNetworkPrerequisite ? <div className="mb-6">{remoteNetworkPrerequisite}</div> : null}
               {notice}
-              <FoundMiners
-                miners={displayMiners}
-                deselectedMiners={deselectedMiners}
-                className=""
-                isScanning={discoveryPending}
-                showSkeleton={showLoadingSkeleton}
-              />
+              {warnings.length > 0 ? (
+                <div role="alert" className="mb-4">
+                  <Callout
+                    intent="warning"
+                    prefixIcon={<Alert />}
+                    title="Discovery incomplete"
+                    subtitle={`${warnings.join(" ")} Rescan the network to check for missing devices.`}
+                  />
+                </div>
+              ) : null}
+              {canAddMiners && containerSelected ? (
+                <Callout
+                  className="mb-4"
+                  intent="information"
+                  prefixIcon={<Info />}
+                  title={discoveryPending ? "Wait for discovery to finish" : "Before you pair a CT1 container"}
+                  subtitle="If the controller software uses high availability (HA), scan both controller addresses before pairing. One result can include multiple addresses. After pairing, scans cannot add a missing address."
+                />
+              ) : null}
+              {nodeFinder?.readState === "loading" && !displayMiners.length ? (
+                <p role="status">Loading stored devices…</p>
+              ) : nodeFinder?.readState !== "failed" || displayMiners.length ? (
+                <FoundMiners
+                  miners={displayMiners}
+                  existingCount={existingCount}
+                  storedOn={viewingStored ? nodeFinder.name : undefined}
+                  selectable={canAddMiners}
+                  deselectedMiners={deselectedMiners}
+                  isScanning={discoveryPending}
+                  showSkeleton={showLoadingSkeleton}
+                />
+              ) : null}
               {maxSelectedMiners !== undefined && selectedDisplayMiners.length > maxSelectedMiners ? (
                 <p role="status" className="mt-4 text-300 text-intent-warning-fill">
                   Select at most {maxSelectedMiners} miners per request.
@@ -518,6 +552,8 @@ const Miners = ({
                   setDeselectedMiners={setDeselectedMiners}
                   fleetNodes={visibleFleetNodes}
                   miners={displayMiners}
+                  selectable={canAddMiners}
+                  viewingStored={viewingStored}
                   deselectedMinerIds={deselectedMinerIds}
                   onDismiss={() => setShowFoundMinersModal(false)}
                 />

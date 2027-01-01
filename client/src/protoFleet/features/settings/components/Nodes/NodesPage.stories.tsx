@@ -5,13 +5,16 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import NodesPage from "./NodesPage";
 import { fleetNodeAdminClient } from "@/protoFleet/api/clients";
+import { DeviceClass } from "@/protoFleet/api/generated/common/v1/common_pb";
 import {
+  DiscoverOnFleetNodeResponseSchema,
   FleetNodeDeviceSummarySchema,
   FleetNodeEnrollmentStatus,
   FleetNodeHARole,
   type FleetNodeSummary,
   FleetNodeSummarySchema,
   ListFleetNodeDevicesResponseSchema,
+  ListFleetNodeDiscoveredDevicesResponseSchema,
   ListFleetNodesResponseSchema,
 } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fleetnodeadmin_pb";
 import { useFleetStore } from "@/protoFleet/store";
@@ -125,6 +128,8 @@ const NodesStoryHarness = ({ children, nodes }: { children: ReactNode; nodes: No
     const previousAuth = useFleetStore.getState().auth;
     const originalListFleetNodes = mutableFleetNodeAdminClient.listFleetNodes;
     const originalListDevices = mutableFleetNodeAdminClient.listFleetNodeDevices;
+    const originalListDiscovered = mutableFleetNodeAdminClient.listFleetNodeDiscoveredDevices;
+    const originalDiscover = mutableFleetNodeAdminClient.discoverOnFleetNode;
 
     mutableFleetNodeAdminClient.listFleetNodes = async () =>
       create(ListFleetNodesResponseSchema, { fleetNodes: nodes() });
@@ -142,6 +147,24 @@ const NodesStoryHarness = ({ children, nodes }: { children: ReactNode; nodes: No
         ),
       });
     };
+    mutableFleetNodeAdminClient.listFleetNodeDiscoveredDevices = async ({ fleetNodeId }) =>
+      create(ListFleetNodeDiscoveredDevicesResponseSchema, {
+        devices: [
+          {
+            fleetNodeId,
+            deviceIdentifier: "ct1-west",
+            ipAddress: "192.0.2.10",
+            deviceClass: DeviceClass.CONTAINER,
+            endpoints: [{ host: "192.0.2.10" }, { host: "192.0.2.11" }],
+            lastSeen: secondsAgo(180),
+          },
+        ],
+      });
+    mutableFleetNodeAdminClient.discoverOnFleetNode = async function* () {
+      yield create(DiscoverOnFleetNodeResponseSchema, {
+        response: { warning: "One range timed out." },
+      });
+    };
 
     useFleetStore.setState((current) => ({
       auth: {
@@ -157,6 +180,8 @@ const NodesStoryHarness = ({ children, nodes }: { children: ReactNode; nodes: No
     return () => {
       mutableFleetNodeAdminClient.listFleetNodes = originalListFleetNodes;
       mutableFleetNodeAdminClient.listFleetNodeDevices = originalListDevices;
+      mutableFleetNodeAdminClient.listFleetNodeDiscoveredDevices = originalListDiscovered;
+      mutableFleetNodeAdminClient.discoverOnFleetNode = originalDiscover;
       useFleetStore.setState({ auth: previousAuth });
     };
   }, [nodes]);

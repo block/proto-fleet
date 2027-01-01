@@ -1,18 +1,21 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { deviceGroupLabel, entityNoun, foundSummary } from "./foundMinersLabels";
-import type { MinerWithModel } from "./types";
+import type { DiscoveryDevice } from "./types";
 import { AuthenticationMethod } from "@/protoFleet/api/generated/capabilities/v1/capabilities_pb";
 import { DeviceClass } from "@/protoFleet/api/generated/common/v1/common_pb";
-import { type Device } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
 import { Fleet, LogoAlt } from "@/shared/assets/icons";
 import Divider from "@/shared/components/Divider";
 import Header from "@/shared/components/Header";
 import Row from "@/shared/components/Row";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type FoundMinersProps = {
-  miners: Device[];
-  deselectedMiners: Device["deviceIdentifier"][];
+  miners: DiscoveryDevice[];
+  deselectedMiners: string[];
+  existingCount?: number;
+  storedOn?: string;
+  selectable?: boolean;
   /** Whether a network scan is actively in progress (controls title text). */
   isScanning?: boolean;
   /** Whether to show skeleton loading rows (may outlast isScanning due to min display time). */
@@ -29,7 +32,7 @@ type MinersByModelItem = {
   deviceClass: DeviceClass;
   manufacturer: string;
   supportedAuthenticationMethods: AuthenticationMethod[];
-  miners: MinerWithModel[];
+  miners: DiscoveryDevice[];
 };
 
 function isProtoRig(manufacturer: string): boolean {
@@ -82,7 +85,16 @@ const CollapsibleSkeleton = ({ visible, showDivider }: { visible: boolean; showD
   );
 };
 
-const FoundMiners = ({ miners, deselectedMiners, isScanning, showSkeleton, className }: FoundMinersProps) => {
+const FoundMiners = ({
+  miners,
+  deselectedMiners,
+  isScanning,
+  showSkeleton,
+  className,
+  existingCount = 0,
+  storedOn,
+  selectable = true,
+}: FoundMinersProps) => {
   const deselectedMinerIds = useMemo(() => new Set(deselectedMiners), [deselectedMiners]);
   const skeletonVisible = showSkeleton ?? !!isScanning;
   // Derive minersByModel directly from miners prop
@@ -113,39 +125,50 @@ const FoundMiners = ({ miners, deselectedMiners, isScanning, showSkeleton, class
   const modelEntries = Object.values(minersByModel).sort(
     (a, b) => Number(b.deviceClass === DeviceClass.CONTAINER) - Number(a.deviceClass === DeviceClass.CONTAINER),
   );
+  const retainedCount = miners.reduce((count, device) => count + Number(!!device.retained), 0);
+  const seenCount = miners.length + existingCount - retainedCount;
+  const containerCount = modelEntries.reduce(
+    (total, item) => total + (item.deviceClass === DeviceClass.CONTAINER ? item.miners.length : 0),
+    0,
+  );
+  const title = () => {
+    if (storedOn) return `${miners.length ? "Stored devices" : "No stored devices"} on ${storedOn}`;
+    if (!miners.length && !existingCount)
+      return skeletonVisible ? "Finding devices on your network" : "No devices found";
+    if (!miners.length) return isScanning ? "Scanning…" : "No new devices found";
+    const suffix = retainedCount || existingCount ? (selectable ? "available to add" : "for review") : undefined;
+    const summary = foundSummary(containerCount, miners.length - containerCount, suffix);
+    return isScanning ? `Scanning… ${summary}` : summary;
+  };
+  const description = () => {
+    if (storedOn) return "Run discovery to check for devices on this node's network.";
+    if (retainedCount) return `Seen this scan: ${seenCount}. Retained from earlier scans: ${retainedCount}.`;
+    if (existingCount) return;
+    if (miners.length)
+      return selectable ? "Choose the devices to add to Fleet. All devices are selected by default." : undefined;
+    if (!skeletonVisible)
+      return "Try rescanning or check that your devices are powered on and connected to the network.";
+  };
 
   return (
     <div className={clsx("mx-auto flex flex-col gap-6", className)}>
       <div className="mb-4">
-        <Header
-          inline
-          title={(() => {
-            const containerCount = modelEntries.reduce(
-              (total, item) => total + (item.deviceClass === DeviceClass.CONTAINER ? item.miners.length : 0),
-              0,
-            );
-            const minerCount = miners.length - containerCount;
-            if (miners.length === 0 && skeletonVisible) return "Finding devices on your network";
-            if (miners.length === 0) return "No devices found";
-            if (isScanning) return `Scanning… ${foundSummary(containerCount, minerCount)}`;
-            return foundSummary(containerCount, minerCount);
-          })()}
-          titleSize="text-heading-300"
-          description={
-            miners.length === 0 && skeletonVisible ? undefined : (
-              <>
-                {miners.length === 0
-                  ? "Try rescanning or check that your devices are powered on and connected to the network."
-                  : "Specify which devices to add to your fleet. All devices are selected by default."}
-                <br className="phone:hidden" />
-                You can always add more devices to this network later.
-              </>
-            )
-          }
-        />
+        <Header inline title={title()} titleSize="text-heading-300" description={description()} />
       </div>
+      {existingCount ? (
+        <div className="flex items-start justify-between gap-4 text-300 phone:flex-col phone:gap-1">
+          <div>
+            <h3 className="text-emphasis-300">Already in Fleet</h3>
+            <p className="text-text-primary-70">These devices may still need authentication. Check Miners in Fleet.</p>
+          </div>
+          <span className="shrink-0 text-emphasis-300">{countLabel(existingCount, "device")}</span>
+        </div>
+      ) : null}
       {skeletonVisible || modelEntries.length > 0 ? (
         <div className="rounded-3xl border-1 border-core-primary-5 p-6" data-testid="found-miners-list">
+          {existingCount && miners.length && !miners.some((device) => device.authenticationNeeded) ? (
+            <h3 className="text-emphasis-300">New to Fleet</h3>
+          ) : null}
           <div>
             <CollapsibleSkeleton visible={skeletonVisible} showDivider={modelEntries.length > 0} />
             {modelEntries.map((model, index) => (
@@ -157,15 +180,20 @@ const FoundMiners = ({ miners, deselectedMiners, isScanning, showSkeleton, class
                     {model.deviceClass === DeviceClass.CONTAINER ? "Containers" : "Miners"}
                   </h3>
                 ) : null}
-                <Row divider={false} className="flex items-center justify-between" testId="miner-model-row">
-                  <div className="flex gap-4">
+                <Row
+                  divider={false}
+                  className="flex items-center justify-between gap-3 phone:flex-wrap"
+                  testId="miner-model-row"
+                >
+                  <div className="flex min-w-0 gap-4">
                     {isProtoRig(model.manufacturer) ? <LogoAlt width="w-[20px]" /> : <Fleet width="w-[20px]" />}
-                    <div>
-                      <div className="h-6 text-emphasis-300">
+                    <div className="min-w-0 wrap-anywhere">
+                      <div className="text-emphasis-300">
                         {deviceGroupLabel(model.manufacturer, model.model, model.deviceClass)}
                       </div>
-                      {model.deviceClass === DeviceClass.CONTAINER &&
-                      model.supportedAuthenticationMethods.length === 0 ? null : supportsAutoAuth(
+                      {!selectable ||
+                      (model.deviceClass === DeviceClass.CONTAINER &&
+                        model.supportedAuthenticationMethods.length === 0) ? null : supportsAutoAuth(
                           model.manufacturer,
                           model.supportedAuthenticationMethods,
                         ) ? (
@@ -178,7 +206,7 @@ const FoundMiners = ({ miners, deselectedMiners, isScanning, showSkeleton, class
                     </div>
                   </div>
 
-                  <div className="h-6 text-emphasis-300">
+                  <div className="shrink-0 text-emphasis-300">
                     {(() => {
                       const selectedCount = model.miners.filter(
                         (miner) => !deselectedMinerIds.has(miner.deviceIdentifier),

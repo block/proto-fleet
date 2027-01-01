@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
+import { create } from "@bufbuild/protobuf";
 import { action } from "storybook/actions";
 import MinersComponent from "./Miners";
 import { createScaleDiscoveryMiners, scaleFleetNodes } from "./scaleDiscoveryFixture";
-import { Device } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
+import type { DiscoveryDevice } from "./types";
+import { DeviceClass } from "@/protoFleet/api/generated/common/v1/common_pb";
+import { type Device, DeviceSchema } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
 import { useFleetStore } from "@/protoFleet/store";
 
 type MinersProps = {
@@ -83,3 +86,39 @@ export const FiftyThousandMiners = () => {
     />
   );
 };
+
+const container = create(DeviceSchema, {
+  deviceIdentifier: "ct1-west",
+  deviceClass: DeviceClass.CONTAINER,
+  ipAddress: "192.0.2.10",
+  endpoints: [{ host: "192.0.2.10" }, { host: "192.0.2.11" }],
+});
+const existing = create(DeviceSchema, { deviceIdentifier: "existing-rig", alreadyPaired: true });
+const retained = {
+  ...create(DeviceSchema, { deviceIdentifier: "rig-north", model: "Proto Rig", ipAddress: "192.0.2.20" }),
+  retained: true,
+};
+
+const results = (devices: DiscoveryDevice[], pending = false, warnings: string[] = []) => (
+  <MinersComponent
+    mode="pairing"
+    initialStep="pairing"
+    foundMiners={devices}
+    scanDiscoveryPending={pending}
+    manualDiscoveryPending={false}
+    pairingPending={false}
+    networkInfoPending={false}
+    scanAvailable
+    warnings={warnings}
+    onCancelScan={action("cancel scan")}
+    onManualDiscover={action("manual discovery")}
+    onContinue={action("pair selected devices")}
+    onRescan={action("rescan")}
+  />
+);
+
+export const NoMatches = () => results([]);
+export const AlreadyInFleet = () => results([existing]);
+export const ContainerPending = () => results([container], true);
+export const ContainerReview = () => results([container]);
+export const IncompleteRescan = () => results([container, retained, existing], false, ["One range timed out."]);

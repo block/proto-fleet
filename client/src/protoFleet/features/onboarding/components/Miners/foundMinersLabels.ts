@@ -43,9 +43,9 @@ export function deviceGroupLabel(manufacturer: string, model: string, deviceClas
  * count is omitted, so a rig-only scan keeps the original
  * "N miners found on your network" wording.
  */
-export function foundSummary(containerCount: number, minerCount: number): string {
+export function foundSummary(containerCount: number, minerCount: number, suffix = "found on your network"): string {
   const parts: string[] = [];
   if (containerCount > 0) parts.push(`${containerCount} ${entityNoun(DeviceClass.CONTAINER, containerCount)}`);
   if (minerCount > 0) parts.push(`${minerCount} ${entityNoun(DeviceClass.RIG, minerCount)}`);
-  return `${parts.join(" and ")} found on your network`;
+  return `${parts.join(" and ")} ${suffix}`;
 }
