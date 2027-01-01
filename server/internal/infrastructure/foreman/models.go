@@ -31,7 +31,7 @@ type Miner struct {
 	Firmware    Firmware       `json:"firmware"`
 	Network     Network        `json:"network"`
 	State       string         `json:"state"`
-	Tags        []Tag          `json:"tags"`
+	Tags        []string       `json:"tags"` // tag names; the API returns plain strings
 	Pools       []Pool         `json:"pools"`
 }
 
@@ -63,12 +63,6 @@ type Pool struct {
 	Stale    int    `json:"stale"`
 }
 
-// Tag is a label attached to a miner.
-type Tag struct {
-	ID   int    `json:"id"`
-	Name string `json:"name"`
-}
-
 // MinerLocation is the miner's physical position within a rack.
 type MinerLocation struct {
 	RackID int `json:"rackId"`
@@ -93,3 +87,23 @@ type SiteMapRack struct {
 	Row     int    `json:"row"`
 	Column  int    `json:"column"`
 }
+
+// ClientInfo is one Foreman client. A Foreman API key can read one or more
+// clients, and each miner belongs to one client.
+type ClientInfo struct {
+	ID     int               `json:"id"`
+	Name   string            `json:"name"`
+	Type   string            `json:"type"` // ClientTypePrivate or ClientTypeColo
+	Miners ClientMinerCounts `json:"miners"`
+}
+
+// ClientMinerCounts contains the miner counters of a Foreman client.
+type ClientMinerCounts struct {
+	Total int `json:"total"`
+}
+
+// Foreman client types.
+const (
+	ClientTypePrivate = "private"
+	ClientTypeColo    = "colo"
+)

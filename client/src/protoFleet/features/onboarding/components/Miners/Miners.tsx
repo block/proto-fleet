@@ -537,8 +537,8 @@ const Miners = ({
             text: foremanImportPending ? "Importing..." : "Import",
             variant: variants.primary,
             onClick: () => {
-              if (onForemanImport && foremanApiKey && foremanClientId) {
-                onForemanImport(foremanApiKey, foremanClientId);
+              if (onForemanImport && foremanApiKey) {
+                onForemanImport(foremanApiKey, foremanClientId.trim());
                 setForemanApiKey("");
                 setForemanClientId("");
                 setShowForemanModal(false);
@@ -546,7 +546,7 @@ const Miners = ({
                 setShowModal(true);
               }
             },
-            disabled: !foremanApiKey || !foremanClientId || foremanImportPending,
+            disabled: !foremanApiKey || foremanImportPending,
             loading: foremanImportPending,
           },
         ]}
@@ -561,10 +561,13 @@ const Miners = ({
           />
           <Input
             id="foremanClientId"
-            label="Client ID"
+            label="Client ID (optional)"
             initValue={foremanClientId}
             onChange={(value) => setForemanClientId(value)}
           />
+          <p className="text-200 text-text-primary-70">
+            To import all Foreman clients that the API key can read, give no client ID.
+          </p>
         </div>
       </Modal>
 

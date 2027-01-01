@@ -1312,6 +1312,7 @@ LIMIT 2;
 -- Returns one row per matched MAC (most recently created device wins if duplicates exist).
 -- Used by Foreman import to resolve Foreman miner IDs to Fleet device identifiers in a single query.
 SELECT DISTINCT ON (d.mac_address)
+    d.id AS device_id,
     d.device_identifier,
     d.mac_address,
     d.serial_number,

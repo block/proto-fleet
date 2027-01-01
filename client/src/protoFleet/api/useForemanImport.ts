@@ -60,6 +60,7 @@ const useForemanImport = () => {
       importPools: boolean;
       importGroups: boolean;
       importRacks: boolean;
+      importTags: boolean;
       pairedDeviceIdentifiers: string[];
       onSuccess: (r: CompleteImportResponse) => void;
       onError?: (m: string) => void;
@@ -71,6 +72,7 @@ const useForemanImport = () => {
             importPools: args.importPools,
             importGroups: args.importGroups,
             importRacks: args.importRacks,
+            importTags: args.importTags,
             pairedDeviceIdentifiers: args.pairedDeviceIdentifiers,
           }),
         );

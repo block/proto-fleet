@@ -12,6 +12,7 @@ import { AccountPermissionsEditor } from "./AccountPermissionsEditor";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
 import { CapabilityFields } from "./CapabilityFields";
+import ForemanCustomerImport from "./ForemanCustomerImport";
 import type { Account } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
@@ -46,6 +47,7 @@ const AccountChildren = () => {
   const assigning = params.get("action") === "assign";
   const [editing, setEditing] = useState<Account | "new" | null>(null);
   const [reviewOnly, setReviewOnly] = useState(false);
+  const [importingFromForeman, setImportingFromForeman] = useState(false);
   const [name, setName] = useState("");
   const [ticketingEnabled, setTicketingEnabled] = useState(true);
   const [ceiling, setCeiling] = useState(1n);
@@ -133,13 +135,24 @@ const AccountChildren = () => {
           />
         </div>
         {canConfigure ? (
-          <Button
-            variant="primary"
-            size={sizes.compact}
-            disabled={readOnly}
-            text={account.depth === 0 ? "Create client" : "Create subclient"}
-            onClick={() => open("new")}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {account.depth === 0 ? (
+              <Button
+                variant="secondary"
+                size={sizes.compact}
+                disabled={readOnly}
+                text="Import from Foreman"
+                onClick={() => setImportingFromForeman(true)}
+              />
+            ) : null}
+            <Button
+              variant="primary"
+              size={sizes.compact}
+              disabled={readOnly}
+              text={account.depth === 0 ? "Create client" : "Create subclient"}
+              onClick={() => open("new")}
+            />
+          </div>
         ) : null}
       </div>
       <AccountState
@@ -371,6 +384,17 @@ const AccountChildren = () => {
             }
           />
         </div>
+      ) : null}
+      {importingFromForeman ? (
+        <ForemanCustomerImport
+          accountId={account.accountId}
+          accounts={query.data?.accounts ?? []}
+          onDismiss={() => setImportingFromForeman(false)}
+          onImported={() => {
+            query.invalidate();
+            directory?.refresh();
+          }}
+        />
       ) : null}
       {editing === "new" ? (
         <ActionModal
