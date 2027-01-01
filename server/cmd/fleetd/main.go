@@ -661,6 +661,7 @@ func start(config *Config) (result error) {
 	// CurtailmentActiveFilter blocks non-curtailment commands on locked
 	// devices; reconciler self-traffic bypasses via ActorCurtailment.
 	commandSvc.RegisterFilter(commandDomain.NewCurtailmentActiveFilter(curtailmentStore))
+	commandSvc.RegisterFilter(commandDomain.NewContainerCurtailFilter(conn, fleetNodeControlRegistry))
 	commandSvc.RegisterFilter(commandDomain.NewReleaseChannelFirmwareFilter(conn))
 
 	scheduleProcessor := scheduleDomain.NewProcessor(scheduleStore, scheduleStore, collectionStore, deviceStore, commandSvc, activitySvc)

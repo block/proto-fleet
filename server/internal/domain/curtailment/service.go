@@ -1281,6 +1281,7 @@ func (s *Service) runSelector(ctx context.Context, req PreviewRequest) (*Plan, i
 	// classifyCandidates rejects devices missing driver metadata.
 	eligible, preFiltered, summary := classifyCandidates(candidates, classifyOpts{
 		IncludeMaintenance: req.IncludeMaintenance && req.ForceIncludeMaintenance,
+		AllowContainers:    req.Mode == models.ModeFullFleet,
 		ActiveEventDevices: activeSet,
 		CooldownDevices:    cooldownSet,
 		CandidateMinPowerW: minPowerW,
@@ -1762,6 +1763,7 @@ func uniqueNonEmptyStrings(values []string) []string {
 
 type classifyOpts struct {
 	IncludeMaintenance bool
+	AllowContainers    bool
 	ActiveEventDevices map[string]struct{}
 	CooldownDevices    map[string]struct{}
 	CandidateMinPowerW int32
@@ -1794,8 +1796,12 @@ func classifyCandidates(cands []*models.Candidate, opts classifyOpts) ([]Candida
 			summary.ExcludedPairing++
 			continue
 		}
-		// Capability gate: no driver → can't dispatch.
-		if c.DriverName == nil || *c.DriverName == "" {
+		// Capability gate: no driver → can't dispatch. A container is one load of
+		// about 1 MW, so a fixed-kW event does not use one. Do not ask the driver
+		// what else it supports: a failed probe must not exclude a miner, and a
+		// miner that cannot curtail must stay selectable, because its failed
+		// target keeps facility fans on while it still runs.
+		if c.DriverName == nil || *c.DriverName == "" || (c.IsContainer && !opts.AllowContainers) {
 			skipped = append(skipped, SkippedDevice{c.DeviceIdentifier, SkipCurtailFullUnsupported})
 			summary.ExcludedCapabilityMiss++
 			continue
@@ -2108,6 +2114,7 @@ func BuildFullFleetAdmissionTargets(
 ) ([]models.InsertTargetParams, []SkippedDevice) {
 	eligible, skipped, _ := classifyCandidates(candidates, classifyOpts{
 		IncludeMaintenance: includeMaintenance,
+		AllowContainers:    true,
 		CandidateMinPowerW: minPowerW,
 	})
 	plan := BuildPlan(eligible, skipped, minPowerW, modes.FullFleet{})

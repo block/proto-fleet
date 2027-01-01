@@ -673,6 +673,15 @@ type CurtailmentDispatchFenceStore interface {
 	WithCurtailmentDispatchFence(ctx context.Context, event *models.Event, params ListCandidatesParams, deviceIdentifiers []string, command func(CurtailmentTopologyDispatchFenceSnapshot) error) error
 }
 
+// CurtailmentCommandResultStore returns the stored error of each device whose
+// target waits for telemetry after its command failed.
+type CurtailmentCommandResultStore interface {
+	ListFailedCurtailmentCommands(ctx context.Context, eventID int64) (map[string]string, error)
+	// ClearRefusedContainerCurtails cancels the restore of the containers that
+	// refused each stop command of the event, because the event did not stop them.
+	ClearRefusedContainerCurtails(ctx context.Context, eventID int64, deviceIdentifiers []string) error
+}
+
 // CurtailmentPendingDeadlineStore records failed curtail phase evidence. With
 // includeInFlight, in-flight intents keep their state for the compensating
 // restore transition; without it, they are left untouched.

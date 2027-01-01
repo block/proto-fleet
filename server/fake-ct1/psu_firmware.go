@@ -562,7 +562,7 @@ func (s *ContainerState) finishPSUJob(job *mdk.PSUFirmwareUpdate, at time.Time, 
 			member.RestoreError = psuRecoveryHold
 			continue
 		}
-		if !board.Isolated && board.State == miningStateIdle {
+		if !board.Isolated && board.State == miningStateIdle && !s.miningSuspended() {
 			board.State = miningStateMining
 		}
 	}

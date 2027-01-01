@@ -7,6 +7,16 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/session"
 )
 
+const (
+	// CurtailUnsupportedFilterName tags equipment that cannot run the requested
+	// curtail level. A retry cannot succeed, so the curtailment reconciler ends
+	// the attempt.
+	CurtailUnsupportedFilterName = "curtail_unsupported"
+	// curtailSupportUnknownFilterName tags a device with no live record or no
+	// loaded driver. A later attempt can still succeed.
+	curtailSupportUnknownFilterName = "curtail_support_unknown"
+)
+
 // SkippedDevice describes one identifier excluded by a CommandFilter.
 type SkippedDevice struct {
 	DeviceIdentifier string

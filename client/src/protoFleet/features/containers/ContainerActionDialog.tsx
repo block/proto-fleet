@@ -92,13 +92,15 @@ export default function ContainerActionDialog({
       open
       title={`${action.label}: ${container.name}`}
       subtitle={
-        action.path === "mining/start" || action.path === "mining/stop"
-          ? miningScope === "default-group"
-            ? "Applies only to the default mining group. Other mining groups are unaffected."
-            : miningScope === "container"
-              ? "Applies to the whole container. Isolated boards keep their individual mining state."
-              : "If mining groups are enabled, this affects only the default mining group."
-          : "Applies to this container. The controller determines whether the command can be applied."
+        action.path === "mining/resume"
+          ? "Container mining is paused. Each mining group returns to its own mining state."
+          : action.path === "mining/start" || action.path === "mining/stop"
+            ? miningScope === "default-group"
+              ? "Applies only to the default mining group. Other mining groups are unaffected."
+              : miningScope === "container"
+                ? "Applies to the whole container. Isolated boards keep their individual mining state."
+                : "If mining groups are enabled, this affects only the default mining group."
+            : "Applies to this container. The controller determines whether the command can be applied."
       }
       onDismiss={busy ? undefined : onClose}
       testId="container-action-dialog"

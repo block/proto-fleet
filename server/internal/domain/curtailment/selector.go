@@ -27,7 +27,8 @@ const (
 	SkipMaintenance              SkipReason = "maintenance"
 	SkipNonActionableStatus      SkipReason = "non_actionable_status"
 	SkipPairing                  SkipReason = "pairing"
-	// Candidates missing driver metadata are skipped with this reason.
+	// Candidates missing driver metadata, and containers in a fixed-kW event, are
+	// skipped with this reason.
 	SkipCurtailFullUnsupported SkipReason = "curtail_full_unsupported"
 	SkipCooldown               SkipReason = "cooldown"
 	SkipActiveEvent            SkipReason = "active_event"

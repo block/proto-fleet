@@ -5,6 +5,7 @@ import {
   CONTAINER_ACTIONS,
   type ContainerAction,
   containerMiningCommand,
+  containerStartCommand,
   requestContainerAction,
 } from "./containerActions";
 import ContainerRenameDialog from "./ContainerRenameDialog";
@@ -83,7 +84,7 @@ export default function ContainerActionsMenu({
   const [status, setStatus] = useState<{
     deviceIdentifier: string;
     available: boolean;
-    command?: "mining/start" | "mining/stop";
+    command?: "mining/start" | "mining/stop" | "mining/resume";
   }>();
   const permittedActions = CONTAINER_ACTIONS.filter(
     (entry) => permissions.includes(entry.permission) && permissions.includes("miner:read"),
@@ -119,27 +120,29 @@ export default function ContainerActionsMenu({
     const abort = new AbortController();
     void requestContainerAction(deviceIdentifier, "mining/status", "GET", undefined, abort.signal)
       .then((data) => {
-        if (!abort.signal.aborted)
-          setStatus({
-            deviceIdentifier,
-            available: true,
-            command: containerMiningCommand(data),
-          });
+        const command = containerMiningCommand(data);
+        return command === "mining/start" && groupsEnabled
+          ? containerStartCommand(deviceIdentifier, abort.signal)
+          : command;
+      })
+      .then((command) => {
+        if (!abort.signal.aborted) setStatus({ deviceIdentifier, available: true, command });
       })
       .catch(() => {
         if (!abort.signal.aborted) setStatus({ deviceIdentifier, available: false });
       });
     return () => abort.abort();
-  }, [open, deviceIdentifier, hasControls]);
+  }, [open, deviceIdentifier, hasControls, groupsEnabled]);
 
   const commands: RowAction[] = permittedActions
     .filter((entry) => entry.kind === "command" && entry.path === currentStatus?.command)
     .map((entry) => {
-      const verb = entry.path === "mining/start" ? "Wake" : "Sleep";
-      const label = groupsEnabled === undefined ? verb : groupsEnabled ? `${verb} default mining group` : entry.label;
+      const verb = entry.path === "mining/stop" ? "Sleep" : "Wake";
+      const groupLabel = groupsEnabled === undefined ? verb : `${verb} default mining group`;
+      const label = entry.path === "mining/resume" || groupsEnabled === false ? entry.label : groupLabel;
       return {
         label,
-        icon: entry.path === "mining/start" ? <Play /> : <Power />,
+        icon: entry.path === "mining/stop" ? <Power /> : <Play />,
         showGroupDivider: true,
         onClick: () => setAction({ ...entry, label }),
       };

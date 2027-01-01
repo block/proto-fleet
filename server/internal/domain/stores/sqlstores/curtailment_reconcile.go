@@ -12,6 +12,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 var _ interfaces.CurtailmentDispatchRejectionStore = (*SQLCurtailmentStore)(nil)
@@ -107,4 +108,31 @@ func (s *SQLCurtailmentStore) WithCurtailmentDispatchFence(ctx context.Context, 
 func (s *SQLCurtailmentStore) FailPendingCurtailTargets(ctx context.Context, event *models.Event, reason string, includeInFlight bool) error {
 	_, err := s.GetQueries(ctx).FailCurtailmentPendingDeadlineTargets(ctx, sqlc.FailCurtailmentPendingDeadlineTargetsParams{EventID: event.ID, OrgID: event.OrgID, Reason: sql.NullString{String: reason, Valid: true}, IncludeInFlight: includeInFlight})
 	return err
+}
+
+func (s *SQLCurtailmentStore) ListFailedCurtailmentCommands(ctx context.Context, eventID int64) (map[string]string, error) {
+	rows, err := s.GetQueries(ctx).ListFailedCurtailmentCommands(ctx, eventID)
+	if err != nil {
+		return nil, fleeterror.NewInternalErrorf("failed to list failed curtailment commands: %v", err)
+	}
+	failures := make(map[string]string, len(rows))
+	for _, row := range rows {
+		failures[row.DeviceIdentifier] = row.ErrorInfo
+	}
+	return failures, nil
+}
+
+func (s *SQLCurtailmentStore) ClearRefusedContainerCurtails(ctx context.Context, eventID int64, deviceIdentifiers []string) error {
+	return clearRefusedContainerCurtails(ctx, s.GetQueries(ctx), eventID, deviceIdentifiers)
+}
+
+// clearRefusedContainerCurtails runs before the restore rules read the dispatch
+// evidence. Without identifiers, it covers each target of the event.
+func clearRefusedContainerCurtails(ctx context.Context, q sqlc.Querier, eventID int64, deviceIdentifiers []string) error {
+	if err := q.ClearRefusedContainerCurtails(ctx, sqlc.ClearRefusedContainerCurtailsParams{
+		CurtailmentEventID: eventID, DeviceIdentifiers: deviceIdentifiers, NotDispatched: sdk.WriteNotDispatched,
+	}); err != nil {
+		return fleeterror.NewInternalErrorf("failed to clear refused container stops: %v", err)
+	}
+	return nil
 }

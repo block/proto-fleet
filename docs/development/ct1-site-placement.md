@@ -58,9 +58,11 @@ Site-selected schedules resolve the current device placement, including CT1s.
 Before enqueueing generic sleep, reboot, or power-target commands, schedules use
 stored device-class metadata to skip containers and report that skip in activity.
 CT1s currently support tank and module controls instead of those generic commands.
+Curtailment is different. A full-fleet event also stops the CT1s in its scope, and
+a fixed-kW event uses the same metadata to skip them.
 Conventional miners retain their existing dispatch and retry behavior, without
 depending on live capability discovery. Site placement does not add generic CT1
-schedule or curtailment command support.
+schedule support.
 
 Moving a container does not rewrite the recorded site on poll-time observations
 or hashboard installations. Module/tank history

@@ -318,6 +318,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if changesMining(r.Method, proxyPath) {
+		target.dispatch = h.bindingDispatch(target.binding, h.revalidateTarget, refuseCurtailed)
+	}
 
 	release, err := h.acquireProxySlot()
 	if err != nil {
@@ -496,19 +499,32 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 	}
 
 	return proxyTarget{
-		binding: row,
-		dispatch: func(ctx context.Context, mutation bool, call func(context.Context) error) error {
-			validate := func(q sqlc.Querier) error { return h.revalidateTarget(ctx, q, row) }
-			if mutation {
-				return h.writeService.WithBindingDispatch(ctx, row.ID, validate, call)
-			}
-			return h.writeService.WithBindingObservation(ctx, row.ID, validate, call)
-		},
+		binding:          row,
+		dispatch:         h.bindingDispatch(row, h.revalidateTarget),
 		deviceIdentifier: row.DeviceIdentifier,
 		baseURL:          base,
 		siteID:           siteID,
 		passwordEnc:      row.PasswordEnc,
 	}, nil
+}
+
+// bindingDispatch sends a request under the binding locks. The checks run when it
+// holds these locks, because the target can change while the request waits.
+func (h *Handler) bindingDispatch(row sqlc.GetProtoMinerProxyTargetRow, checks ...func(context.Context, sqlc.Querier, sqlc.GetProtoMinerProxyTargetRow) error) func(context.Context, bool, func(context.Context) error) error {
+	return func(ctx context.Context, mutation bool, call func(context.Context) error) error {
+		validate := func(q sqlc.Querier) error {
+			for _, check := range checks {
+				if err := check(ctx, q, row); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if mutation {
+			return h.writeService.WithBindingDispatch(ctx, row.ID, validate, call)
+		}
+		return h.writeService.WithBindingObservation(ctx, row.ID, validate, call)
+	}
 }
 
 // pairingRequiredError identifies a saved record that a connection retry cannot repair.

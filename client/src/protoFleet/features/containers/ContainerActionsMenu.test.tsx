@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   deactivate: vi.fn(),
   request: vi.fn(),
   setPowerTarget: vi.fn(),
+  resumeMining: vi.fn(),
   statusRequest: vi.fn(),
   commandResult: vi.fn(),
   firmwareUpdate: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("@/protoFleet/api/clients", () => ({
     getMiningStatus: state.statusRequest,
     getPowerTarget: state.request,
     setMining: state.request,
+    resumeMining: state.resumeMining,
     setPowerTarget: state.setPowerTarget,
     getEquipmentCommandResult: state.commandResult,
   },
@@ -117,6 +119,7 @@ vi.mock("@/shared/components/Popover/usePopoverPosition", () => ({
   default: () => ({ popoverRef: { current: null }, popoverStyle: {}, popoverAnimation: "" }),
 }));
 
+const observedAt = timestampFromDate(new Date());
 let observation: MiningGroupObservation | undefined;
 const observe = (value: Partial<MiningGroupObservation> & Record<string, unknown>) => {
   observation = create(MiningGroupObservationSchema, {
@@ -734,6 +737,7 @@ describe("container unpair", () => {
 
 it.each([true, false])("confirms default-group-only scope after activation (mining=%s)", async (mining) => {
   observe({ enabled: true });
+  state.getState.mockResolvedValue({ enabled: true, suspended: false, observedAt });
   statusRequest.mockImplementation(async () => json({ mining }));
   const verb = mining ? "Sleep" : "Wake";
   renderMenu();
@@ -745,6 +749,37 @@ it.each([true, false])("confirms default-group-only scope after activation (mini
     "Applies only to the default mining group. Other mining groups are unaffected.",
   );
   expect(screen.getByTestId("container-action-dialog")).not.toHaveTextContent("whole container");
+});
+
+it("resumes a paused container instead of waking only the default group", async () => {
+  observe({ enabled: true });
+  state.getState.mockResolvedValue({ enabled: true, suspended: true, observedAt });
+  state.resumeMining.mockResolvedValue({ batchIdentifier: "resume-1" });
+  statusRequest.mockImplementation(async () => json({ mining: false }));
+  renderMenu();
+  await openAction("Resume container mining");
+  const dialog = screen.getByTestId("container-action-dialog");
+  expect(dialog).toHaveTextContent("Container mining is paused. Each mining group returns to its own mining state.");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(screen.queryByTestId("container-action-dialog")).not.toBeInTheDocument());
+  expect(state.resumeMining).toHaveBeenCalledExactlyOnceWith(
+    { deviceIdentifier: "ct1/board" },
+    expect.objectContaining({ timeoutMs: 10_000 }),
+  );
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["the read fails", () => Promise.reject(new Error("Controller unavailable"))],
+  ["Fleet returns only its saved state", () => Promise.resolve({ enabled: true, suspended: false })],
+])("offers no start command when %s", async (_, answer) => {
+  observe({ enabled: true });
+  state.getState.mockImplementation(answer);
+  statusRequest.mockImplementation(async () => json({ mining: false }));
+  renderMenu();
+  fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+  expect(await screen.findByTitle("Container controls are unavailable through Fleet.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Wake|Resume container mining/ })).not.toBeInTheDocument();
 });
 
 it.each([true, false])("keeps legacy controls available when group observation fails (mining=%s)", async (mining) => {

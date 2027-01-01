@@ -286,6 +286,28 @@ func TestDeviceStatusClassifierMatrix(t *testing.T) {
 	}
 }
 
+// A container is one load of about 1 MW, so a fixed-kW event would overshoot.
+func TestContainerIsOnlyAFullFleetTarget(t *testing.T) {
+	t.Parallel()
+
+	container := miner("ct1", "ACTIVE", "PAIRED", 954_000, 100)
+	container.IsContainer = true
+	candidates := []*models.Candidate{container}
+
+	eligible, skipped, summary := classifyCandidates(candidates, classifyOpts{})
+	assert.Empty(t, eligible)
+	assert.Equal(t, []SkippedDevice{{"ct1", SkipCurtailFullUnsupported}}, skipped)
+	assert.Equal(t, int32(1), summary.ExcludedCapabilityMiss)
+
+	admitted, skipped := BuildFullFleetAdmissionTargets(candidates, false, 1500)
+	require.Len(t, admitted, 1, "a closed-loop event admits a container that joins the site")
+	assert.Empty(t, skipped)
+
+	state, reason := AllPairedPolicyTargetState(container, false)
+	assert.Equal(t, models.TargetStatePending, state)
+	assert.Empty(t, reason)
+}
+
 // A pool-less miner is commandable but only dispatchable with a positive
 // power sample: power-vs-baseline is the sole signal that can confirm
 // curtail/restore when hash never rises, so nil/zero power parks the row

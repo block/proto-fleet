@@ -99,7 +99,7 @@ func (s *SQLCurtailmentStore) GetOrgConfig(ctx context.Context, orgID int64) (*m
 }
 
 func (s *SQLCurtailmentStore) ListActiveCurtailedDevices(ctx context.Context, orgID int64) ([]string, error) {
-	devices, err := s.GetQueries(ctx).ListActiveCurtailedDevicesByOrg(ctx, orgID)
+	devices, err := s.GetQueries(ctx).ListActiveCurtailedDevicesByOrg(ctx, sqlc.ListActiveCurtailedDevicesByOrgParams{OrgID: orgID})
 	if err != nil {
 		return nil, fleeterror.NewInternalErrorf("failed to list active curtailed devices: %v", err)
 	}
@@ -2251,6 +2251,8 @@ func listCurtailmentCandidates(
 			DeviceIdentifier: row.DeviceIdentifier,
 			DriverName:       nullStringToPtr(row.DriverName),
 			Model:            row.Model,
+			IsContainer:      row.IsContainer,
+			ContainerStopped: row.ContainerStopped,
 			DeviceStatus:     row.DeviceStatus,
 			PairingStatus:    row.PairingStatus,
 			LatestMetricsAt:  nullTimeToPtr(row.LatestMetricsAt),
@@ -3058,6 +3060,9 @@ func (s *SQLCurtailmentStore) BeginRestoreTransition(
 			return convertEventRow(updated), nil
 		}
 
+		if err := clearRefusedContainerCurtails(ctx, q, current.ID, nil); err != nil {
+			return nil, err
+		}
 		if _, err := q.ReleaseUndispatchedTargetsForRestore(ctx, sqlc.ReleaseUndispatchedTargetsForRestoreParams{
 			CurtailmentEventID:           current.ID,
 			KnownUnsentDeviceIdentifiers: params.KnownUnsentDeviceIdentifiers,
@@ -3690,6 +3695,9 @@ func (s *SQLCurtailmentStore) BeginCurtailmentTopologyTargetRestore(
 		}
 		if len(departed) == 0 {
 			return 0, nil
+		}
+		if err := clearRefusedContainerCurtails(ctx, q, event.ID, departed); err != nil {
+			return 0, err
 		}
 		return q.BeginCurtailmentTopologyTargetRestore(
 			ctx,

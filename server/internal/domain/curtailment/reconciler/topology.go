@@ -252,8 +252,12 @@ func (r *Reconciler) reconcileClosedLoopTopologyDepartures(
 			continue
 		}
 		switch target.State { //nolint:exhaustive // Only terminal departure states are skipped.
-		case models.TargetStateResolved, models.TargetStateRestoreFailed, models.TargetStateReleased:
+		case models.TargetStateResolved, models.TargetStateReleased:
 			continue
+		case models.TargetStateRestoreFailed:
+			if !curtailMayHaveReached(target) {
+				continue
+			}
 		}
 		if _, stillMember := members[target.DeviceIdentifier]; !stillMember {
 			departures = append(departures, target.DeviceIdentifier)
@@ -274,6 +278,11 @@ func (r *Reconciler) reconcileClosedLoopTopologyDepartures(
 				"event_id", ev.ID, "departures", len(departures), "error", err)
 		}
 		return true, false
+	}
+	if transitioned == 0 {
+		// The miners returned, or another event owns them. Do not stop the tick:
+		// that owner can keep a failed target in this state for hours.
+		return false, true
 	}
 	slog.Info("curtailment reconciler: topology departures entered restore",
 		"event_id", ev.ID, "departures", len(departures), "transitioned", transitioned)

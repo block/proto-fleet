@@ -18,6 +18,9 @@ type containerWriteScope struct {
 	noun, upgradeMessage    string
 	// action names the write in outcome messages; it defaults to "mining".
 	action string
+	// changesMining checks the curtailment lock again. An event can start after
+	// admission, and then this write must not start boards.
+	changesMining bool
 }
 
 func (scope containerWriteScope) label() string {
@@ -51,6 +54,11 @@ func (es *ExecutionService) executeContainerWrite(ctx context.Context, scope con
 		}
 		if target.ID != scope.deviceID || target.SiteID.Int64 != scope.siteID {
 			return fleeterror.NewFailedPreconditionError(scope.noun + " command ownership or site changed")
+		}
+		if scope.changesMining {
+			if err := devicewrite.RequireNoCurtailment(ctx, q, scope.orgID, device.DeviceIdentifier); err != nil {
+				return err
+			}
 		}
 		if validate != nil {
 			if err := validate(ctx, q); err != nil {

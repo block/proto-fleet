@@ -72,6 +72,9 @@ type fakeStore struct {
 	claimedAllPairedParams  []models.InsertTargetParams
 	topologyRestoreCalls    int
 	topologyRestoreDevices  []string
+	topologyRestoreBlocked  bool
+	failedCommands          map[string]string
+	clearedRefusals         []string
 	bulkRefreshCalls        int
 	lastBulkRefreshUpdates  []interfaces.AllPairedReadinessUpdate
 	bulkRefreshErr          error
@@ -232,6 +235,15 @@ func (f *fakeStore) ClaimClosedLoopFullFleetTargets(
 	return claimed, nil
 }
 
+func (f *fakeStore) ListFailedCurtailmentCommands(context.Context, int64) (map[string]string, error) {
+	return f.failedCommands, nil
+}
+
+func (f *fakeStore) ClearRefusedContainerCurtails(_ context.Context, _ int64, deviceIdentifiers []string) error {
+	f.clearedRefusals = append(f.clearedRefusals, deviceIdentifiers...)
+	return nil
+}
+
 func (f *fakeStore) BeginCurtailmentTopologyTargetRestore(
 	_ context.Context,
 	event *models.Event,
@@ -239,6 +251,9 @@ func (f *fakeStore) BeginCurtailmentTopologyTargetRestore(
 ) (int64, error) {
 	f.topologyRestoreCalls++
 	f.topologyRestoreDevices = append([]string(nil), deviceIdentifiers...)
+	if f.topologyRestoreBlocked {
+		return 0, nil
+	}
 	wanted := curtailment.ToStringSet(deviceIdentifiers)
 	var transitioned int64
 	for _, target := range f.targetsByEventID[event.ID] {
@@ -3365,6 +3380,31 @@ func TestReconcileClosedLoopTopologyDeparturesRestoresUnpairedOwnedMinerWithoutA
 	assert.Equal(t, []string{target.DeviceIdentifier}, store.topologyRestoreDevices)
 	assert.Equal(t, models.DesiredStateActive, target.DesiredState)
 	assert.Equal(t, models.TargetStatePending, target.State)
+}
+
+// Another event can own a failed miner. Then nothing changes, and the tick must
+// continue, or this event would stop its work for as long as the other one lasts.
+func TestTopologyDeparturesIncludeFailedStopsThatMayHaveReachedTheMiner(t *testing.T) {
+	store, event := topologyAdmissionTestFixture(topologyAdmissionTestBuildingScope)
+	sentAt := time.Now()
+	failed := func(id string) *models.Target {
+		return &models.Target{CurtailmentEventID: event.ID, DeviceIdentifier: id, State: models.TargetStateRestoreFailed, DesiredState: models.DesiredStateCurtailed}
+	}
+	unsent, sent := failed("unsent"), failed("sent")
+	sent.CurtailPhase.DispatchedAt = &sentAt
+	store.targetsByEventID[event.ID] = []*models.Target{unsent, sent}
+	r := newReconcilerForTest(store, &fakeDispatcher{})
+
+	departures, ok := r.reconcileClosedLoopTopologyDepartures(t.Context(), event, store.targetsByEventID[event.ID], nil)
+	assert.True(t, ok)
+	assert.True(t, departures)
+	assert.Equal(t, []string{"sent"}, store.topologyRestoreDevices)
+
+	store.topologyRestoreBlocked = true
+	sent.State, sent.DesiredState = models.TargetStateRestoreFailed, models.DesiredStateCurtailed
+	departures, ok = r.reconcileClosedLoopTopologyDepartures(t.Context(), event, store.targetsByEventID[event.ID], nil)
+	assert.True(t, ok)
+	assert.False(t, departures)
 }
 
 func TestDriveTopologyRestoresCompletesWhileEventIsPending(t *testing.T) {

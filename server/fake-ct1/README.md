@@ -359,8 +359,8 @@ Metadata updates require a revision and an explicit name/external-reference mask
 they preserve mining intent.
 
 The fixture supports capability and membership reads, group creation, ordered
-pool replacement (including explicit empty replacements), exact-board transfers, mining intent, operation receipts, and
-empty-group deletion. New pool slots send ID zero and receive a controller ID
+pool replacement (including explicit empty replacements), exact-board transfers, mining intent, container
+suspension, operation receipts, and empty-group deletion. A suspension also stops isolated boards. New pool slots send ID zero and receive a controller ID
 from the same sequence as legacy pools. Existing IDs must belong to the edited
 group. New groups start stopped. Groups without enabled pools do
 not mine or fall back to default pools. Once activated, container start/stop

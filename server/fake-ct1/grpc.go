@@ -285,7 +285,7 @@ func (a *grpcAPI) setGlobalMining(ctx context.Context, mining bool) error {
 }
 
 func (a *grpcAPI) StartMiningScoped(ctx context.Context, in *mdk.StartMiningScopedRequest) (*mdk.StartMiningScopedResponse, error) {
-	results, err := a.applyToScope(ctx, in.GetScope(), startBoard)
+	results, err := a.applyToScope(ctx, in.GetScope(), a.state.startBoard)
 	if err != nil {
 		return nil, err
 	}

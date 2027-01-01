@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	"connectrpc.com/authn"
@@ -40,7 +41,40 @@ func (r *Reconciler) claimDispatchTargets(ctx context.Context, ev *models.Event,
 	return out, true
 }
 
+// failUnsupportedTargets ends the attempt of each device that does not support the
+// command. Command admission refuses most of them, but only a Fleet Node can ask the
+// firmware of its miners, so that answer comes after dispatch.
+func (r *Reconciler) failUnsupportedTargets(ctx context.Context, ev *models.Event, targets []*models.Target) {
+	store, ok := r.store.(interfaces.CurtailmentCommandResultStore)
+	if !ok || !slices.ContainsFunc(targets, func(target *models.Target) bool { return target.State == models.TargetStateDispatched }) {
+		return
+	}
+	failures, err := store.ListFailedCurtailmentCommands(ctx, ev.ID)
+	if err != nil {
+		slog.Error("curtailment reconciler: list failed commands", "event_id", ev.ID, "error", err)
+		return
+	}
+	var ended []string
+	for _, target := range targets {
+		if reason := failures[target.DeviceIdentifier]; target.State == models.TargetStateDispatched && command.ResultUnsupported(reason) {
+			r.recordDispatchedObservationFailure(ctx, ev, target, reason, models.TargetStateRestoreFailed)
+			// Another process can confirm the target first. Then it is still live.
+			if target.State == models.TargetStateRestoreFailed {
+				ended = append(ended, target.DeviceIdentifier)
+			}
+		}
+	}
+	if len(ended) == 0 {
+		return
+	}
+	// The lock of a failed target ends now if the container refused each stop.
+	if err := store.ClearRefusedContainerCurtails(ctx, ev.ID, ended); err != nil {
+		slog.Error("curtailment reconciler: clear refused container stops", "event_id", ev.ID, "error", err)
+	}
+}
+
 func (r *Reconciler) confirmDispatchedTargets(ctx context.Context, ev *models.Event, targets []*models.Target, desired string) {
+	r.failUnsupportedTargets(ctx, ev, targets)
 	var ids []string
 	for _, target := range targets {
 		if target.State == models.TargetStateDispatched && (target.DesiredState == desired || (target.DesiredState == "" && desired == models.DesiredStateCurtailed)) {
@@ -82,19 +116,26 @@ func (r *Reconciler) confirmTarget(ctx context.Context, ev *models.Event, target
 		r.recordDispatchedObservationFailure(ctx, ev, target, "device is no longer paired-like", missingFailureState)
 		return
 	}
-	observed := isCurtailed(candidate.LatestPowerW, target.BaselinePowerW, candidate.LatestHashRateHS, r.cfg.DriftThresholdFactor, true)
+	observed := candidateCurtailed(candidate, target, r.cfg.DriftThresholdFactor, true)
 	timeoutSec := r.cfg.CurtailDispatchTimeoutSec
 	retryState := models.TargetStateDispatching
 	if restore {
-		observed = isRestored(candidate.LatestPowerW, target.BaselinePowerW, candidate.LatestHashRateHS, r.cfg.DriftThresholdFactor)
+		observed = candidateRestored(candidate, target, r.cfg.DriftThresholdFactor)
 		timeoutSec = r.cfg.RestoreDispatchTimeoutSec
 		retryState = models.TargetStatePending
 	}
 	if !observed {
 		if target.LastDispatchedAt != nil && timeoutSec > 0 && r.now().Sub(*target.LastDispatchedAt) > time.Duration(timeoutSec)*time.Second {
 			reason := "curtail telemetry timeout"
-			if restore {
+			switch {
+			case restore:
 				reason = "restore telemetry timeout"
+			case candidate.ContainerStopped:
+				// The stop worked, and no stop command reaches isolated boards.
+				reason = "the container stopped, but isolated boards still mine"
+				if target.RetryCount+1 >= isolatedBoardsStopAttempts {
+					retryState = models.TargetStateRestoreFailed
+				}
 			}
 			r.recordDispatchedObservationFailure(ctx, ev, target, reason, retryState)
 		}
@@ -168,6 +209,7 @@ func isRestored(latestPowerW *float64, baselinePowerW *float64, latestHashRateHS
 // shadow; a skip of any other target may follow an interrupted send.
 func (r *Reconciler) applyDispatchResult(ctx context.Context, ev *models.Event, targets []*models.Target, result *command.CommandResult, dispatchErr error, desired string, failureState models.TargetState, knownUnsent map[string]struct{}) {
 	skipped := map[string]string{}
+	unsupported := map[string]bool{}
 	dispatched := map[string]struct{}{}
 	batchID := ""
 	if result != nil {
@@ -175,6 +217,7 @@ func (r *Reconciler) applyDispatchResult(ctx context.Context, ev *models.Event, 
 		dispatched = curtailment.ToStringSet(result.DispatchedDeviceIdentifiers)
 		for _, skip := range result.Skipped {
 			skipped[skip.DeviceIdentifier] = skippedDeviceReason(skip)
+			unsupported[skip.DeviceIdentifier] = skip.FilterName == command.CurtailUnsupportedFilterName
 		}
 	}
 	failures := make([]restoreDispatchFailure, 0, len(targets))
@@ -228,10 +271,16 @@ func (r *Reconciler) applyDispatchResult(ctx context.Context, ev *models.Event, 
 		r.recordRestoreDispatchFailures(ctx, ev, failures)
 	} else {
 		for _, failure := range failures {
+			state := failureState
+			if unsupported[failure.target.DeviceIdentifier] {
+				// End the attempt now. A retry cannot succeed, and a target that
+				// keeps retrying blocks every later closed-loop wave.
+				state = models.TargetStateRestoreFailed
+			}
 			if failure.possiblySent {
-				r.recordPossiblySentDispatchFailure(ctx, ev, failure.target, failure.reason, failureState)
+				r.recordPossiblySentDispatchFailure(ctx, ev, failure.target, failure.reason, state)
 			} else {
-				r.recordDispatchFailure(ctx, ev, failure.target, failure.reason, failureState)
+				r.recordDispatchFailure(ctx, ev, failure.target, failure.reason, state)
 			}
 		}
 	}
@@ -378,6 +427,42 @@ func (r *Reconciler) curtailBatchIntervalElapsed(ev *models.Event) bool {
 	}
 	interval := time.Duration(ev.CurtailBatchIntervalSec) * time.Second
 	return ev.LastCurtailPendingDispatchAt == nil || r.now().Sub(*ev.LastCurtailPendingDispatchAt) >= interval
+}
+
+const (
+	// containerMiningThresholdFactor limits the load of a container in which boards
+	// can still mine, also isolated boards. Half of the baseline fits a miner, which
+	// is on or off, but half of a container is about 0.5 MW. Zero does not fit: one
+	// board that does not stop must not fail the whole container.
+	containerMiningThresholdFactor = 0.1
+	// isolatedBoardsStopAttempts ends a stop that only isolated boards hold open.
+	// It gives a board reading, which can be two minutes old, time to expire.
+	isolatedBoardsStopAttempts = 6
+)
+
+// isDeviceCurtailed is isCurtailed with the report of a container controller. A
+// stopped container in which no board hashes is curtailed at any power, because
+// pumps and fans run on. The plugin reports a stop without a hashrate only if no
+// board mines. In all other conditions, power must show how much load is left.
+func isDeviceCurtailed(container, stopped bool, powerW, baselinePowerW, hashRateHS *float64, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
+	if stopped && (hashRateHS == nil || *hashRateHS <= 0) {
+		return true
+	}
+	if container {
+		driftThresholdFactor = min(driftThresholdFactor, containerMiningThresholdFactor)
+	}
+	return isCurtailed(powerW, baselinePowerW, hashRateHS, driftThresholdFactor, requirePositiveEvidence)
+}
+
+// candidateCurtailed is isDeviceCurtailed for the stored state of a device.
+func candidateCurtailed(c *models.Candidate, target *models.Target, driftThresholdFactor float64, requirePositiveEvidence bool) bool {
+	return isDeviceCurtailed(c.IsContainer, c.ContainerStopped, c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, driftThresholdFactor, requirePositiveEvidence)
+}
+
+// candidateRestored is isRestored for the stored state of a device.
+func candidateRestored(c *models.Candidate, target *models.Target, restoreThresholdFactor float64) bool {
+	return !c.ContainerStopped &&
+		isRestored(c.LatestPowerW, target.BaselinePowerW, c.LatestHashRateHS, restoreThresholdFactor)
 }
 
 // isCurtailed decides whether telemetry shows the target is curtailed.

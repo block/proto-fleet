@@ -264,8 +264,8 @@ func TestMiningGroupsWorkflow(t *testing.T) {
 			t.Fatalf("default stop affected hosted board %s", b.MAC)
 		}
 	}
-	if s.miningStatusDTO().Mining {
-		t.Fatal("container mining toggle must describe default intent")
+	if !s.miningStatusDTO().Mining {
+		t.Fatal("container mining status must count a running hosted board")
 	}
 	if _, err = client.DeleteMiningGroup(ctx, &mdk.DeleteMiningGroupRequest{Id: created.Group.Id, ExpectedRevision: configured.Group.Revision, IdempotencyKey: "delete-nonempty"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("deleted occupied group: %v", err)
@@ -288,6 +288,85 @@ func TestMiningGroupsWorkflow(t *testing.T) {
 	}
 	if s.boardsByMAC[strings.ToUpper(selected)].isMining() {
 		t.Fatal("transfer ignored stopped destination intent")
+	}
+}
+
+func TestSuspensionStopsEveryBoardAndResumeKeepsGroupIntent(t *testing.T) {
+	s := NewContainerState(ContainerConfig{ServerID: "suspend", Tanks: 1, ModulesPerTank: 1, SlotsPerModule: 3, Seed: 1})
+	api := &grpcAPI{state: s}
+	ctx := t.Context()
+	revision := func() int64 {
+		response, err := api.GetMiningGroupCapability(ctx, &mdk.GetMiningGroupCapabilityRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Capability.StateRevision
+	}
+	suspend := func(suspended bool, expected int64, key string) error {
+		_, err := api.SetContainerMiningSuspended(ctx, &mdk.SetContainerMiningSuspendedRequest{Suspended: suspended, ExpectedStateRevision: expected, IdempotencyKey: key})
+		return err
+	}
+	if err := suspend(true, revision(), "disabled"); status.Code(err) != codes.Aborted {
+		t.Fatalf("suspension with mining groups disabled: %v", err)
+	}
+	if _, err := api.StopMining(ctx, &mdk.StopMiningRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.ActivateMiningGroups(ctx, &mdk.ActivateMiningGroupsRequest{ExpectedStateRevision: revision(), IdempotencyKey: "activate"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.StartMining(ctx, &mdk.StartMiningRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	// One board mines in the default group, one is isolated, one is paused.
+	boards := s.eachBoard()
+	boards[1].Isolated = true
+	s.miningGroups.groups["paused"] = &mdk.MiningGroupRecord{Id: "paused", Revision: 1}
+	s.miningGroups.members[strings.ToLower(boards[2].MAC)].GroupId = "paused"
+	s.applyGroupMining("paused")
+	states := func() string {
+		out := make([]string, 0, len(boards))
+		for _, b := range boards {
+			out = append(out, strings.TrimPrefix(b.State, "MINING_STATE_"))
+		}
+		return strings.Join(out, " ")
+	}
+	const running, stopped = "MINING MINING IDLE", "IDLE IDLE IDLE"
+	if got := states(); got != running {
+		t.Fatalf("before suspension: %s", got)
+	}
+	mux := http.NewServeMux()
+	NewRESTApiHandler(s).RegisterRoutes(mux)
+	srv := httptest.NewServer(jsonErrorMiddleware(mux))
+	defer srv.Close()
+	before := revision()
+	if err := suspend(true, before-1, "stale"); status.Code(err) != codes.Aborted {
+		t.Fatalf("stale suspension: %v", err)
+	}
+	for i := range int64(2) {
+		if err := suspend(true, before+i, []string{"suspend", "again"}[i]); err != nil {
+			t.Fatal(err)
+		}
+		// A scoped start must not start a board either, on both interfaces.
+		if response, err := api.StartMiningScoped(ctx, &mdk.StartMiningScopedRequest{}); err != nil || response.BoardsStarted != 0 {
+			t.Fatalf("scoped start while suspended: %v, %v", response, err)
+		}
+		var started startScopedResponse
+		if postJSON(t, srv, "/api/v2/mining/scoped/start", scopeOnlyRequest{}, &started); started.BoardsStarted != 0 {
+			t.Fatalf("scoped HTTP start while suspended: %+v", started)
+		}
+		if got := states(); got != stopped || s.miningStatusDTO().Mining {
+			t.Fatalf("suspended: %s", got)
+		}
+	}
+	if got := revision(); got != before+2 {
+		t.Fatalf("each accepted write must advance the revision: got %d, want %d", got, before+2)
+	}
+	if err := suspend(false, revision(), "resume"); err != nil {
+		t.Fatal(err)
+	}
+	if got := states(); got != running {
+		t.Fatalf("after resume: %s", got)
 	}
 }
 

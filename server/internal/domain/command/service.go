@@ -1171,20 +1171,19 @@ func (s *Service) admitCommand(ctx context.Context, command *Command) (*CommandR
 		if !ok {
 			return nil, fleeterror.NewInternalError("invalid curtail payload")
 		}
-		supported, err := s.capabilityChecker.CheckCurtailCapabilities(ctx, &pb.DeviceSelector{SelectionType: &pb.DeviceSelector_IncludeDevices{IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: kept}}}, sdk.CurtailLevel(payload.Level), info.OrganizationID)
+		support, err := s.capabilityChecker.CheckCurtailCapabilities(ctx, &pb.DeviceSelector{SelectionType: &pb.DeviceSelector_IncludeDevices{IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: kept}}}, sdk.CurtailLevel(payload.Level), info.OrganizationID)
 		if err != nil {
 			return nil, err
 		}
-		allowed := make(map[string]bool, len(supported.SupportedDeviceIdentifiers))
-		for _, id := range supported.SupportedDeviceIdentifiers {
-			allowed[id] = true
-		}
 		filtered := make([]string, 0, len(kept))
 		for _, id := range kept {
-			if allowed[id] {
+			switch {
+			case support.Supported[id]:
 				filtered = append(filtered, id)
-			} else {
-				skipped = append(skipped, SkippedDevice{DeviceIdentifier: id, FilterName: "capability", Reason: "curtail capability unsupported or live device missing"})
+			case support.Unsupported[id]:
+				skipped = append(skipped, SkippedDevice{DeviceIdentifier: id, FilterName: CurtailUnsupportedFilterName, Reason: "equipment does not support this curtailment level"})
+			default:
+				skipped = append(skipped, SkippedDevice{DeviceIdentifier: id, FilterName: curtailSupportUnknownFilterName, Reason: "live device missing or driver not loaded"})
 			}
 		}
 		kept = filtered

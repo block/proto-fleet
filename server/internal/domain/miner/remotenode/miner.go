@@ -361,6 +361,7 @@ func (m *Miner) sendInSlot(ctx context.Context, mc *gatewaypb.MinerCommand) (*ga
 // mc. An older node never receives the command.
 func minimumCommandProtocolVersion(mc *gatewaypb.MinerCommand) (gatewaypb.CommandProtocolVersion, error) {
 	version := gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V1
+	container := mc.GetTarget().GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER
 	if mc.GetRunDryCoolerFanReversal() != nil {
 		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22
 	} else if mc.GetRunContainerAlarmAction() != nil {
@@ -378,8 +379,16 @@ func minimumCommandProtocolVersion(mc *gatewaypb.MinerCommand) (gatewaypb.Comman
 		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V10
 	} else if mc.GetVerifyPoolsCleared() != nil {
 		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V9
-	} else if mc.GetContainerMining() != nil {
-		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8
+	} else if mining := mc.GetContainerMining(); mining != nil {
+		// An undecodable request takes the newer minimum.
+		version = ContainerRestoreCommandProtocolVersion
+		if r, err := sdk.DecodeContainerMiningRequest(mining.Request); err == nil {
+			version = ContainerMiningCommandVersion(r)
+		}
+	} else if container && mc.GetCurtail() != nil {
+		version = ContainerCurtailCommandProtocolVersion
+	} else if container && mc.GetUncurtail() != nil {
+		version = ContainerRestoreCommandProtocolVersion
 	} else if mc.GetMiningGroups() != nil {
 		request, err := sdk.DecodeMiningGroupRequest(mc.GetMiningGroups().Request)
 		if err != nil {

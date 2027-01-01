@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	containerspb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
+	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/handlers/middleware"
 )
 
@@ -136,6 +138,19 @@ func v2EndpointPermissions(method, proxyPath string) ([]string, bool) {
 		return nil, false
 	}
 	return endpoint.permissions, true
+}
+
+// changesMining reports a request that can start or stop boards of a container.
+func changesMining(method, proxyPath string) bool {
+	rest, _ := strings.CutPrefix(proxyPath, "/api/v2/")
+	endpoint, ok := lookupV2Endpoint(method, rest)
+	return ok && (endpoint.capability == capMining || endpoint.capability == capRunIn)
+}
+
+// refuseCurtailed applies the lock that also refuses operator commands. While
+// mining groups are disabled, the controller accepts a start during an event.
+func refuseCurtailed(ctx context.Context, q sqlc.Querier, binding sqlc.GetProtoMinerProxyTargetRow) error {
+	return devicewrite.RequireNoCurtailment(ctx, q, binding.OrgID, binding.DeviceIdentifier)
 }
 
 // capabilityPermissions includes dedicated Fleet commands and the proxy routes each capability unlocks.

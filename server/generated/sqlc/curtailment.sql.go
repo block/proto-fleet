@@ -281,7 +281,16 @@ FROM locked_event
 WHERE target.curtailment_event_id = locked_event.id
   AND target.device_identifier = ANY($1::TEXT[])
   AND target.desired_state = 'curtailed'
-  AND target.state NOT IN ('resolved', 'restore_failed', 'released')
+  AND (target.state NOT IN ('resolved', 'restore_failed', 'released')
+       OR (target.state = 'restore_failed'
+           AND (target.curtail_dispatched_at IS NOT NULL
+                OR target.curtail_possibly_sent
+                OR target.restore_started_at IS NOT NULL)
+           AND NOT EXISTS (
+               SELECT 1 FROM curtailment_target owner
+               WHERE owner.device_identifier = target.device_identifier
+                 AND owner.curtailment_event_id <> target.curtailment_event_id
+                 AND owner.state NOT IN ('resolved', 'restore_failed', 'released'))))
 `
 
 type BeginCurtailmentTopologyTargetRestoreParams struct {
@@ -293,7 +302,8 @@ type BeginCurtailmentTopologyTargetRestoreParams struct {
 // A topology watcher remains active while departed targets restore. Targets
 // with no possible Curtail send release immediately; an in-flight dispatching
 // row with retry history may still be sending, so it and every other target
-// enters the normal restore queue conservatively.
+// enters the normal restore queue conservatively. A failed target follows the
+// send and ownership rules of ResetCurtailmentTargetsForRestore.
 func (q *Queries) BeginCurtailmentTopologyTargetRestore(ctx context.Context, arg BeginCurtailmentTopologyTargetRestoreParams) (int64, error) {
 	result, err := q.exec(ctx, q.beginCurtailmentTopologyTargetRestoreStmt, beginCurtailmentTopologyTargetRestore, pq.Array(arg.DeviceIdentifiers), arg.CurtailmentEventID, arg.ExpectedEventState)
 	if err != nil {
@@ -1968,13 +1978,20 @@ SELECT DISTINCT ct.device_identifier
 FROM curtailment_target ct
 JOIN curtailment_event ce ON ce.id = ct.curtailment_event_id
 WHERE ce.org_id = $1
+    AND ($2::text IS NULL OR ct.device_identifier = $2::text)
     AND ce.state IN ('pending', 'active', 'restoring')
-    AND ct.state NOT IN ('resolved', 'restore_failed', 'released')
+    AND (ct.state NOT IN ('resolved', 'restore_failed', 'released')
+         OR ($2::text IS NOT NULL
+             AND ct.state = 'restore_failed' AND ct.desired_state = 'curtailed'
+             AND (ct.curtail_dispatched_at IS NOT NULL
+                  OR ct.curtail_possibly_sent
+                  OR ct.restore_started_at IS NOT NULL)))
 UNION
 SELECT d.device_identifier
 FROM curtailment_event ce
 JOIN device d ON d.org_id = ce.org_id
     AND d.deleted_at IS NULL
+    AND ($2::text IS NULL OR d.device_identifier = $2::text)
     AND (
         ce.scope_type = 'whole_org'
         OR (
@@ -2100,10 +2117,18 @@ WHERE ce.org_id = $1
     )
 `
 
+type ListActiveCurtailedDevicesByOrgParams struct {
+	OrgID            int64
+	DeviceIdentifier sql.NullString
+}
+
 // Devices locked in a non-terminal event; excluded from candidates to
-// enforce the per-device single-writer rule.
-func (q *Queries) ListActiveCurtailedDevicesByOrg(ctx context.Context, orgID int64) ([]string, error) {
-	rows, err := q.query(ctx, q.listActiveCurtailedDevicesByOrgStmt, listActiveCurtailedDevicesByOrg, orgID)
+// enforce the per-device single-writer rule. A check of one device names it:
+// an event for the whole organization locks each device. Such a check also
+// reports a failed stop that may have reached the device. An operator must not
+// start that device before Fleet restores it, but another event can select it.
+func (q *Queries) ListActiveCurtailedDevicesByOrg(ctx context.Context, arg ListActiveCurtailedDevicesByOrgParams) ([]string, error) {
+	rows, err := q.query(ctx, q.listActiveCurtailedDevicesByOrgStmt, listActiveCurtailedDevicesByOrg, arg.OrgID, arg.DeviceIdentifier)
 	if err != nil {
 		return nil, err
 	}
@@ -2475,7 +2500,8 @@ WITH latest_metrics AS (
         device_metrics.device_identifier,
         device_metrics.time,
         device_metrics.power_w,
-        device_metrics.hash_rate_hs
+        device_metrics.hash_rate_hs,
+        device_metrics.health
     FROM device_metrics
     INNER JOIN device d2 ON device_metrics.device_identifier = d2.device_identifier
         AND d2.deleted_at IS NULL
@@ -2500,10 +2526,19 @@ SELECT
     d.device_identifier,
     dd.driver_name,
     COALESCE(dd.model, '') AS model,
+    COALESCE(dd.device_class = 2, FALSE)::BOOLEAN AS is_container,
+    -- Use the health in the sample. Fleet stores the device status separately,
+    -- so the status can be older than the power that it would be compared with.
+    COALESCE(dd.device_class = 2 AND lm.health = 'health_healthy_inactive', FALSE)::BOOLEAN AS container_stopped,
     -- COALESCE: sqlc generates non-nullable string; empty-string is the
     -- "unknown status" sentinel the service treats as stale. NULL
     -- pairing_status normalizes to UNPAIRED below.
-    COALESCE(ds.status::text, ''::text)::text AS device_status,
+    -- A container that stopped after its status was stored must not become a
+    -- target, because the restore would start it. These are the statuses that
+    -- selection can admit.
+    CASE WHEN dd.device_class = 2 AND lm.health = 'health_healthy_inactive'
+            AND ds.status IN ('ACTIVE', 'ERROR', 'UNKNOWN', 'MAINTENANCE') THEN 'INACTIVE'
+        ELSE COALESCE(ds.status::text, ''::text) END::text AS device_status,
     CASE WHEN dp.id IS NOT NULL THEN dp.pairing_status::text ELSE 'UNPAIRED' END AS pairing_status,
     lm.time            AS latest_metrics_at,
     lm.power_w         AS latest_power_w,
@@ -2612,6 +2647,8 @@ type ListCurtailmentCandidatesByOrgRow struct {
 	DeviceIdentifier string
 	DriverName       sql.NullString
 	Model            string
+	IsContainer      bool
+	ContainerStopped bool
 	DeviceStatus     string
 	PairingStatus    string
 	LatestMetricsAt  sql.NullTime
@@ -2646,6 +2683,8 @@ func (q *Queries) ListCurtailmentCandidatesByOrg(ctx context.Context, arg ListCu
 			&i.DeviceIdentifier,
 			&i.DriverName,
 			&i.Model,
+			&i.IsContainer,
+			&i.ContainerStopped,
 			&i.DeviceStatus,
 			&i.PairingStatus,
 			&i.LatestMetricsAt,

@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"errors"
 
-	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/miner/remotenode"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/runtimepolicy"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -63,7 +63,7 @@ func (s *Service) SetContainerMining(ctx context.Context, identifier string, req
 			return nil, err
 		}
 		for _, route := range routes {
-			if route.FleetNodeID.Valid && s.protocolChecker != nil && s.protocolChecker.CommandProtocolUpgradeRequiredForDispatch(route.FleetNodeID.Int64, gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8) {
+			if route.FleetNodeID.Valid && s.protocolChecker != nil && s.protocolChecker.CommandProtocolUpgradeRequiredForDispatch(route.FleetNodeID.Int64, remotenode.ContainerMiningCommandVersion(req)) {
 				return nil, fleeterror.NewFailedPreconditionError("container commands require an upgraded Fleet Node")
 			}
 		}
@@ -86,6 +86,7 @@ func (es *ExecutionService) executeContainerMining(ctx context.Context, deviceID
 	return es.executeContainerWrite(ctx, containerWriteScope{
 		deviceID: deviceID, orgID: orgID, siteID: payload.SiteID,
 		noun: "container", upgradeMessage: "container commands require an upgraded Fleet Node",
+		changesMining: true,
 	}, nil, func(ctx context.Context) error {
 		result, err := controller.ContainerMining(ctx, payload.Request)
 		if err == nil {

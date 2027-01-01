@@ -207,7 +207,12 @@ func clearScopedPowerTarget(b *Hashboard) (bool, string) {
 	return true, ""
 }
 
-func startBoard(b *Hashboard) (bool, string) {
+// startBoard refuses each start while the container is suspended, as the controller
+// does. Caller holds mu.
+func (s *ContainerState) startBoard(b *Hashboard) (bool, string) {
+	if s.miningSuspended() {
+		return false, "container mining is suspended"
+	}
 	if b.Isolated {
 		return false, "board isolated"
 	}

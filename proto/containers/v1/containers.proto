@@ -13,6 +13,10 @@ service ContainerService {
   rpc GetMiningStatus(GetMiningStatusRequest) returns (GetMiningStatusResponse);
   rpc GetPowerTarget(GetPowerTargetRequest) returns (GetPowerTargetResponse);
   rpc SetMining(SetMiningRequest) returns (SetMiningResponse);
+  // Ends a container-wide suspension, which an aborted curtailment can leave
+  // behind. Each mining group returns to its own mining state. SetMining cannot
+  // do this, because it changes only the default mining group.
+  rpc ResumeMining(ResumeMiningRequest) returns (ResumeMiningResponse);
   rpc SetPowerTarget(SetPowerTargetRequest) returns (SetPowerTargetResponse);
   rpc GetModuleMiningOptions(GetModuleMiningOptionsRequest) returns (GetModuleMiningOptionsResponse);
   rpc SetModuleMining(SetModuleMiningRequest) returns (SetModuleMiningResponse);
@@ -557,6 +561,13 @@ message GetPowerTargetResponse {
 message SetMiningRequest {
   string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
   optional bool mining = 2 [(buf.validate.field).required = true];
+}
+message ResumeMiningRequest {
+  string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
+}
+message ResumeMiningResponse {
+  // Use GetEquipmentCommandResult to observe this controller's command completion.
+  string batch_identifier = 1;
 }
 message SetPowerTargetRequest {
   string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];

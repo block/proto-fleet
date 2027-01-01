@@ -152,7 +152,8 @@ type Querier interface {
 	// A topology watcher remains active while departed targets restore. Targets
 	// with no possible Curtail send release immediately; an in-flight dispatching
 	// row with retry history may still be sending, so it and every other target
-	// enters the normal restore queue conservatively.
+	// enters the normal restore queue conservatively. A failed target follows the
+	// send and ownership rules of ResetCurtailmentTargetsForRestore.
 	BeginCurtailmentTopologyTargetRestore(ctx context.Context, arg BeginCurtailmentTopologyTargetRestoreParams) (int64, error)
 	// Call after locking and revalidating all selected miners and boards. Accepted
 	// inventory can be clock-ahead; closed periods also bound a later reassignment.
@@ -367,6 +368,15 @@ type Querier interface {
 	// same transaction; non-rack collection types simply match 0 rows.
 	ClearRackPlacementForSoftDelete(ctx context.Context, arg ClearRackPlacementForSoftDeleteParams) error
 	ClearRackSlotPosition(ctx context.Context, arg ClearRackSlotPositionParams) error
+	// A container can refuse a Curtail command after Fleet enqueues it, for example
+	// because an operator already stopped it. If it refused each Curtail command of this
+	// event before a write began, the event did not stop it. Clear the dispatch
+	// evidence, so that no restore starts it. Without a final answer, assume a stop: the
+	// queue sends a command again if only a read failed. A dispatching target can be
+	// sending a new command now, so it keeps its restore. If another event gave up on
+	// its own stop and ended first, it left that restore to this event. The caller
+	// resets the live targets in the same transaction.
+	ClearRefusedContainerCurtails(ctx context.Context, arg ClearRefusedContainerCurtailsParams) error
 	// Clears an assigned pair, advancing its generation; the row stays so the
 	// generation survives. Returns nothing when the pair was not assigned.
 	ClearReleaseChannelFirmware(ctx context.Context, arg ClearReleaseChannelFirmwareParams) (ReleaseChannelFirmware, error)
@@ -1499,8 +1509,11 @@ type Querier interface {
 	// The delivery-path read: only windows covering sqlc.arg('now'), so the expired tail never loads.
 	ListActiveAlertMaintenanceWindows(ctx context.Context, arg ListActiveAlertMaintenanceWindowsParams) ([]AlertMaintenanceWindow, error)
 	// Devices locked in a non-terminal event; excluded from candidates to
-	// enforce the per-device single-writer rule.
-	ListActiveCurtailedDevicesByOrg(ctx context.Context, orgID int64) ([]string, error)
+	// enforce the per-device single-writer rule. A check of one device names it:
+	// an event for the whole organization locks each device. Such a check also
+	// reports a failed stop that may have reached the device. An operator must not
+	// start that device before Fleet restores it, but another event can select it.
+	ListActiveCurtailedDevicesByOrg(ctx context.Context, arg ListActiveCurtailedDevicesByOrgParams) ([]string, error)
 	// Org-scoped list of every non-terminal event. Multiple can be active when
 	// they target disjoint device scopes (e.g. per-site curtailment). Most-recent
 	// first by effective time (started_at, or created_at for pending), id tiebreak.
@@ -1620,6 +1633,10 @@ type Querier interface {
 	ListClearedBoardPoolIntents(ctx context.Context, arg ListClearedBoardPoolIntentsParams) ([]ListClearedBoardPoolIntentsRow, error)
 	ListCompletedTicketAssignees(ctx context.Context, arg ListCompletedTicketAssigneesParams) ([]ListCompletedTicketAssigneesRow, error)
 	ListCompletedTickets(ctx context.Context, arg ListCompletedTicketsParams) ([]ListCompletedTicketsRow, error)
+	// The node route, the controller version and the mining-group mode decide if
+	// Fleet can stop a container and reliably start it again. A ready standby can own the
+	// container when the event ends.
+	ListContainerCurtailReadiness(ctx context.Context, arg ListContainerCurtailReadinessParams) ([]ListContainerCurtailReadinessRow, error)
 	// Every installation of one board in one container, including ended ones, with
 	// the site recorded for each.
 	ListContainerHashboardInstallations(ctx context.Context, arg ListContainerHashboardInstallationsParams) ([]ListContainerHashboardInstallationsRow, error)
@@ -1760,6 +1777,9 @@ type Querier interface {
 	// exist as live devices in the org. Used to surface "device_not_found"
 	// conflicts in AssignDevicesToSite without an N+1 lookup.
 	ListExistingDeviceIdentifiers(ctx context.Context, arg ListExistingDeviceIdentifiersParams) ([]string, error)
+	// The final answers of the devices that refused, or could not run, the command
+	// that their target waits for. Telemetry cannot show these answers.
+	ListFailedCurtailmentCommands(ctx context.Context, curtailmentEventID int64) ([]ListFailedCurtailmentCommandsRow, error)
 	// Every miner in a rollout with its bookkeeping, baseline, live health (device
 	// status, latest telemetry within 15 minutes of this statement and at or after
 	// verification once DONE (so baseline samples cannot pass post-update gates), open errors
