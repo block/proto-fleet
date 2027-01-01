@@ -1885,9 +1885,12 @@ type CurtailmentTargetRollup struct {
 	Unavailable        int32                           `protobuf:"varint,9,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
 	UnavailableReasons []*CurtailmentUnavailableReason `protobuf:"bytes,10,rep,name=unavailable_reasons,json=unavailableReasons,proto3" json:"unavailable_reasons,omitempty"`
 	// All targets that failed to curtail or to restore. A target that failed to curtail
-	// counts also after its restore, because its event then completes with failures.
+	// counts also during and after its restore, because its event then completes with
+	// failures.
 	FailureCount int32 `protobuf:"varint,11,opt,name=failure_count,json=failureCount,proto3" json:"failure_count,omitempty"`
-	// Why these targets failed: at most ten groups, the largest first.
+	// Why these targets failed. Groups with a container come first, and then the largest
+	// groups. Only ten reasons have their own group. In each phase, the targets that
+	// failed for a different reason share the reason "other".
 	FailureReasons []*CurtailmentFailureReason `protobuf:"bytes,12,rep,name=failure_reasons,json=failureReasons,proto3" json:"failure_reasons,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -2008,7 +2011,7 @@ func (x *CurtailmentTargetRollup) GetFailureReasons() []*CurtailmentFailureReaso
 }
 
 // CurtailmentFailureReason groups the targets that failed in one phase for the same
-// reason.
+// reason. A target that failed in both phases is in two groups.
 type CurtailmentFailureReason struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Phase  CurtailmentTargetPhase `protobuf:"varint,1,opt,name=phase,proto3,enum=curtailment.v1.CurtailmentTargetPhase" json:"phase,omitempty"`

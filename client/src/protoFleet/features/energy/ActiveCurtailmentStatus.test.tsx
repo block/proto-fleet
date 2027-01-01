@@ -972,22 +972,37 @@ describe("ActiveCurtailmentStatus", () => {
           ...curtailingCurtailmentEvent,
           rollups: [
             { state: "confirmed", count: 13 },
-            { state: "restoreFailed", count: 6 },
+            { state: "restoreFailed", count: 5 },
           ],
-          failures: { ...curtailmentFailures, count: 6 },
+          failures: curtailmentFailures,
         }}
       />,
     );
 
-    expectProgressSummary("13 of 19 miners curtailed (68%)");
-    const failedLegend = within(screen.getByTestId("active-curtailment-progress")).getByText("Failed (6)");
+    expectProgressSummary("13 of 18 miners curtailed (72%)");
+    const failedLegend = within(screen.getByTestId("active-curtailment-progress")).getByText("Failed (5)");
     expect(failedLegend.firstElementChild).toHaveClass("bg-intent-critical-fill");
     const failures = within(screen.getByTestId("curtailment-failures")).getAllByRole("listitem");
     expect(failures.map((failure) => failure.textContent)).toEqual([
       "Failed to curtail CT1 East, CT1 North, CT1 South and 1 more: the Fleet Node needs an update before the next event",
       "Failed to curtail CT1 West: the container stopped, but isolated boards still mine",
-      "1 miner failed for other reasons",
     ]);
+  });
+
+  it("reads the failures of a completed event separately, because its history has none", () => {
+    const event = { ...restoreIncompleteCurtailmentEvent, rollups: [], failures: undefined };
+    const { rerender } = render(<ActiveCurtailmentStatus event={event} failureDetails={{ loadFailed: false }} />);
+    expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+
+    rerender(<ActiveCurtailmentStatus event={event} failureDetails={{ loadFailed: true }} />);
+    expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+    expect(screen.getByText("Failure details are unavailable.")).toBeVisible();
+
+    rerender(
+      <ActiveCurtailmentStatus event={event} failureDetails={{ failures: curtailmentFailures, loadFailed: false }} />,
+    );
+    expectStat("Failed", "5 miners");
+    expect(screen.getByTestId("curtailment-failures")).toHaveTextContent("Failed to curtail CT1 West");
   });
 
   it("shows no progress if the only miner of an event failed", () => {

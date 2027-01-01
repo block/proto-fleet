@@ -215,8 +215,13 @@ func (s *listStubStore) GetTargetRollupByEvent(_ context.Context, _ int64, event
 	if s.targetsByUUID == nil {
 		panic("GetTargetRollupByEvent not exercised by List handler tests")
 	}
-	rollup := &models.TargetRollup{}
-	for _, target := range s.targetsByUUID[eventUUID] {
+	return stubTargetRollup(s.targetsByUUID[eventUUID]), nil
+}
+
+// stubTargetRollup counts targets by state, as the store does.
+func stubTargetRollup(targets []*models.Target) *models.TargetRollup {
+	rollup := &models.TargetRollup{Total: int64(len(targets))}
+	for _, target := range targets {
 		switch target.State {
 		case models.TargetStatePending:
 			rollup.Pending++
@@ -236,8 +241,7 @@ func (s *listStubStore) GetTargetRollupByEvent(_ context.Context, _ int64, event
 			rollup.RestoreFailed++
 		}
 	}
-	rollup.Total = int64(len(s.targetsByUUID[eventUUID]))
-	return rollup, nil
+	return rollup
 }
 func (s *listStubStore) BeginRestoreTransition(context.Context, int64, uuid.UUID, interfaces.BeginRestoreTransitionParams) (*models.Event, error) {
 	panic("BeginRestoreTransition not exercised by List handler tests")

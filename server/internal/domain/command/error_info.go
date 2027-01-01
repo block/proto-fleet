@@ -3,6 +3,7 @@ package command
 import (
 	"database/sql"
 	"errors"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -70,12 +71,26 @@ func sanitizedErrorInfo(err error) sql.NullString {
 	return boundedErrorInfo(genericWorkerErrorMessage)
 }
 
-// ResultReason returns a stored result without Fleet's error code, for an operator.
+// resultContext is text that tells where a curtailment command failed. The operator sees
+// the phase and the device next to the reason.
+var resultContext = strings.NewReplacer(
+	"failed to curtail device: ", "",
+	"failed to uncurtail device: ", "",
+	"fleet node reported command failure: ", "",
+	"execute command: ", "",
+)
+
+// resultDeviceID matches the device ID in an error of the SDK or of Fleet. A Fleet Node
+// uses its own IDs, so this cannot look for the ID that Fleet knows.
+var resultDeviceID = regexp.MustCompile(`(device not found|device unavailable|invalid device configuration): \S+| (?:for|by) device(?:ID)?: [^\s,]+`)
+
+// ResultReason returns the reason in a stored result, for an operator. It omits Fleet's
+// error code and the device ID, so that the same failure of many devices has one text.
 func ResultReason(errorInfo string) string {
 	if _, reason, found := strings.Cut(errorInfo, ": "); found {
-		return reason
+		errorInfo = reason
 	}
-	return errorInfo
+	return resultDeviceID.ReplaceAllString(resultContext.Replace(errorInfo), "$1")
 }
 
 // ResultUnsupported reports a stored result of a device that does not support the

@@ -52,6 +52,8 @@ const scheduleSourceLabel = "Schedule";
 const failureReasonLabels: Record<string, string> = {
   "curtail telemetry timeout": "no confirmation from telemetry",
   "restore telemetry timeout": "no confirmation from telemetry",
+  "transient curtail failure": "connection or command error",
+  other: "other reasons",
   unknown: "reason unknown",
 };
 const unavailableReasonLabels: Record<string, string> = {
@@ -369,7 +371,7 @@ export function getCurtailmentFailures(event: ProtoCurtailmentEvent): Curtailmen
     count: rollup.failureCount,
     reasons: rollup.failureReasons.map(({ phase, reason, count, deviceNames }) => ({
       phase: phase === CurtailmentTargetPhase.RESTORE ? "restore" : "curtail",
-      reason: failureReasonLabels[reason] ?? reason.replace(/^failed to (un)?curtail device: /, ""),
+      reason: failureReasonLabels[reason] ?? reason,
       count,
       deviceNames,
     })),

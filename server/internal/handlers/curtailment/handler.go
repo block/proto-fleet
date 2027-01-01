@@ -237,6 +237,21 @@ func (h *Handler) StartCurtailment(ctx context.Context, req *connect.Request[pb.
 	return connect.NewResponse(toStartResponse(plan, req.Msg)), nil
 }
 
+// changedEventProto returns an event after a change, with its targets. The rollup has its
+// own read, because the targets do not have the names that explain the failures.
+func (h *Handler) changedEventProto(ctx context.Context, orgID int64, event, permissionEvent *models.Event) (*pb.CurtailmentEvent, error) {
+	copyEventTargetSiteCoverage(event, permissionEvent)
+	targets, err := h.service.ListTargetsByEvent(ctx, orgID, event.EventUUID)
+	if err != nil {
+		return nil, err
+	}
+	event.TargetRollup, err = h.service.GetTargetRollup(ctx, orgID, event.EventUUID)
+	if err != nil {
+		return nil, err
+	}
+	return toEventProtoWithTargets(event, targets), nil
+}
+
 func (h *Handler) UpdateCurtailmentEvent(ctx context.Context, req *connect.Request[pb.UpdateCurtailmentEventRequest]) (*connect.Response[pb.UpdateCurtailmentEventResponse], error) {
 	if err := requireService(h.service, "UpdateCurtailmentEvent"); err != nil {
 		return nil, err
@@ -258,14 +273,11 @@ func (h *Handler) UpdateCurtailmentEvent(ctx context.Context, req *connect.Reque
 	if err != nil {
 		return nil, err
 	}
-	copyEventTargetSiteCoverage(event, permissionEvent)
-	targets, err := h.service.ListTargetsByEvent(ctx, info.OrganizationID, event.EventUUID)
+	changed, err := h.changedEventProto(ctx, info.OrganizationID, event, permissionEvent)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.UpdateCurtailmentEventResponse{
-		Event: toEventProtoWithTargets(event, targets),
-	}), nil
+	return connect.NewResponse(&pb.UpdateCurtailmentEventResponse{Event: changed}), nil
 }
 
 func (h *Handler) StopCurtailment(ctx context.Context, req *connect.Request[pb.StopCurtailmentRequest]) (*connect.Response[pb.StopCurtailmentResponse], error) {
@@ -295,15 +307,11 @@ func (h *Handler) StopCurtailment(ctx context.Context, req *connect.Request[pb.S
 	if err != nil {
 		return nil, err
 	}
-	copyEventTargetSiteCoverage(event, permissionEvent)
-	targets, err := h.service.ListTargetsByEvent(ctx, info.OrganizationID, event.EventUUID)
+	changed, err := h.changedEventProto(ctx, info.OrganizationID, event, permissionEvent)
 	if err != nil {
 		return nil, err
 	}
-
-	return connect.NewResponse(&pb.StopCurtailmentResponse{
-		Event: toEventProtoWithTargets(event, targets),
-	}), nil
+	return connect.NewResponse(&pb.StopCurtailmentResponse{Event: changed}), nil
 }
 
 func (h *Handler) ListActiveCurtailments(ctx context.Context, _ *connect.Request[pb.ListActiveCurtailmentsRequest]) (*connect.Response[pb.ListActiveCurtailmentsResponse], error) {
@@ -433,14 +441,11 @@ func (h *Handler) AdminTerminateEvent(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	copyEventTargetSiteCoverage(event, permissionEvent)
-	targets, err := h.service.ListTargetsByEvent(ctx, info.OrganizationID, event.EventUUID)
+	changed, err := h.changedEventProto(ctx, info.OrganizationID, event, permissionEvent)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&pb.AdminTerminateEventResponse{
-		Event: toEventProtoWithTargets(event, targets),
-	}), nil
+	return connect.NewResponse(&pb.AdminTerminateEventResponse{Event: changed}), nil
 }
 
 // ForceReleaseCurtailmentOwnership is an admin recovery path that releases

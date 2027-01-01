@@ -638,6 +638,7 @@ func TestCT1WithManyIsolatedBoardsIsNotConfirmed(t *testing.T) {
 	rollup, err := f.store.GetTargetRollupByEvent(t.Context(), f.orgID, event.EventUUID)
 	require.NoError(t, err)
 	require.Zero(t, rollup.RestoreFailed)
+	require.Equal(t, int64(1), rollup.FailureCount)
 	require.Equal(t, []models.TargetFailureReason{{Phase: models.TargetPhaseCurtail, Reason: "the container stopped, but isolated boards still mine", Count: 1, DeviceNames: []string{simulatedContainer}}}, rollup.FailureReasons)
 }
 

@@ -147,7 +147,8 @@ export interface CurtailmentFailureReason {
   deviceNames: string[];
 }
 
-// `count` includes miners that failed to curtail and were restored later.
+// `count` includes miners that failed to curtail and were restored later. A miner that
+// failed in both phases counts once, but it has two reasons.
 export interface CurtailmentFailures {
   count: number;
   reasons: CurtailmentFailureReason[];
