@@ -161,6 +161,13 @@ func TestSleepStopsTheWholeContainer(t *testing.T) {
 			require.Equal(t, tc.writes, f.writes)
 		})
 	}
+	t.Run("another writer changed the state", func(t *testing.T) {
+		d, f := newCurtailFixture(t, &mdk.MiningGroupCapability{Enabled: true, StateRevision: 7})
+		f.suspendErr = status.Error(codes.Aborted, "mining group state changed")
+		_, err := d.ContainerMining(t.Context(), sdk.ContainerMiningRequest{Action: sdk.ContainerMiningSleep})
+		require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+		require.NotEqual(t, codes.FailedPrecondition, status.Code(err), "the command queue must repeat the command")
+	})
 }
 
 // StopMining reaches only the default group here, so client boards would run.

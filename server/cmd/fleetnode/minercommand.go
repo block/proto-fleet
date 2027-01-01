@@ -1485,6 +1485,9 @@ func classifyMinerActionError(stage string, mc *pb.MinerCommand, err error) (pb.
 		if mc.GetContainerPowerFeed() != nil && refused {
 			return pb.AckCode_ACK_CODE_FAILED_PRECONDITION, "container power feed: " + st.Message()
 		}
+		if mc.GetContainerMining() != nil && refused {
+			return pb.AckCode_ACK_CODE_FAILED_PRECONDITION, "container mining: " + st.Message()
+		}
 		if mc.GetUpdateMinerPassword() != nil {
 			return pb.AckCode_ACK_CODE_UNAUTHENTICATED, msg
 		}

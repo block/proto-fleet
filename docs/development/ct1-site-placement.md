@@ -60,6 +60,11 @@ stored device-class metadata to skip containers. For a sleep, the schedule then 
 each container its own command. That command stops the whole container, also if mining
 groups are enabled, and an operator starts it again from the container menu. The creator
 of the schedule must have the stop permission at the current site of the container.
+A schedule reads the members of a device group when it runs. Thus a user who can change
+the group can add a container that the schedule then stops. Conventional miners have
+the same rule. If an unexpected error prevents the command, Fleet tries three times.
+Then it skips the container until the next run, and activity names the container. A
+one-time schedule has no next run.
 For a reboot or a power target, Fleet reports the skip in activity. A container has one
 power target in watts, and its controller can omit the maximum and the default that a
 schedule uses.

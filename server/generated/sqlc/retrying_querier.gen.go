@@ -3764,18 +3764,6 @@ func (q *retryingQuerier) GetConnectedPostgresIdentity(ctx context.Context) (Con
 	return result, err
 }
 
-func (q *retryingQuerier) GetContainerIdentifiersForCommands(ctx context.Context, arg GetContainerIdentifiersForCommandsParams) ([]string, error) {
-	var result []string
-	err := q.retrier.RetryQuery(ctx, "GetContainerIdentifiersForCommands", func() error {
-		callResult, callErr := q.next.GetContainerIdentifiersForCommands(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) GetContainerMeterReportingHourClosure(ctx context.Context) (GetContainerMeterReportingHourClosureRow, error) {
 	var result GetContainerMeterReportingHourClosureRow
 	err := q.retrier.RetryQuery(ctx, "GetContainerMeterReportingHourClosure", func() error {
@@ -3912,6 +3900,18 @@ func (q *retryingQuerier) GetContainerTopologyVersionID(ctx context.Context, arg
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "GetContainerTopologyVersionID", func() error {
 		callResult, callErr := q.next.GetContainerTopologyVersionID(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) GetContainersForCommands(ctx context.Context, arg GetContainersForCommandsParams) ([]GetContainersForCommandsRow, error) {
+	var result []GetContainersForCommandsRow
+	err := q.retrier.RetryQuery(ctx, "GetContainersForCommands", func() error {
+		callResult, callErr := q.next.GetContainersForCommands(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

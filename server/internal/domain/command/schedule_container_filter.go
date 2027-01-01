@@ -34,26 +34,27 @@ func (f *ScheduleContainerFilter) Apply(ctx context.Context, in CommandFilterInp
 	if in.CommandType != commandtype.StopMining && in.CommandType != commandtype.Reboot && in.CommandType != commandtype.SetPowerTarget {
 		return CommandFilterOutput{Kept: in.DeviceIdentifiers}, nil
 	}
-	containers, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) ([]string, error) {
-		return q.GetContainerIdentifiersForCommands(ctx, sqlc.GetContainerIdentifiersForCommandsParams{
+	containers, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) ([]sqlc.GetContainersForCommandsRow, error) {
+		return q.GetContainersForCommands(ctx, sqlc.GetContainersForCommandsParams{
 			OrgID: in.OrganizationID, DeviceIdentifiers: in.DeviceIdentifiers,
 		})
 	})
 	if err != nil {
 		return CommandFilterOutput{}, err
 	}
-	unsupported := make(map[string]bool, len(containers))
-	for _, identifier := range containers {
-		unsupported[identifier] = true
+	names := make(map[string]string, len(containers))
+	for _, container := range containers {
+		names[container.DeviceIdentifier] = container.Name
 	}
 	var out CommandFilterOutput
 	for _, identifier := range in.DeviceIdentifiers {
-		if !unsupported[identifier] {
+		name, isContainer := names[identifier]
+		if !isContainer {
 			out.Kept = append(out.Kept, identifier)
 			continue
 		}
 		out.Skipped = append(out.Skipped, SkippedDevice{
-			DeviceIdentifier: identifier, FilterName: f.Name(),
+			DeviceIdentifier: identifier, DeviceName: name, FilterName: f.Name(),
 			Reason: fmt.Sprintf("containers do not support generic %s commands", in.CommandType.String()),
 		})
 	}

@@ -839,17 +839,24 @@ func TestExecuteSchedule_SleepSendsEachContainerItsOwnCommand(t *testing.T) {
 		{TargetType: pb.ScheduleTargetType_SCHEDULE_TARGET_TYPE_MINER, TargetId: "rig"},
 	}, nil)
 	container := func(identifier string) commanddomain.SkippedDevice {
-		return commanddomain.SkippedDevice{DeviceIdentifier: identifier, FilterName: commanddomain.ScheduleContainerFilterName}
+		return commanddomain.SkippedDevice{DeviceIdentifier: identifier, DeviceName: "CT1 " + identifier, FilterName: commanddomain.ScheduleContainerFilterName}
 	}
 	curtailed := commanddomain.SkippedDevice{DeviceIdentifier: "curtailed", FilterName: commanddomain.CurtailmentActiveFilterName}
 	cmdSvc.EXPECT().StopMining(gomock.Any(), gomock.Any()).Return(&commanddomain.CommandResult{
 		BatchIdentifier: "miners", DispatchedCount: 3,
-		Skipped: []commanddomain.SkippedDevice{container("ready"), container("curtailed"), container("denied"), container("broken")},
+		Skipped: []commanddomain.SkippedDevice{container("ready"), container("curtailed"), container("denied"), container("moved"), container("broken"), container("recovered")},
 	}, nil)
+	internal := fleeterror.NewInternalError("private database detail")
+	p.containerSleepRetryDelay = 0
 	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "ready").Return(&commanddomain.CommandResult{BatchIdentifier: "container", DispatchedCount: 1}, nil)
 	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "curtailed").Return(&commanddomain.CommandResult{Skipped: []commanddomain.SkippedDevice{curtailed}}, nil)
 	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "denied").Return(nil, fleeterror.NewForbiddenError("no permission at the site"))
-	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "broken").Return(nil, errors.New("private database detail"))
+	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "moved").Return(nil, fleeterror.NewForbiddenError("no permission at the site"))
+	cmdSvc.EXPECT().SleepContainer(gomock.Any(), "broken").Return(nil, internal).Times(containerSleepAttempts)
+	gomock.InOrder(
+		cmdSvc.EXPECT().SleepContainer(gomock.Any(), "recovered").Return(nil, internal),
+		cmdSvc.EXPECT().SleepContainer(gomock.Any(), "recovered").Return(&commanddomain.CommandResult{BatchIdentifier: "recovered", DispatchedCount: 1}, nil),
+	)
 	procStore.EXPECT().UpdateScheduleAfterRun(gomock.Any(), int64(1), gomock.Any(), gomock.Nil(), statusCompleted).Return(nil)
 
 	p.executeSchedule(context.Background(), 1)
@@ -860,11 +867,12 @@ func TestExecuteSchedule_SleepSendsEachContainerItsOwnCommand(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		`Schedule "night" skipped 1 miners locked by an active curtailment event [<nil>]`,
-		`Schedule "night" skipped 1 containers: internal error [<nil>]`,
-		`Schedule "night" skipped 1 containers: no permission at the site [<nil>]`,
+		`Schedule "night" skipped CT1 broken: internal error [<nil>]`,
+		`Schedule "night" skipped CT1 denied, CT1 moved: no permission at the site [<nil>]`,
 		`Schedule "night" completed (no future runs remain) [<nil>]`,
 		`Schedule "night" dispatched the "sleep" command. Device count: 3 [miners]`,
 		`Schedule "night" dispatched the "sleep" command. Device count: 1 [container]`,
+		`Schedule "night" dispatched the "sleep" command. Device count: 1 [recovered]`,
 	}, logged)
 }
 

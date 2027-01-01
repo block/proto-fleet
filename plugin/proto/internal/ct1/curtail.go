@@ -89,6 +89,11 @@ func (d *Device) sleepContainer(ctx context.Context, c *Client) error {
 		// The command queue shows the reason of this code, and does not repeat the command.
 		return sdk.WriteRefused(status.Error(codes.FailedPrecondition, refusal.Message), sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
 	}
+	if status.Code(err) == codes.Aborted {
+		// The controller refused the write, because its state changed after the read. This
+		// evidence lets the command queue try again. Nothing else repeats a scheduled sleep.
+		return sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
+	}
 	return err
 }
 

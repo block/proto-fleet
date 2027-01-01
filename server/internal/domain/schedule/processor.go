@@ -33,6 +33,9 @@ const (
 	revertPerformanceMode = commandpb.PerformanceMode_PERFORMANCE_MODE_EFFICIENCY
 	schedulerActorName    = "scheduler"
 	oneTimeRetryDelay     = time.Second
+
+	containerSleepAttempts   = 3
+	containerSleepRetryDelay = 5 * time.Second
 )
 
 var errProcessorStopping = errors.New("schedule processor is still stopping")
@@ -106,6 +109,8 @@ type Processor struct {
 	activitySvc     *activity.Service
 	now             func() time.Time
 
+	containerSleepRetryDelay time.Duration
+
 	lifecycleMu sync.Mutex
 	activation  *processorActivation
 	mu          sync.Mutex
@@ -133,6 +138,8 @@ func NewProcessor(
 		activitySvc:     activitySvc,
 		now:             time.Now,
 		jobs:            make(map[int64]jobEntry),
+
+		containerSleepRetryDelay: containerSleepRetryDelay,
 	}
 }
 
@@ -627,29 +634,46 @@ func (p *Processor) dispatch(ctx context.Context, sched *pb.Schedule, selector *
 }
 
 // sleepContainers sends the container command to each container that the general command
-// skipped, and returns the new batches. Only that command checks the site.
+// skipped, and returns the new batches. Only that command checks the site. It tries again
+// after an unexpected error, because the next run can be a day away, and a one-time
+// schedule has none.
 func (p *Processor) sleepContainers(ctx context.Context, scheduleID int64, result *command.CommandResult) (batches []*command.CommandResult) {
-	skipped := result.Skipped
+	pending := result.Skipped
 	result.Skipped = nil
-	for _, device := range skipped {
-		if device.FilterName != command.ScheduleContainerFilterName {
-			result.Skipped = append(result.Skipped, device)
-			continue
-		}
-		sleep, err := p.commandSvc.SleepContainer(ctx, device.DeviceIdentifier)
-		if err != nil {
-			slog.Error("failed to put container to sleep", "schedule_id", scheduleID, "device_identifier", device.DeviceIdentifier, "error", err)
-			device.Reason = "internal error"
+	for attempt := 1; len(pending) > 0; attempt++ {
+		var failed []command.SkippedDevice
+		for _, device := range pending {
+			if device.FilterName != command.ScheduleContainerFilterName {
+				result.Skipped = append(result.Skipped, device)
+				continue
+			}
+			sleep, err := p.commandSvc.SleepContainer(ctx, device.DeviceIdentifier)
+			if err == nil {
+				result.Skipped = append(result.Skipped, sleep.Skipped...)
+				if sleep.DispatchedCount > 0 {
+					batches = append(batches, sleep)
+				}
+				continue
+			}
+			slog.Error("failed to put container to sleep", "schedule_id", scheduleID, "device_identifier", device.DeviceIdentifier, "attempt", attempt, "error", err)
 			var refusal fleeterror.FleetError
-			if errors.As(err, &refusal) && refusal.IsExpected() {
+			switch {
+			case errors.As(err, &refusal) && refusal.IsExpected():
 				device.Reason = refusal.DebugMessage
+			case attempt < containerSleepAttempts && ctx.Err() == nil:
+				failed = append(failed, device)
+				continue
+			default:
+				device.Reason = "internal error"
 			}
 			result.Skipped = append(result.Skipped, device)
-			continue
 		}
-		result.Skipped = append(result.Skipped, sleep.Skipped...)
-		if sleep.DispatchedCount > 0 {
-			batches = append(batches, sleep)
+		pending = failed
+		if len(pending) > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(p.containerSleepRetryDelay):
+			}
 		}
 	}
 	return batches
@@ -978,23 +1002,24 @@ func (p *Processor) logCurtailmentActiveSkip(ctx context.Context, sched *pb.Sche
 	})
 }
 
-// logContainerSkips records one event for each reason.
+// logContainerSkips records one event for each reason. It names the containers, because
+// an operator must then stop each of them by hand.
 func (p *Processor) logContainerSkips(ctx context.Context, sched *pb.Schedule, orgID int64, result *command.CommandResult) {
 	if p.activitySvc == nil || result == nil {
 		return
 	}
-	counts := make(map[string]int)
+	names := make(map[string][]string)
 	for _, device := range result.Skipped {
 		if device.FilterName == command.ScheduleContainerFilterName {
-			counts[device.Reason]++
+			names[device.Reason] = append(names[device.Reason], device.DeviceName)
 		}
 	}
 	actor := schedulerActorName
-	for _, reason := range slices.Sorted(maps.Keys(counts)) {
+	for _, reason := range slices.Sorted(maps.Keys(names)) {
 		p.activitySvc.Log(ctx, activitymodels.Event{
 			Category:       activitymodels.CategorySchedule,
 			Type:           "schedule_container_skip",
-			Description:    fmt.Sprintf("Schedule %q skipped %d containers: %s", sched.Name, counts[reason], reason),
+			Description:    fmt.Sprintf("Schedule %q skipped %s: %s", sched.Name, strings.Join(names[reason], ", "), reason),
 			ActorType:      activitymodels.ActorScheduler,
 			UserID:         &actor,
 			Username:       &actor,

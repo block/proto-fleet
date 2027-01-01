@@ -21,6 +21,8 @@ func TestPendingActivationQueuedControls(t *testing.T) {
 		{"stop", commandtype.StopMining, "", true},
 		{"reboot", commandtype.Reboot, "", true},
 		{"container stop", commandtype.ContainerMining, `{"request":{"action":"set_mining","mining":false}}`, true},
+		{"container sleep", commandtype.ContainerMining, `{"request":{"action":"sleep"}}`, true},
+		{"container resume", commandtype.ContainerMining, `{"request":{"action":"resume"}}`, true},
 		{"container start", commandtype.ContainerMining, `{"request":{"action":"set_mining","mining":true}}`, false},
 		{"container power", commandtype.ContainerMining, `{"request":{"action":"set_power_target","power":{"watts":1000}}}`, false},
 		{"missing state", commandtype.ContainerMining, `{"request":{"action":"set_mining"}}`, false},

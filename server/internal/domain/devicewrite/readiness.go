@@ -234,7 +234,9 @@ func RequireNoMiningGroupDeactivation(ctx context.Context, q sqlc.Querier, organ
 	return fleeterror.NewFailedPreconditionError("Mining groups are being disabled. Wait for this change or recovery to finish before submitting device changes.")
 }
 
-// Placement alone must not prevent an operator from stopping or rebooting.
+// Placement alone must not prevent an operator or a schedule from stopping, or an
+// operator from rebooting or resuming. Placement does not complete while a container
+// is suspended, so a sleep without a resume would leave it asleep.
 // Keep this separate from MayAffectPools: these commands still conflict with
 // physical pool writes and must not interrupt an unfinished activation.
 func requireActivationPoolCommand(ctx context.Context, q sqlc.Querier, organizationID, deviceID int64, kind commandtype.Type, payload []byte) error {
@@ -252,7 +254,14 @@ func requireActivationPoolCommand(ctx context.Context, q sqlc.Querier, organizat
 		var command struct {
 			Request sdk.ContainerMiningRequest `json:"request"`
 		}
-		allowed = json.Unmarshal(payload, &command) == nil && command.Request.Validate() == nil && command.Request.Action == "set_mining" && !*command.Request.Mining
+		if json.Unmarshal(payload, &command) == nil && command.Request.Validate() == nil {
+			switch command.Request.Action {
+			case "set_mining":
+				allowed = !*command.Request.Mining
+			case sdk.ContainerMiningSleep, sdk.ContainerMiningResume:
+				allowed = true
+			}
+		}
 	}
 	if !allowed {
 		return fleeterror.NewFailedPreconditionError(ActivationPoolPlacementPending)

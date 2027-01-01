@@ -20,6 +20,7 @@ const (
 // SkippedDevice describes one identifier excluded by a CommandFilter.
 type SkippedDevice struct {
 	DeviceIdentifier string
+	DeviceName       string // for display; only the container filter sets it
 	FilterName       string
 	Reason           string
 }

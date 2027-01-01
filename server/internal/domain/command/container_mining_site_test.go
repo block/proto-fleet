@@ -201,8 +201,14 @@ func TestScheduledSleepNeedsThePermissionAtTheSiteOfTheContainer(t *testing.T) {
 			_, err = f.q.AssignRole(t.Context(), sqlc.AssignRoleParams{UserID: f.session.UserID, OrganizationID: f.orgID, RoleID: roles[authz.BuiltinKeySuperAdmin], ScopeType: "org"})
 			require.NoError(t, err)
 			if tc.noPermission {
-				role, err := f.q.UpsertCustomRoleForOrg(t.Context(), sqlc.UpsertCustomRoleForOrgParams{Name: "none", OrganizationID: sql.NullInt64{Int64: f.orgID, Valid: true}})
+				role, err := f.q.UpsertCustomRoleForOrg(t.Context(), sqlc.UpsertCustomRoleForOrgParams{Name: "no stop", OrganizationID: sql.NullInt64{Int64: f.orgID, Valid: true}})
 				require.NoError(t, err)
+				others, err := f.q.GetPermissionsByKeys(t.Context(), []string{authz.PermMinerRead, authz.PermMinerStartMining, authz.PermMinerReboot})
+				require.NoError(t, err)
+				require.Len(t, others, 3)
+				for _, permission := range others {
+					require.NoError(t, f.q.AssignPermissionToRole(t.Context(), sqlc.AssignPermissionToRoleParams{RoleID: role, PermissionID: permission.ID}))
+				}
 				_, err = f.q.AssignRole(t.Context(), sqlc.AssignRoleParams{UserID: f.session.UserID, OrganizationID: f.orgID, RoleID: role, ScopeType: "site", ScopeID: sql.NullInt64{Int64: f.siteA, Valid: true}})
 				require.NoError(t, err)
 			}
