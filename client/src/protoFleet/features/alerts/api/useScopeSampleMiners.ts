@@ -28,6 +28,7 @@ export function useScopeSampleMiners(enabled: boolean, scope: UseAlertScopeResul
   const [loading, setLoading] = useState(false);
 
   const scopeKey = JSON.stringify({
+    o: scope.isOrgWide,
     a: scope.allSites,
     s: scope.siteIds,
     b: scope.buildingIds,
