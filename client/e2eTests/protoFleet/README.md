@@ -142,10 +142,14 @@ This script:
 
 - builds Proto Fleet locally
 - starts a local `vite preview` server on port `5173`
-- resets the fake backend before each viewport run
-- waits for `fleet-api` to report ready on `http://127.0.0.1:4000/health/ready`
+- starts a clean fake backend before each viewport run
+- waits for `fleet-api` to report ready
 - runs `spec/onboardingVisual.spec.ts` inside the official Linux Playwright image, reusing the local Playwright packages from `client/node_modules` instead of installing dependencies inside Docker
 - copies the refreshed screenshots back into `e2eTests/protoFleet/spec/onboardingVisual.spec.ts-snapshots/visual`
+
+The fake backend has its own Compose project for each worktree, with its own volume, network and API port. Thus, you can
+refresh the screenshots while a development stack runs. The script removes its containers, volume, images and network
+when it stops.
 
 The Playwright container reaches the host preview through `host.docker.internal`, so this flow is intended for Docker
 Desktop on macOS. If port `5173` is already in use, the script automatically falls back to the next free port in the `5173-5193` range. You can still force a specific port with `PREVIEW_PORT=5180`.

@@ -219,7 +219,8 @@ developer_workflows:
   - scripts/check-changed.sh
   - scripts/check-changed_test.sh
   - scripts/test-db.sh
-  # scripts/check-changed_test.sh renders the fleetnode UI-test Compose overlay.
+  - client/scripts/update-protofleet-visual-snapshots-linux.sh
+  # scripts/check-changed_test.sh renders the Compose overlays.
   - server/docker-compose*.yaml
 
 # Only scheduled E2E runs submit reports. Check the CLI in Developer Workflow Tests.

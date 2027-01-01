@@ -15,8 +15,9 @@ Examples:
 
 What it does:
   1. Builds Proto Fleet locally (unless --skip-build is provided)
-  2. Starts a local Vite preview on port 5173
-  3. Resets the fake backend before each project
+  2. Starts a local Vite preview on port 5173, or on the next free port
+  3. Starts a clean fake backend before each project. The backend has its own
+     Compose project, so it does not stop or erase another stack.
   4. Runs the visual spec inside the official Linux Playwright image
   5. Copies the refreshed screenshots back into the repo
 
@@ -31,6 +32,12 @@ EOF
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 CLIENT_DIR=$(cd -- "$SCRIPT_DIR/.." && pwd)
 REPO_ROOT=$(cd -- "$CLIENT_DIR/.." && pwd)
+
+# Compose names a project after its directory, so the stacks of all checkouts
+# with a server/ directory share the name "server". This script erases its
+# backend. Give each worktree its own project, so that no other stack is erased.
+WORKTREE_ID=$(cd -- "$REPO_ROOT" && pwd -P | git hash-object --stdin)
+COMPOSE_PROJECT="fleet-visual-${WORKTREE_ID:0:16}"
 
 DEFAULT_PREVIEW_PORT=5173
 PREVIEW_PORT="${PREVIEW_PORT:-${DEFAULT_PREVIEW_PORT}}"
@@ -240,7 +247,7 @@ else
   echo "Using Playwright ${CACHED_PLAYWRIGHT_VERSION} from ${PLAYWRIGHT_NODE_MODULES_SOURCE} and matching Docker image ${PLAYWRIGHT_IMAGE} because ${PLAYWRIGHT_VERSION} is not available there." >&2
 fi
 
-find_available_preview_port() {
+find_available_port() {
   local port="$1"
   local max_port=$((port + 20))
 
@@ -257,7 +264,7 @@ find_available_preview_port() {
 
 if lsof -iTCP:"${PREVIEW_PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
   if [[ "${PREVIEW_PORT}" == "${DEFAULT_PREVIEW_PORT}" ]]; then
-    if ! PREVIEW_PORT=$(find_available_preview_port "${DEFAULT_PREVIEW_PORT}"); then
+    if ! PREVIEW_PORT=$(find_available_port "${DEFAULT_PREVIEW_PORT}"); then
       echo "No free preview port found in ${DEFAULT_PREVIEW_PORT}-$((DEFAULT_PREVIEW_PORT + 20)). Set PREVIEW_PORT explicitly." >&2
       exit 1
     fi
@@ -269,24 +276,59 @@ if lsof -iTCP:"${PREVIEW_PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
   fi
 fi
 
+if ! VISUAL_API_PORT=$(find_available_port 4000); then
+  echo "No free port found for fleet-api in 4000-4020." >&2
+  exit 1
+fi
+# server/docker-compose.visual-refresh.yaml reads this variable.
+export VISUAL_API_PORT
+
+FLEET_API_URL="http://127.0.0.1:${VISUAL_API_PORT}"
 HOST_PREVIEW_URL="http://127.0.0.1:${PREVIEW_PORT}"
 CONTAINER_BASE_URL="${E2E_BASE_URL_FOR_CONTAINER:-http://host.docker.internal:${PREVIEW_PORT}}"
 
 BACKEND_MANAGED=0
 PREVIEW_PID=""
-PREVIEW_LOG="${REPO_ROOT}/.tmp/protofleet-visual-preview.log"
-mkdir -p "${REPO_ROOT}/.tmp"
+PREVIEW_LOG="${REPO_ROOT}/.cache/visual-refresh/preview.log"
+mkdir -p "$(dirname -- "${PREVIEW_LOG}")"
+
+compose() {
+  (
+    cd -- "${REPO_ROOT}/server"
+    docker compose -p "${COMPOSE_PROJECT}" \
+      -f docker-compose.yaml -f docker-compose.visual-refresh.yaml "$@"
+  )
+}
+
+# Docker rejects a subnet that overlaps another network. Thus, the first subnet
+# that it accepts is free.
+create_backend_network() {
+  local octet error=""
+
+  if docker network inspect "${COMPOSE_PROJECT}" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  for octet in {60..99}; do
+    if error=$(docker network create --subnet "192.168.${octet}.0/24" "${COMPOSE_PROJECT}" 2>&1 >/dev/null); then
+      return 0
+    fi
+  done
+
+  echo "Could not create the fake backend network: ${error}" >&2
+  return 1
+}
 
 cleanup() {
   if [[ "${BACKEND_MANAGED}" -eq 1 ]]; then
-    (
-      cd "${REPO_ROOT}/server"
-      "${JUST_BIN}" stop
-    ) >/dev/null 2>&1 || true
+    if ! { compose down --volumes --rmi local && docker network rm "${COMPOSE_PROJECT}"; } >/dev/null 2>&1; then
+      echo "Could not remove the fake backend. Remove the Compose project ${COMPOSE_PROJECT} manually." >&2
+    fi
   fi
 
   if [[ -n "${PREVIEW_PID}" ]] && kill -0 "${PREVIEW_PID}" >/dev/null 2>&1; then
     kill "${PREVIEW_PID}" >/dev/null 2>&1 || true
+    wait "${PREVIEW_PID}" 2>/dev/null || true
   fi
 }
 
@@ -294,13 +336,13 @@ trap cleanup EXIT
 
 wait_for_fleet_api_ready() {
   for _ in {1..120}; do
-    if curl --fail --silent --show-error "http://127.0.0.1:4000/health/ready" >/dev/null 2>&1; then
+    if curl --fail --silent --show-error "${FLEET_API_URL}/health/ready" >/dev/null 2>&1; then
       return 0
     fi
     sleep 0.5
   done
 
-  echo "fleet-api did not become ready on 127.0.0.1:4000" >&2
+  echo "fleet-api did not become ready on ${FLEET_API_URL}" >&2
   return 1
 }
 
@@ -321,7 +363,9 @@ echo "Building Linux plugin binaries for the fake backend..."
 echo "Starting Proto Fleet preview on ${HOST_PREVIEW_URL}..."
 (
   cd "${CLIENT_DIR}"
-  npm run preview:protoFleet -- --host 0.0.0.0 --port "${PREVIEW_PORT}"
+  # With exec, PREVIEW_PID is the server and not a wrapper, so cleanup stops it.
+  exec env FLEET_PROXY_URL="${FLEET_API_URL}" \
+    ./node_modules/.bin/vite preview --mode protoFleet --host 0.0.0.0 --port "${PREVIEW_PORT}" --strictPort
 ) >"${PREVIEW_LOG}" 2>&1 &
 PREVIEW_PID=$!
 
@@ -341,12 +385,11 @@ run_linux_playwright() {
   local project="$1"
 
   echo
-  echo "Resetting fake backend for ${project}..."
+  echo "Starting a clean fake backend for ${project}..."
   BACKEND_MANAGED=1
-  (
-    cd "${REPO_ROOT}/server"
-    "${JUST_BIN}" rebuild-services
-  )
+  create_backend_network
+  compose down --volumes
+  compose up --build -d
 
   echo "Waiting for fleet-api readiness..."
   wait_for_fleet_api_ready

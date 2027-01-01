@@ -529,4 +529,71 @@ if ! grep -qx 'compose -p fleet-test-db-gone -f docker-compose.test-db.yaml down
   exit 1
 fi
 
+# The visual refresh erases its backend. It must not touch another stack, and it
+# must run while another stack uses the default ports and subnet.
+VISUAL_API_PORT=4001 docker compose -p fleet-visual-check \
+  -f server/docker-compose.yaml -f server/docker-compose.visual-refresh.yaml config --format json |
+  jq -e '
+    ([.services[] | .ports // [] | .[]] | length == 1) and
+    (.services."fleet-api".ports[0] | .host_ip == "127.0.0.1" and .published == "4001" and .target == 4000) and
+    (.networks."fleet-network" | .name == "fleet-visual-check" and .external == true) and
+    ([.volumes[].name] == ["fleet-visual-check_timescaledb-data"])
+  ' >/dev/null || { echo "Visual refresh resources must be isolated per worktree" >&2; exit 1; }
+
+# The refresh script runs in a fixture checkout with stub commands. The stubs
+# report that port 4000 and the first subnet are in use.
+visual_fixture="$test_tmp/visual-refresh"
+visual_client="$visual_fixture/repo/client"
+visual_script=update-protofleet-visual-snapshots-linux.sh
+mkdir -p "$visual_fixture/bin" "$visual_fixture/repo/server" "$visual_client/scripts" "$visual_client/node_modules/.bin"
+cp "client/scripts/$visual_script" "$visual_client/scripts/"
+printf '{"devDependencies":{"@playwright/test":"1.2.3"}}\n' >"$visual_client/package.json"
+for package in playwright playwright-core; do
+  mkdir -p "$visual_client/node_modules/$package"
+  printf '{"version":"1.2.3"}\n' >"$visual_client/node_modules/$package/package.json"
+done
+cat >"$visual_client/node_modules/.bin/vite" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "$$" "$FLEET_PROXY_URL" >"$STUB_ROOT/preview"
+exec sleep 60
+STUB
+cat >"$visual_fixture/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$*" "${VISUAL_API_PORT:-}" >>"$STUB_ROOT/docker.log"
+case "$*" in
+  "network inspect "* | "network create --subnet 192.168.60.0/24 "*) exit 1 ;;
+esac
+STUB
+cat >"$visual_fixture/bin/lsof" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = -iTCP:4000 ]
+STUB
+for name in curl just npm; do
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >>"$STUB_ROOT/commands.log"\n' "$name" >"$visual_fixture/bin/$name"
+done
+chmod +x "$visual_fixture/bin/"* "$visual_client/node_modules/.bin/vite"
+
+PATH="$visual_fixture/bin:$PATH" STUB_ROOT="$visual_fixture" JUST_BIN="$visual_fixture/bin/just" \
+  bash "$visual_client/scripts/$visual_script" --confirm-overwrite --project=desktop >/dev/null
+
+visual_project="$(sed -nE 's/^compose -p ([^ ]+) .*/\1/p' "$visual_fixture/docker.log" | sort -u)"
+if ! [[ "$visual_project" =~ ^fleet-visual-[0-9a-f]{16}$ ]] ||
+  grep '^compose ' "$visual_fixture/docker.log" |
+    grep -qvE '^compose -p [^ ]+ -f docker-compose\.yaml -f docker-compose\.visual-refresh\.yaml .*\|4001$' ||
+  grep -qE '^just (stop|rebuild)' "$visual_fixture/commands.log"; then
+  echo "$visual_script must use one fleet-visual-<16 hex digits> project for its whole backend" >&2
+  exit 1
+fi
+if ! grep -qx "network create --subnet 192.168.61.0/24 $visual_project|4001" "$visual_fixture/docker.log" ||
+  ! grep -qE ' down --volumes --rmi local\|4001$' "$visual_fixture/docker.log" ||
+  ! grep -qx "network rm $visual_project|4001" "$visual_fixture/docker.log"; then
+  echo "$visual_script must use a free subnet, and must remove its volume, images and network" >&2
+  exit 1
+fi
+read -r visual_preview_pid visual_proxy_url <"$visual_fixture/preview"
+if [ "$visual_proxy_url" != http://127.0.0.1:4001 ] || kill -0 "$visual_preview_pid" 2>/dev/null; then
+  echo "$visual_script must send the preview to its own backend, and must stop the preview" >&2
+  exit 1
+fi
+
 echo "developer workflow configuration and agent skill parity passed"
