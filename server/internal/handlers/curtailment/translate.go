@@ -615,6 +615,13 @@ func toPreviewResponse(plan *curtailment.Plan, req *pb.PreviewCurtailmentPlanReq
 		}
 		skipped = append(skipped, candidate)
 	}
+	var unavailable []*pb.SkippedCandidate
+	for _, target := range plan.Selected {
+		container, isContainer := plan.Containers[target.DeviceIdentifier]
+		if isContainer && target.TargetState == models.TargetStateUnavailable {
+			unavailable = append(unavailable, &pb.SkippedCandidate{DeviceIdentifier: target.DeviceIdentifier, Reason: target.LastError, ContainerName: container.Name})
+		}
+	}
 	resp := &pb.PreviewCurtailmentPlanResponse{
 		Candidates:                candidates,
 		EstimatedReductionKw:      plan.EstimatedReductionKW,
@@ -623,6 +630,7 @@ func toPreviewResponse(plan *curtailment.Plan, req *pb.PreviewCurtailmentPlanReq
 		SkippedCandidates:         skipped,
 		PolicyTargetCount:         uint32SaturatingInt64(int64(plan.PolicyTargetCount)),
 		UnavailableTargetCount:    uint32SaturatingInt64(int64(plan.UnavailableTargetCount)),
+		UnavailableContainers:     unavailable,
 	}
 	// Echo FIXED_KW params so the UI can render the undershoot delta.
 	if fk := req.GetFixedKw(); fk != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -2250,10 +2251,19 @@ func TestService_Preview_CountsAContainerOnlyForTheFullSite(t *testing.T) {
 	assert.Empty(t, plan.Skipped)
 }
 
-type fakeContainerReadiness map[string]models.ContainerCurtailReadiness
+// fakeContainerReadiness finds only the requested devices of its organization.
+type fakeContainerReadiness struct {
+	orgID   int64
+	devices map[string]models.ContainerCurtailReadiness
+	err     error
+}
 
-func (f fakeContainerReadiness) ContainerCurtailReadiness(context.Context, int64, []string) (map[string]models.ContainerCurtailReadiness, error) {
-	return f, nil
+func (f fakeContainerReadiness) ContainerCurtailReadiness(_ context.Context, orgID int64, deviceIdentifiers []string) (map[string]models.ContainerCurtailReadiness, error) {
+	found := maps.Clone(f.devices)
+	maps.DeleteFunc(found, func(identifier string, _ models.ContainerCurtailReadiness) bool {
+		return orgID != f.orgID || !slices.Contains(deviceIdentifiers, identifier)
+	})
+	return found, f.err
 }
 
 func TestService_Preview_ExcludesContainersThatFleetCannotCurtail(t *testing.T) {
@@ -2266,7 +2276,40 @@ func TestService_Preview_ExcludesContainersThatFleetCannotCurtail(t *testing.T) 
 		return c
 	}
 	refused := models.ContainerCurtailReadiness{Name: "refused", Refusal: "needs an update"}
-	readiness := fakeContainerReadiness{"ct1-old": refused, "ct1-off": refused, "ct1": {Name: "ready"}}
+	readiness := fakeContainerReadiness{orgID: orgID, devices: map[string]models.ContainerCurtailReadiness{
+		"ct1-old": refused, "ct1-off": refused, "ct1": {Name: "ready"}, "rig": {Refusal: "a rig has no check"},
+	}}
+	newService := func(readiness ContainerReadiness) *Service {
+		store := newFakeStore()
+		store.orgConfigByOrg[orgID] = defaultOrgConfig(orgID)
+		store.candidatesByOrg[orgID] = []*models.Candidate{
+			container("ct1-old", "ACTIVE"), container("ct1-off", "OFFLINE"), container("ct1", "ACTIVE"), minerWithEff("rig", 3000, 100, 20),
+		}
+		return NewService(store, WithContainerReadiness(readiness))
+	}
+
+	t.Run("fixed kW", func(t *testing.T) {
+		t.Parallel()
+		req := validRequest(orgID)
+		req.TargetKW = 2
+
+		plan, err := newService(readiness).Preview(t.Context(), req)
+		require.NoError(t, err)
+		assert.Equal(t, []SkippedDevice{
+			{"ct1-old", SkipContainerNeedsFullShutdown}, {"ct1-off", SkipContainerNeedsFullShutdown}, {"ct1", SkipContainerNeedsFullShutdown},
+		}, plan.Skipped, "the mode is the reason, also for a refused container")
+		assert.Equal(t, "refused", plan.Containers["ct1-old"].Name)
+		assert.InDelta(t, 3.0, plan.EstimatedReductionKW, 0.001)
+	})
+
+	t.Run("failed check", func(t *testing.T) {
+		t.Parallel()
+		req := validRequest(orgID)
+		req.Mode, req.TargetKW = models.ModeFullFleet, 0
+
+		_, err := newService(fakeContainerReadiness{err: assert.AnError}).Preview(t.Context(), req)
+		require.ErrorIs(t, err, assert.AnError, "the estimate must not contain a container that Fleet did not check")
+	})
 
 	for _, tc := range []struct {
 		name        string
@@ -2279,12 +2322,7 @@ func TestService_Preview_ExcludesContainersThatFleetCannotCurtail(t *testing.T) 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			store := newFakeStore()
-			store.orgConfigByOrg[orgID] = defaultOrgConfig(orgID)
-			store.candidatesByOrg[orgID] = []*models.Candidate{
-				container("ct1-old", "ACTIVE"), container("ct1-off", "OFFLINE"), container("ct1", "ACTIVE"), minerWithEff("rig", 3000, 100, 20),
-			}
-			svc := NewService(store, WithContainerReadiness(readiness))
+			svc := newService(readiness)
 			start := validStartRequest(orgID)
 			start.Mode, start.TargetKW, start.ForceIncludeAllPairedMiners = models.ModeFullFleet, 0, tc.allPaired
 			start.CanUseAdminControls = true

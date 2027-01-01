@@ -3,7 +3,7 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 
 import { curtailmentClient } from "@/protoFleet/api/clients";
 import { formatCurtailmentDuration, formatCurtailmentPlanScopeLabel } from "@/protoFleet/api/curtailmentDisplayUtils";
-import { describeSkippedContainers } from "@/protoFleet/api/curtailmentMappers";
+import { describeContainersThatDoNotStop } from "@/protoFleet/api/curtailmentMappers";
 import { curtailmentNumericFieldLimits } from "@/protoFleet/api/curtailmentNumericFields";
 import {
   isResponseProfileExecutionConflict,
@@ -62,6 +62,8 @@ type CurtailmentPlanPreviewRequestValues = Pick<
 interface CurtailmentPlanPreviewResult {
   preview?: CurtailmentPlanPreview;
   previewError?: string;
+  // The request succeeded, but nothing can stop. `previewError` tells why.
+  isPreviewEmpty?: boolean;
   isPreviewLoading: boolean;
 }
 
@@ -70,6 +72,7 @@ interface CurtailmentPlanPreviewState {
   responseRequestKey?: string;
   responseRequestValues?: CurtailmentPlanPreviewRequestValues;
   previewError?: string;
+  isPreviewEmpty?: boolean;
   isPreviewLoading: boolean;
   requestKey?: string;
 }
@@ -93,13 +96,13 @@ interface CurtailmentPlanPreviewSource {
   selectedMinerCount: number;
   facilityFanDeviceCount?: number;
   unavailableMinerCount?: number;
-  skippedContainers?: string[];
+  containerNotes?: string[];
   targetKw?: number;
   estimatedReductionKw: number;
 }
 
-function getEmptyPreviewError({ skippedCandidates }: PreviewCurtailmentPlanResponse): string {
-  return ["No miners match this curtailment", ...describeSkippedContainers(skippedCandidates)]
+function getEmptyPreviewError(response: PreviewCurtailmentPlanResponse): string {
+  return ["No miners match this curtailment", ...describeContainersThatDoNotStop(response)]
     .map((sentence) => `${sentence}.`)
     .join(" ");
 }
@@ -291,7 +294,7 @@ export function createCurtailmentPlanPreview(
       source.unavailableMinerCount !== undefined && Number.isFinite(source.unavailableMinerCount)
         ? source.unavailableMinerCount
         : undefined,
-    skippedContainers: source.skippedContainers,
+    containerNotes: source.containerNotes,
     targetKw,
     estimatedReductionKw,
     curtailEstimate: estimateCurtailDuration(values, selectedMinerCount),
@@ -314,7 +317,7 @@ function toCurtailmentPlanPreview(
   return createCurtailmentPlanPreview(values, {
     selectedMinerCount: response.policyTargetCount > 0 ? response.policyTargetCount : response.candidates.length,
     unavailableMinerCount: response.unavailableTargetCount,
-    skippedContainers: describeSkippedContainers(response.skippedCandidates),
+    containerNotes: describeContainersThatDoNotStop(response),
     targetKw,
     estimatedReductionKw: response.estimatedReductionKw,
   });
@@ -402,6 +405,7 @@ export function useCurtailmentPlanPreview({
       setState((current) => ({
         ...current,
         previewError: undefined,
+        isPreviewEmpty: undefined,
         isPreviewLoading: true,
         requestKey: requestState.requestKey,
       }));
@@ -419,6 +423,7 @@ export function useCurtailmentPlanPreview({
               responseRequestKey: undefined,
               responseRequestValues: undefined,
               previewError: getEmptyPreviewError(response),
+              isPreviewEmpty: true,
               isPreviewLoading: false,
               requestKey: requestState.requestKey,
             });
@@ -501,6 +506,7 @@ export function useCurtailmentPlanPreview({
               responseRequestKey: undefined,
               responseRequestValues: undefined,
               previewError: getEmptyPreviewError(response),
+              isPreviewEmpty: true,
               isPreviewLoading: false,
               requestKey: requestState.requestKey,
             });
@@ -572,6 +578,7 @@ export function useCurtailmentPlanPreview({
   return {
     preview: renderableResponse !== undefined ? toCurtailmentPlanPreview(renderableResponse, previewValues) : undefined,
     previewError: hasCurrentPreviewState ? state.previewError : undefined,
+    isPreviewEmpty: hasCurrentPreviewState ? state.isPreviewEmpty : undefined,
     isPreviewLoading: isCurrentPreviewLoading,
   };
 }

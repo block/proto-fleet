@@ -691,6 +691,7 @@ describe("useCurtailmentPlanPreview", () => {
       expect(result.current).toEqual({
         preview: undefined,
         previewError: "No miners match this curtailment.",
+        isPreviewEmpty: true,
         isPreviewLoading: false,
       });
     });
@@ -707,12 +708,18 @@ describe("useCurtailmentPlanPreview", () => {
       { containerName: "CT1-G", reason: "container_needs_full_shutdown" },
       { deviceIdentifier: "rig", reason: "unreachable_residual_load" },
     ].map((candidate) => create(SkippedCandidateSchema, candidate));
-    mockPreviewCurtailmentPlan.mockResolvedValueOnce({ ...response, skippedCandidates });
+    const unavailableContainers = [
+      { containerName: "CT1-H", reason: "offline" },
+      { containerName: "CT1-I", reason: "non_actionable_status" },
+    ].map((candidate) => create(SkippedCandidateSchema, candidate));
+    mockPreviewCurtailmentPlan.mockResolvedValueOnce({ ...response, skippedCandidates, unavailableContainers });
 
     const { result, rerender } = renderPreviewHook();
 
     await waitFor(() => {
-      expect(result.current.preview?.skippedContainers).toEqual([
+      expect(result.current.preview?.containerNotes).toEqual([
+        "CT1-H: offline",
+        "CT1-I: not ready",
         "Excludes CT1-A, CT1-B, CT1-C and 1 more: the controller software needs an update",
         "Excludes CT1-E: offline",
         "Excludes CT1-F: already stopped",

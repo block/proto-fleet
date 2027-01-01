@@ -506,7 +506,7 @@ message SkippedCandidate {
     string reason            = 2;  // canonical exclusion reason (e.g. "phantom_load_no_hash")
     string description       = 3;  // display text for "container_not_ready", else empty
     // Set for containers only. One container can use about 1 MW, so a client shows the
-    // containers that an event does not stop. An all-paired preview lists only these.
+    // containers that do not stop. An all-paired preview lists only containers.
     string container_name    = 4;
 }
 
@@ -645,6 +645,10 @@ message PreviewCurtailmentPlanResponse {
     // selected candidate count and zero unavailable targets.
     uint32 policy_target_count = 21;
     uint32 unavailable_target_count = 22;
+
+    // The containers among the unavailable targets. They are not in skipped_candidates,
+    // because the event tries to stop them when they become available.
+    repeated SkippedCandidate unavailable_containers = 23;
 }
 
 // StartCurtailment

@@ -103,6 +103,10 @@ container with the reason `container_not_ready` and removes its power from the e
 A start keeps this container as a target. The target then fails, and the event shows the
 operator that the container continues to operate.
 
+An all-paired preview counts unavailable targets, but it does not list them. It names
+only the containers among them, in `unavailable_containers`. The event tries to stop
+such a container when it becomes available.
+
 Fleet compares power with half of the baseline to confirm a stop or a restore. For
 a container, a report from the controller that no board mines has priority: the
 stop is confirmed, and the restore is not. This report comes from the same metrics

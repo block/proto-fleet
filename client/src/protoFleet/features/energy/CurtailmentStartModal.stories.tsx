@@ -206,9 +206,10 @@ export const SkippedContainers: Story = {
       preview={{
         ...preview,
         targetKw: 45,
-        skippedContainers: [
+        unavailableMinerCount: 1,
+        containerNotes: [
+          "CT1-H: offline",
           "Excludes CT1-A, CT1-B, CT1-C and 4 more: the controller software needs an update to 0.2.36 or later before the next event",
-          "Excludes CT1-H: offline",
         ],
       }}
     />

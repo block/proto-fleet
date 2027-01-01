@@ -305,6 +305,8 @@ func TestToPreviewResponse_AllPairedUsesBoundedCounts(t *testing.T) {
 		Selected: []curtailment.SelectedDevice{
 			{DeviceIdentifier: "online", PowerW: 3000},
 			{DeviceIdentifier: "offline", TargetState: models.TargetStateUnavailable, LastError: "offline"},
+			{DeviceIdentifier: "ct1-online"},
+			{DeviceIdentifier: "ct1-offline", TargetState: models.TargetStateUnavailable, LastError: "offline"},
 		},
 		Skipped: []curtailment.SkippedDevice{
 			{DeviceIdentifier: "unpaired", Reason: curtailment.SkipPairing},
@@ -312,12 +314,14 @@ func TestToPreviewResponse_AllPairedUsesBoundedCounts(t *testing.T) {
 			{DeviceIdentifier: "ct1-busy", Reason: curtailment.SkipActiveEvent},
 		},
 		Containers: map[string]models.ContainerCurtailReadiness{
-			"ct1-old":  {Name: "CT1-A", Refusal: "needs an update"},
-			"ct1-busy": {Name: "CT1-B", Refusal: "needs an update"},
+			"ct1-old":     {Name: "CT1-A", Refusal: "needs an update"},
+			"ct1-busy":    {Name: "CT1-B", Refusal: "needs an update"},
+			"ct1-online":  {Name: "CT1-C"},
+			"ct1-offline": {Name: "CT1-D", Refusal: "needs an update"},
 		},
 		EstimatedReductionKW:   3,
-		PolicyTargetCount:      2,
-		UnavailableTargetCount: 1,
+		PolicyTargetCount:      4,
+		UnavailableTargetCount: 2,
 	}
 	req := &pb.PreviewCurtailmentPlanRequest{
 		Mode:                        pb.CurtailmentMode_CURTAILMENT_MODE_FULL_FLEET,
@@ -334,8 +338,12 @@ func TestToPreviewResponse_AllPairedUsesBoundedCounts(t *testing.T) {
 	assert.Equal(t, "needs an update", resp.GetSkippedCandidates()[0].GetDescription())
 	assert.Equal(t, "CT1-B", resp.GetSkippedCandidates()[1].GetContainerName())
 	assert.Empty(t, resp.GetSkippedCandidates()[1].GetDescription(), "the other event is the reason")
-	assert.Equal(t, uint32(2), resp.GetPolicyTargetCount())
-	assert.Equal(t, uint32(1), resp.GetUnavailableTargetCount())
+	// This container is a target, so the count includes it. Only its name is new.
+	require.Len(t, resp.GetUnavailableContainers(), 1)
+	assert.Equal(t, "CT1-D", resp.GetUnavailableContainers()[0].GetContainerName())
+	assert.Equal(t, "offline", resp.GetUnavailableContainers()[0].GetReason())
+	assert.Equal(t, uint32(4), resp.GetPolicyTargetCount())
+	assert.Equal(t, uint32(2), resp.GetUnavailableTargetCount())
 	assert.Equal(t, 3.0, resp.GetEstimatedReductionKw())
 }
 
