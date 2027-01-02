@@ -56,15 +56,16 @@ export function scopeValidationErrors(scope: ReleaseChannelScope): string[] {
 
 // One label per populated dimension ("2 racks, 5 miners"); "Nothing
 // selected" when the scope is empty. Containers share deviceIdentifiers with
-// miners, so the caller says how many of those identifiers are containers.
-export function scopeSummary(scope: ReleaseChannelScope, containerCount = 0): string {
+// miners, so the caller says how many of those identifiers are containers, and
+// what the others are if they are not known to be miners.
+export function scopeSummary(scope: ReleaseChannelScope, containerCount = 0, minerNoun = "miner"): string {
   const parts: string[] = [];
   if (scope.siteIds.length > 0) parts.push(getTargetButtonLabel(scope.siteIds.length, "site"));
   if (scope.buildingIds.length > 0) parts.push(getTargetButtonLabel(scope.buildingIds.length, "building"));
   if (scope.rackIds.length > 0) parts.push(getTargetButtonLabel(scope.rackIds.length, "rack"));
   if (scope.groupIds.length > 0) parts.push(getTargetButtonLabel(scope.groupIds.length, "group"));
   const minerCount = scope.deviceIdentifiers.length - containerCount;
-  if (minerCount > 0) parts.push(getTargetButtonLabel(minerCount, "miner"));
+  if (minerCount > 0) parts.push(getTargetButtonLabel(minerCount, minerNoun));
   if (containerCount > 0) parts.push(getTargetButtonLabel(containerCount, "container"));
   return parts.length > 0 ? parts.join(", ") : "Nothing selected";
 }

@@ -9,7 +9,7 @@ import {
   type ReleaseChannelScope,
   ReleaseChannelScopeSchema,
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
-import { useContainerCatalog } from "@/protoFleet/api/useContainerCatalog";
+import { unknownDevices, useContainerCatalog } from "@/protoFleet/api/useContainerCatalog";
 import TargetSelectButton, { getTargetButtonLabel } from "@/protoFleet/components/TargetSelectButton";
 import {
   BuildingSelectionModal,
@@ -21,7 +21,7 @@ import {
 } from "@/protoFleet/components/TargetSelectionModal";
 
 import { useHasPermission } from "@/protoFleet/store";
-import { applyPickerEdits } from "@/protoFleet/utils/applyPickerEdits";
+import { applyMinerPickerEdits, applyPickerEdits } from "@/protoFleet/utils/applyPickerEdits";
 import Button, { sizes, variants } from "@/shared/components/Button";
 
 const PREVIEW_DEBOUNCE_MS = 300;
@@ -50,7 +50,8 @@ interface ScopeEditorProps {
   // Resolves the scope live: miners per model and overlapping channels.
   previewScope: (scope: ReleaseChannelScope, signal?: AbortSignal) => Promise<PreviewReleaseChannelScopeResponse>;
   onPreview?: (preview: PreviewReleaseChannelScopeResponse | null) => void;
-  editingExistingChannel?: boolean;
+  // What an existing channel applies to now. Omitted for a new channel.
+  savedScope?: ReleaseChannelScope;
   disabled?: boolean;
 }
 
@@ -62,34 +63,37 @@ const ScopeEditor = ({
   onChange,
   previewScope,
   onPreview,
-  editingExistingChannel = false,
+  savedScope,
   disabled = false,
 }: ScopeEditorProps): ReactElement => {
+  const editingExistingChannel = savedScope !== undefined;
   const canReadSites = useHasPermission("site:read");
   const canReadRacks = useHasPermission("rack:read");
   const canReadMiners = useHasPermission("miner:read");
   const canSelectTargets = canReadSites || canReadRacks || canReadMiners;
   const [openModal, setOpenModal] = useState<SelectionKind | null>(null);
   // Loads with the editor so a selection made later is classified at once.
+  const catalog = useContainerCatalog();
   const {
     canRead: canReadContainers,
     containers,
     identifiers: containerIds,
     loading: catalogLoading,
     failed: catalogFailed,
-  } = useContainerCatalog();
-  // A saved channel's identifiers cannot be split before a catalog has loaded.
-  // Hold both selectors back, so a container is never shown as a miner or
-  // handed to the miner picker. A new channel's identifiers were all picked
-  // here, and a container can only be picked from a loaded catalog.
-  const unclassified = editingExistingChannel && containers === undefined && scope.deviceIdentifiers.length > 0;
-  const classifying = unclassified && catalogLoading;
-  // Identifiers outside the readable catalog stay with the miners, as before.
+  } = catalog;
   const minerIds = scope.deviceIdentifiers.filter((id) => !containerIds.has(id));
+  // `minerIds` has these identifiers too.
+  const unknownIds = unknownDevices(scope.deviceIdentifiers, savedScope?.deviceIdentifiers ?? [], catalog);
+  const minerNoun = unknownIds.length > 0 ? "device" : "miner";
+  // Hold both selectors back until a catalog loads, so a container is never
+  // shown as a miner or handed to the miner picker. A caller who cannot read
+  // every container has no better catalog to wait for, so the miner picker opens.
+  const unclassified = containers === undefined && unknownIds.length > 0;
+  const classifying = unclassified && catalogLoading;
   const countContainers = (target: ReleaseChannelScope) =>
     target.deviceIdentifiers.filter((id) => containerIds.has(id)).length;
   const summarize = (target: ReleaseChannelScope) =>
-    unclassified ? "selection" : scopeSummary(target, countContainers(target));
+    unclassified ? "selection" : scopeSummary(target, countContainers(target), minerNoun);
   // The identifiers handed to the open miner or container picker. Its save
   // applies only what changed among these to the scope as it stands by then.
   const [pickerIds, setPickerIds] = useState<string[]>([]);
@@ -159,11 +163,12 @@ const ScopeEditor = ({
         {selectionButtons.map(([kind, label, count, permitted]) => {
           if (!permitted) return null;
           const pending = unclassified && (kind === "miner" || kind === "container");
+          const noun = kind === "miner" ? minerNoun : kind;
           return (
             <TargetSelectButton
               key={kind}
               label={label}
-              value={pending ? (classifying ? "Loading…" : "Unavailable") : getTargetButtonLabel(count, kind)}
+              value={pending ? (classifying ? "Loading…" : "Unavailable") : getTargetButtonLabel(count, noun)}
               disabled={disabled || pending}
               onClick={() => {
                 if (kind === "miner") setPickerIds(minerIds);
@@ -178,6 +183,12 @@ const ScopeEditor = ({
       {unclassified && catalogFailed ? (
         <p role="alert" className="text-200 text-intent-critical-fill">
           Couldn&apos;t load containers. Miners and containers can be changed once they load.
+        </p>
+      ) : null}
+      {canReadMiners && unknownIds.length > 0 && !unclassified ? (
+        <p className="text-200 text-text-primary-50">
+          You don&apos;t have access to all containers. Devices that the miner list doesn&apos;t show stay in this
+          channel.
         </p>
       ) : null}
 
@@ -249,7 +260,13 @@ const ScopeEditor = ({
           onDismiss={() => setOpenModal(null)}
           onSave={(selection) => {
             update({
-              deviceIdentifiers: applyPickerEdits(scope.deviceIdentifiers, pickerIds, selection.selectedMinerIds),
+              deviceIdentifiers: applyMinerPickerEdits(
+                scope.deviceIdentifiers,
+                pickerIds,
+                selection,
+                catalog,
+                unknownIds,
+              ),
             });
             setOpenModal(null);
           }}

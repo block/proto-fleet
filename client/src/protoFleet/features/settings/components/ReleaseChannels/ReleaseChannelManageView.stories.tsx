@@ -1,5 +1,7 @@
 import { type ReactNode, useState } from "react";
+import { create } from "@bufbuild/protobuf";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 
 import ReleaseChannelManageView from "./ReleaseChannelManageView";
 import {
@@ -25,6 +27,8 @@ import {
   psuContainerChannel,
 } from "./ReleaseChannels.fixtures";
 import ReleaseChannelsTable from "./ReleaseChannelsTable";
+import { ReleaseChannelScopeSchema } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
+import { useFleetStore } from "@/protoFleet/store";
 import Button, { sizes, variants } from "@/shared/components/Button";
 
 // Manage prioritizes assigned miners; channel settings and creation use modals.
@@ -172,6 +176,40 @@ export const ScopeOverlap: Story = {
       />
     </Frame>
   ),
+};
+
+// Without site:read, the editor cannot tell which of the saved devices are containers.
+export const SettingsWithoutContainerAccess: Story = {
+  name: "Settings without access to containers",
+  beforeEach: () => {
+    const { permissions, setPermissions } = useFleetStore.getState().auth;
+    setPermissions(["miner:firmware_update", "fleet:read", "miner:read", "rack:read"]);
+    return () => setPermissions(permissions);
+  },
+  render: () => (
+    <Frame>
+      <ReleaseChannelManageView
+        channel={{
+          ...canaryChannel,
+          scope: create(ReleaseChannelScopeSchema, { deviceIdentifiers: ["s21-001", "s21-002", "ct1-north-a"] }),
+        }}
+        rollouts={[]}
+        firmwareFiles={firmwareFiles}
+        minerNames={minerNames}
+        previewScope={resolveTo(canaryPreview)}
+        listChannelMiners={listChannelMinersFixture}
+        listRolloutDevices={listRolloutDevicesFixture}
+        onSave={settle}
+        onDelete={() => {}}
+        onApply={settle}
+      />
+    </Frame>
+  ),
+  play: async () => {
+    const page = within(document.body);
+    await userEvent.click(await page.findByTestId("channel-settings"));
+    (await page.findByText(/You don't have access to all containers/)).scrollIntoView({ block: "center" });
+  },
 };
 
 export const EmptyChannel: Story = {

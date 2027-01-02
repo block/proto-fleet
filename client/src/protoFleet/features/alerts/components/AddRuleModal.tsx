@@ -3,7 +3,7 @@ import DeliveryPicker from "./DeliveryPicker";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import type { ContainerCatalog } from "@/protoFleet/api/useContainerCatalog";
+import { type ContainerCatalog, unknownDevices } from "@/protoFleet/api/useContainerCatalog";
 import TargetSelectButton, { getTargetButtonLabel } from "@/protoFleet/components/TargetSelectButton";
 import {
   BuildingSelectionModal,
@@ -22,12 +22,11 @@ import {
   type DeviceCounts,
   deviceLabels,
   scopePartLabels,
-  unknownDevices,
 } from "@/protoFleet/features/alerts/lib/scopeLabels";
 import type { Rule, RuleConfig } from "@/protoFleet/features/alerts/types";
 import { getMinerMeasurement } from "@/protoFleet/features/fleetManagement/utils/getMinerMeasurement";
 import { useHasPermission, useTemperatureUnit } from "@/protoFleet/store";
-import { applyPickerEdits } from "@/protoFleet/utils/applyPickerEdits";
+import { applyMinerPickerEdits, applyPickerEdits } from "@/protoFleet/utils/applyPickerEdits";
 import { getLatestMeasurementWithData } from "@/protoFleet/utils/measurementUtils";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
@@ -322,13 +321,8 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
   const { containers, identifiers: containerIdentifiers } = containerCatalog;
   const minerIds = scope.deviceIds.filter((id) => !containerIdentifiers.has(id));
   const containerIds = scope.deviceIds.filter((id) => containerIdentifiers.has(id));
-  // Only a saved id can be of an unknown kind. The others were picked here, and
-  // each picker lists one kind. `minerIds` has these ids too.
-  const savedIds = editingRule?.config?.scope?.device_ids ?? [];
-  const unknownIds = unknownDevices(
-    minerIds.filter((id) => savedIds.includes(id)),
-    containerCatalog,
-  );
+  // `minerIds` has these ids too.
+  const unknownIds = unknownDevices(scope.deviceIds, editingRule?.config?.scope?.device_ids ?? [], containerCatalog);
   // Hold both pickers back until the catalog loads. A caller who cannot read
   // every container has no better catalog to wait for, so the miner picker opens.
   const unclassified = containers === undefined && unknownIds.length > 0;
@@ -878,14 +872,9 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
               // A true "all miners" is org-wide: it supersedes every other dimension.
               scope.clearAll();
             } else {
-              // "Select none" also clears ids that the list never showed. Keep a
-              // container that the catalog has named since the picker opened, and
-              // an unknown id unless the list showed that it is a miner.
-              const listed = new Set(selection.listedMinerIds);
-              const offered = pickerIds.filter(
-                (id) => !containerIdentifiers.has(id) && (!unknownIds.includes(id) || listed.has(id)),
+              scope.setDeviceIds(
+                applyMinerPickerEdits(scope.deviceIds, pickerIds, selection, containerCatalog, unknownIds),
               );
-              scope.setDeviceIds(applyPickerEdits(scope.deviceIds, offered, selection.selectedMinerIds));
             }
             setOpenPicker(null);
             clearError();

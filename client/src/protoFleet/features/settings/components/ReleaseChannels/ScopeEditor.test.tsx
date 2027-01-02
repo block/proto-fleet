@@ -366,7 +366,7 @@ describe("release-channel scope permissions", () => {
         onChange={onChange}
         previewScope={previewScope}
         onPreview={onPreview}
-        editingExistingChannel
+        savedScope={scope}
       />,
     );
     await waitFor(() => expect(previewScope).toHaveBeenCalledWith(scope, expect.any(AbortSignal)));
@@ -463,7 +463,7 @@ describe("release-channel scope containers", () => {
   it("holds the miner and container counts until the catalog can tell them apart", () => {
     grant();
     useContainers.mockReturnValue({ containers: [], error: undefined, loading: true });
-    const props = { scope: mixedScope, onChange: vi.fn(), previewScope, editingExistingChannel: true };
+    const props = { scope: mixedScope, onChange: vi.fn(), previewScope, savedScope: mixedScope };
     const { rerender } = render(<ScopeEditor {...props} />);
     expect(useContainers).toHaveBeenLastCalledWith([], false, true);
     for (const label of ["Miners", "Containers"]) {
@@ -563,7 +563,7 @@ describe("release-channel scope containers", () => {
     grant();
     const loaded = catalog("ct-1");
     useContainers.mockReturnValue(loaded);
-    const props = { scope: mixedScope, onChange: vi.fn(), previewScope, editingExistingChannel: true };
+    const props = { scope: mixedScope, onChange: vi.fn(), previewScope, savedScope: mixedScope };
     const { rerender } = render(<ScopeEditor {...props} />);
     useContainers.mockReturnValue({ containers: [], error: "unavailable", loading: false });
     rerender(<ScopeEditor {...props} />);

@@ -22,6 +22,19 @@ export interface ContainerCatalog {
   failed: boolean;
 }
 
+// The ids that can be a miner or a container, because an incomplete catalog does
+// not have them. Only a saved id can be one of these: an id that was picked in
+// the editor came from a picker that lists one kind.
+export function unknownDevices(
+  ids: string[],
+  savedIds: string[],
+  { complete, identifiers }: ContainerCatalog,
+): string[] {
+  if (complete) return [];
+  const saved = new Set(savedIds);
+  return ids.filter((id) => saved.has(id) && !identifiers.has(id));
+}
+
 // A target scope keeps miners and containers in one list of device
 // identifiers. The catalog of readable containers tells them apart.
 // Without `poll`, the requests stop when one catalog has loaded.
