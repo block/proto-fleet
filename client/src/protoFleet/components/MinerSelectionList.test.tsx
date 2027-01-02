@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import { createRef, type ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import MinerSelectionList from "./MinerSelectionList";
+import MinerSelectionList, { type MinerSelectionListHandle } from "./MinerSelectionList";
 import {
   FLEET_SELECTABLE_PAIRING_STATUSES,
   FLEET_VISIBLE_PAIRING_STATUSES,
@@ -32,6 +32,7 @@ vi.mock("@/protoFleet/api/useFleet", () => ({
           model: "S21",
           ipAddress: "192.0.2.10",
         },
+        "miner-2": { deviceIdentifier: "miner-2", name: "Miner 2", model: "S21", ipAddress: "192.0.2.11" },
       },
       totalMiners: 2,
       isLoading: fleetState.isLoading,
@@ -519,6 +520,22 @@ describe("MinerSelectionList eligibility", () => {
       <>{colConfig.name.component({ deviceIdentifier: "b", rackId: 9n, siteId: 2n, buildingId: 3n, ...base }, [])}</>,
     );
     expect(ineligible.container.querySelector(conflictButton)).not.toBeNull();
+  });
+});
+
+describe("MinerSelectionList listed miners", () => {
+  // A cleared id that was never listed can be a device that is not a miner.
+  it("reports each miner that it has shown, across pages", () => {
+    fleetState.minerIds = ["miner-1"];
+    const ref = createRef<MinerSelectionListHandle>();
+    const list = <MinerSelectionList ref={ref} initialSelectedItems={["miner-1", "never-listed"]} />;
+    const { rerender } = render(list);
+    expect(ref.current?.getSelection().listedItems).toEqual(["miner-1"]);
+
+    fleetState.minerIds = ["miner-2"];
+    rerender(<MinerSelectionList ref={ref} initialSelectedItems={["miner-1", "never-listed"]} />);
+    fireEvent.click(screen.getByText("Select none"));
+    expect(ref.current?.getSelection()).toMatchObject({ selectedItems: [], listedItems: ["miner-1", "miner-2"] });
   });
 });
 

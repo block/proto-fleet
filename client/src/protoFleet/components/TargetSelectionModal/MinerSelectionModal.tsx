@@ -10,6 +10,9 @@ import Modal from "@/shared/components/Modal";
 
 export interface MinerSelectionValue {
   selectedMinerIds: string[];
+  // Every miner that the list has shown. A selected id that is not among them
+  // can be cleared, but nothing confirms that it is a miner.
+  listedMinerIds?: string[];
   allSelected: boolean;
   totalMiners: number | undefined;
   filter?: MinerListFilter;
@@ -82,6 +85,7 @@ const MinerSelectionModal = ({
 
     return {
       selectedMinerIds: selection.selectedItems,
+      listedMinerIds: selection.listedItems,
       allSelected: selection.allSelected,
       totalMiners: selection.totalMiners,
       filter: selection.filter,

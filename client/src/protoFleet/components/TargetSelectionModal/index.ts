@@ -1,5 +1,7 @@
 export { default as BuildingSelectionModal } from "./BuildingSelectionModal";
 export type { BuildingSelectionModalProps } from "./BuildingSelectionModal";
+export { default as ContainerSelectionModal } from "./ContainerSelectionModal";
+export type { ContainerSelectionModalProps } from "./ContainerSelectionModal";
 export { default as GroupSelectionModal } from "./GroupSelectionModal";
 export type { GroupSelectionModalProps } from "./GroupSelectionModal";
 export { default as MinerSelectionModal } from "./MinerSelectionModal";

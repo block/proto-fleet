@@ -19,6 +19,17 @@ beforeEach(() => {
 });
 
 describe("useContainers", () => {
+  // The next poll waits for this request, so one without a deadline can stop the polls.
+  it("gives each request a deadline", async () => {
+    mocks.list.mockResolvedValue({ containers: [north] });
+    const { result } = renderHook(() => useContainers([1n], false));
+    await waitFor(() => expect(result.current.containers).toEqual([north]));
+    expect(mocks.list).toHaveBeenCalledWith(
+      { siteIds: [1n], includeUnassigned: false },
+      { signal: expect.any(AbortSignal), timeoutMs: 30_000 },
+    );
+  });
+
   it.each(["refetch", "site revision"])("retains rows while a same-scope %s is pending", async (refresh) => {
     mocks.list.mockResolvedValueOnce({ containers: [north] });
     let finish!: (response: unknown) => void;

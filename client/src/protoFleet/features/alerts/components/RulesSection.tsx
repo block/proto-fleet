@@ -4,10 +4,11 @@ import AddRuleModal from "./AddRuleModal";
 import EditDeliveryModal from "./EditDeliveryModal";
 import StatusDot from "./StatusDot";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { type ContainerCatalog, useContainerCatalog } from "@/protoFleet/api/useContainerCatalog";
 import { useAlertsContext } from "@/protoFleet/features/alerts/api/AlertsContext";
 import { isMaintenanceWindowActive, isRuleFullyMuted } from "@/protoFleet/features/alerts/api/useAlerts";
 import { MAINTENANCE_WINDOW_CLOCK_INTERVAL_MS } from "@/protoFleet/features/alerts/lib/maintenanceWindowOptions";
-import { scopePartLabels } from "@/protoFleet/features/alerts/lib/scopeLabels";
+import { countDevices, scopePartLabels, unknownDevices } from "@/protoFleet/features/alerts/lib/scopeLabels";
 import type { Rule } from "@/protoFleet/features/alerts/types";
 import { useHasPermission } from "@/protoFleet/store";
 import { Edit, Notification, Pause, Play, Stop, Trash } from "@/shared/assets/icons";
@@ -41,18 +42,19 @@ const formatRuleCondition = (rule: Rule): string => {
 };
 
 // Counts only (like MaintenanceWindowsSection's formatChannels); the edit modal's pickers show names.
-const formatRuleScope = (rule: Rule): string => {
+const formatRuleScope = (rule: Rule, catalog: ContainerCatalog): string => {
   const scope = rule.config?.scope;
+  const deviceIds = scope?.device_ids ?? [];
   const parts = scopePartLabels({
     allSites: scope?.all_sites ?? false,
     sites: scope?.site_ids?.length ?? 0,
     buildings: scope?.building_ids?.length ?? 0,
     racks: scope?.rack_ids?.length ?? 0,
     groups: scope?.group_ids?.length ?? 0,
-    miners: scope?.device_ids?.length ?? 0,
+    ...countDevices(deviceIds, catalog.identifiers, unknownDevices(deviceIds, catalog).length === 0),
     minersRedacted: scope?.device_ids_redacted ?? false,
   });
-  const label = parts.length === 0 ? "All miners" : parts.join(", ");
+  const label = parts.length === 0 ? "All devices" : parts.join(", ");
   // An interrupted save left the rule evaluating different SQL than this config
   // (an org-wide stored config is just as suspect); re-saving converges.
   if (rule.config_out_of_sync) return `${label} (out of sync — re-save)`;
@@ -87,6 +89,14 @@ const RulesSection = () => {
   const [showRuleModal, setShowRuleModal] = useState(false);
   const [editingRule, setEditingRule] = useState<Rule | null>(null);
   const [deliveryRule, setDeliveryRule] = useState<Rule | null>(null);
+
+  // Names the containers in the table and serves the editor's picker. A page
+  // whose rules list no devices needs it only while the editor is open. The
+  // table needs it once; only the editor needs it kept current.
+  const containerCatalog = useContainerCatalog(
+    showRuleModal || rules.some((rule) => (rule.config?.scope?.device_ids.length ?? 0) > 0),
+    showRuleModal,
+  );
 
   const now = useNow(MAINTENANCE_WINDOW_CLOCK_INTERVAL_MS);
   const { mutedRuleIds, liftableWindowIdsByRule } = useMemo(() => {
@@ -250,7 +260,9 @@ const RulesSection = () => {
         width: "w-96",
       },
       scope: {
-        component: (rule) => <span className="truncate text-text-primary">{formatRuleScope(rule)}</span>,
+        component: (rule) => (
+          <span className="truncate text-text-primary">{formatRuleScope(rule, containerCatalog)}</span>
+        ),
         width: "w-40",
       },
       delivery: {
@@ -271,7 +283,7 @@ const RulesSection = () => {
         width: "w-80",
       },
     }),
-    [mutedRuleIds],
+    [mutedRuleIds, containerCatalog],
   );
 
   return (
@@ -329,6 +341,7 @@ const RulesSection = () => {
       <AddRuleModal
         open={showRuleModal}
         editingRule={editingRule}
+        containerCatalog={containerCatalog}
         onDismiss={() => {
           setShowRuleModal(false);
           setEditingRule(null);

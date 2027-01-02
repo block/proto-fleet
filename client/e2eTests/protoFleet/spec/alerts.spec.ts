@@ -124,7 +124,7 @@ test.describe("Proto Fleet - Alerts", () => {
     await test.step("Open the full-screen editor; a new rule is org-wide", async () => {
       await alertsPage.openCreateAlert();
       await alertsPage.fillRuleName(ruleName);
-      await alertsPage.validateScopePreview("Applies to all miners");
+      await alertsPage.validateScopePreview("Applies to all devices");
       await alertsPage.validateMinersScopeButton("All miners");
     });
 
@@ -151,7 +151,7 @@ test.describe("Proto Fleet - Alerts", () => {
       await alertsPage.validateMinersScopeButton("All miners");
       await alertsPage.saveRule();
       await alertsPage.validateTextInToast(`Rule updated: ${ruleName}`);
-      await alertsPage.validateRuleScopeCell(ruleName, "All miners");
+      await alertsPage.validateRuleScopeCell(ruleName, "All devices");
     });
 
     await test.step("Delete the rule", async () => {
