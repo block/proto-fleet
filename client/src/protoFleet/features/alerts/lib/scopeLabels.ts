@@ -1,4 +1,3 @@
-import type { ContainerCatalog } from "@/protoFleet/api/useContainerCatalog";
 import { getTargetButtonLabel } from "@/protoFleet/components/TargetSelectButton";
 
 // A scope's explicit device ids, by kind.
@@ -18,10 +17,6 @@ export interface ScopeCounts extends DeviceCounts {
   // Server withheld the device ids (no miner:read); the subset must still read as a subset.
   minersRedacted?: boolean;
 }
-
-// The ids that can be a miner or a container, because an incomplete catalog does not have them.
-export const unknownDevices = (deviceIds: string[], { complete, identifiers }: ContainerCatalog): string[] =>
-  complete ? [] : deviceIds.filter((id) => !identifiers.has(id));
 
 // device_ids holds miners and containers; containerIds says which are which once `classified`.
 export const countDevices = (

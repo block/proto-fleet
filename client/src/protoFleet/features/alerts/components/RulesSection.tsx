@@ -4,11 +4,11 @@ import AddRuleModal from "./AddRuleModal";
 import EditDeliveryModal from "./EditDeliveryModal";
 import StatusDot from "./StatusDot";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { type ContainerCatalog, useContainerCatalog } from "@/protoFleet/api/useContainerCatalog";
+import { type ContainerCatalog, unknownDevices, useContainerCatalog } from "@/protoFleet/api/useContainerCatalog";
 import { useAlertsContext } from "@/protoFleet/features/alerts/api/AlertsContext";
 import { isMaintenanceWindowActive, isRuleFullyMuted } from "@/protoFleet/features/alerts/api/useAlerts";
 import { MAINTENANCE_WINDOW_CLOCK_INTERVAL_MS } from "@/protoFleet/features/alerts/lib/maintenanceWindowOptions";
-import { countDevices, scopePartLabels, unknownDevices } from "@/protoFleet/features/alerts/lib/scopeLabels";
+import { countDevices, scopePartLabels } from "@/protoFleet/features/alerts/lib/scopeLabels";
 import type { Rule } from "@/protoFleet/features/alerts/types";
 import { useHasPermission } from "@/protoFleet/store";
 import { Edit, Notification, Pause, Play, Stop, Trash } from "@/shared/assets/icons";
@@ -51,7 +51,7 @@ const formatRuleScope = (rule: Rule, catalog: ContainerCatalog): string => {
     buildings: scope?.building_ids?.length ?? 0,
     racks: scope?.rack_ids?.length ?? 0,
     groups: scope?.group_ids?.length ?? 0,
-    ...countDevices(deviceIds, catalog.identifiers, unknownDevices(deviceIds, catalog).length === 0),
+    ...countDevices(deviceIds, catalog.identifiers, unknownDevices(deviceIds, deviceIds, catalog).length === 0),
     minersRedacted: scope?.device_ids_redacted ?? false,
   });
   const label = parts.length === 0 ? "All devices" : parts.join(", ");

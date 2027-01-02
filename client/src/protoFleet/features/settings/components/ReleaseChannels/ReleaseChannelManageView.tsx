@@ -919,7 +919,7 @@ const ReleaseChannelManageView = ({
           onChange={setScope}
           previewScope={previewForChannel}
           onPreview={handlePreview}
-          editingExistingChannel={channel !== undefined}
+          savedScope={channel ? (savedSettings?.scope ?? create(ReleaseChannelScopeSchema)) : undefined}
           disabled={isWriting}
         />
       </Section>
