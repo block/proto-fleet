@@ -79,6 +79,9 @@ export type { MinerEligibility };
 export interface MinerSelectionListHandle {
   getSelection: () => {
     selectedItems: string[];
+    // Every miner that the list has shown, across pages and filters. "Select
+    // none" also clears the selected ids that are not among them.
+    listedItems: string[];
     allSelected: boolean;
     totalMiners: number | undefined;
     filter: MinerListFilter;
@@ -675,6 +678,7 @@ const MinerSelectionList = forwardRef<MinerSelectionListHandle, MinerSelectionLi
           });
           return {
             selectedItems,
+            listedItems: [...seenItemsRef.current.keys()],
             allSelected,
             totalMiners,
             filter,

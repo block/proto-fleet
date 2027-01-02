@@ -1,8 +1,9 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { UseAlertScopeResult } from "./useAlertScope";
 import { useScopeSampleMiners } from "./useScopeSampleMiners";
+import { createDeferred } from "@/tests/deferred";
 
 const { listMiners, listSites } = vi.hoisted(() => ({ listMiners: vi.fn(), listSites: vi.fn() }));
 vi.mock("@/protoFleet/api/clients", () => ({
@@ -10,10 +11,10 @@ vi.mock("@/protoFleet/api/clients", () => ({
 }));
 vi.mock("@/protoFleet/api/sites", () => ({ useSites: () => ({ listSites }) }));
 
-const scope = (isOrgWide: boolean) =>
+const scope = (isOrgWide: boolean, siteIds: string[] = []) =>
   ({
     allSites: false,
-    siteIds: [],
+    siteIds,
     buildingIds: [],
     rackIds: [],
     groupIds: [],
@@ -39,5 +40,20 @@ describe("useScopeSampleMiners", () => {
 
     rerender({ isOrgWide: true });
     await waitFor(() => expect(result.current.total).toBe(1));
+  });
+
+  it("does not show the miners of the previous scope while a new one loads", async () => {
+    const { result, rerender } = renderHook(({ scope }) => useScopeSampleMiners(true, scope), {
+      initialProps: { scope: scope(true) },
+    });
+    await waitFor(() => expect(result.current.total).toBe(1));
+
+    const site = createDeferred<unknown>();
+    listMiners.mockReturnValueOnce(site.promise);
+    rerender({ scope: scope(false, ["7"]) });
+    expect(result.current).toMatchObject({ sample: [], total: null, loading: true });
+
+    await act(async () => site.resolve({ miners: [], totalMiners: 0 }));
+    expect(result.current).toMatchObject({ sample: [], total: 0, loading: false });
   });
 });

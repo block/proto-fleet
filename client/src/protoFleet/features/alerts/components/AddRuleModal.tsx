@@ -22,6 +22,7 @@ import {
   type DeviceCounts,
   deviceLabels,
   scopePartLabels,
+  unknownDevices,
 } from "@/protoFleet/features/alerts/lib/scopeLabels";
 import type { Rule, RuleConfig } from "@/protoFleet/features/alerts/types";
 import { getMinerMeasurement } from "@/protoFleet/features/fleetManagement/utils/getMinerMeasurement";
@@ -143,16 +144,22 @@ const triggerSummary = (
   }
 };
 
+// The organization, a site, and a group can hold containers and miners. A
+// building and a rack hold only miners.
+const placementCanHoldContainers = (scope: UseAlertScopeResult): boolean =>
+  scope.isOrgWide || scope.allSites || scope.siteIds.length > 0 || scope.groupIds.length > 0;
+
 // Mirrors the union semantics the server compiles: placements OR explicit devices; empty is org-wide.
+// `included` names what the rule covers: "devices" unless it can only be miners or only containers.
 const scopeSummary = (
   scope: UseAlertScopeResult,
   devices: DeviceCounts,
 ): { title: string; detail: string; included: string } => {
   if (scope.isOrgWide) {
     return {
-      title: "Applies to all miners",
-      detail: "Every miner in the organization is included.",
-      included: "miners",
+      title: "Applies to all devices",
+      detail: "Every device in the organization is included.",
+      included: "devices",
     };
   }
   // Same dimension enumeration as the rules table's Applies-to column.
@@ -167,39 +174,54 @@ const scopeSummary = (
     unclassified: 0,
   }).map((part) => part.toLowerCase());
   const individual = scope.deviceIds.length > 0 ? `${deviceLabels(devices).join(" and ")} selected individually` : "";
-  const placementText = placements.length > 0 ? `miners in ${placements.join(", ")}` : "";
+  const mixedPlacement = placementCanHoldContainers(scope);
+  const placementText =
+    placements.length > 0 ? `${mixedPlacement ? "devices" : "miners"} in ${placements.join(", ")}` : "";
   const detail =
     placementText && individual
       ? `Covers ${placementText}, plus ${individual}. Placement membership is evaluated live.`
       : placementText
         ? `Covers ${placementText}. Placement membership is evaluated live.`
         : `Covers ${individual}.`;
-  const containersOnly = !placementText && devices.containers > 0 && devices.miners === 0;
-  if (containersOnly) return { title: "Applies to selected containers", detail, included: "containers" };
-  return {
-    title: "Applies to a subset of miners",
-    detail,
-    included: devices.containers > 0 ? "miners and containers" : "miners",
-  };
+  const canBeMiners = placements.length > 0 || devices.miners > 0 || devices.unclassified > 0;
+  const canBeContainers = mixedPlacement || devices.containers > 0 || devices.unclassified > 0;
+  if (!canBeMiners) return { title: "Applies to selected containers", detail, included: "containers" };
+  const included = canBeContainers ? "devices" : "miners";
+  return { title: `Applies to a subset of ${included}`, detail, included };
 };
 
-// The preview's exact count; null when it is unknown. A site covers its
-// containers, which the miner total leaves out. They never have a building or rack.
-const includedLabel = (
-  minerTotal: number | null,
+interface ContainerCoverage {
+  count: number;
+  // False when the rule can cover a container that `count` does not have.
+  exact: boolean;
+}
+
+// The containers that the rule covers. They never have a building or rack.
+const containerCoverage = (
   scope: UseAlertScopeResult,
-  { containers }: ContainerCatalog,
-): string | null => {
-  if (minerTotal === null) return null;
-  const covered = containers?.filter(
+  devices: DeviceCounts,
+  { containers = [], complete }: ContainerCatalog,
+): ContainerCoverage => {
+  const count = containers.filter(
     ({ deviceIdentifier, site }) =>
       scope.isOrgWide ||
       scope.deviceIds.includes(deviceIdentifier) ||
       (site !== undefined && (scope.allSites || scope.siteIds.includes(site.id.toString()))),
-  );
-  const labels = deviceLabels({ miners: minerTotal, containers: covered?.length ?? 0, unclassified: 0 });
-  if (labels.length > 0) return `${labels.join(" and ")} currently included`;
-  return containers === undefined ? null : "No miners currently included";
+  ).length;
+  // The catalog does not list the groups of a container.
+  const inGroup = scope.groupIds.length > 0 && count < containers.length;
+  const unlisted = !complete && placementCanHoldContainers(scope);
+  return { count, exact: devices.unclassified === 0 && !inGroup && !unlisted };
+};
+
+// What the scope covers now. The miner total leaves the containers out.
+const includedLabel = (minerTotal: number, containers: ContainerCoverage, included: string): string => {
+  if (!containers.exact) {
+    const miners = minerTotal > 0 ? getTargetButtonLabel(minerTotal, "miner") : "No miners";
+    return `${miners} currently included. Containers aren't counted.`;
+  }
+  const labels = deviceLabels({ miners: minerTotal, containers: containers.count, unclassified: 0 });
+  return `${labels.length > 0 ? labels.join(" and ") : `No ${included}`} currently included`;
 };
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -297,14 +319,20 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
   // what changed among these, so the other picker's selection survives.
   const [pickerIds, setPickerIds] = useState<string[]>([]);
 
-  // A saved rule's ids cannot be told apart before the catalog loads, so hold
-  // both pickers back. A new rule's were all picked here, and a container can
-  // only be picked from a loaded catalog.
   const { containers, identifiers: containerIdentifiers } = containerCatalog;
-  const unclassified = isEditing && containers === undefined && scope.deviceIds.length > 0;
-  const unclassifiedValue = containerCatalog.failed ? "Unavailable" : "Loading…";
   const minerIds = scope.deviceIds.filter((id) => !containerIdentifiers.has(id));
   const containerIds = scope.deviceIds.filter((id) => containerIdentifiers.has(id));
+  // Only a saved id can be of an unknown kind. The others were picked here, and
+  // each picker lists one kind. `minerIds` has these ids too.
+  const savedIds = editingRule?.config?.scope?.device_ids ?? [];
+  const unknownIds = unknownDevices(
+    minerIds.filter((id) => savedIds.includes(id)),
+    containerCatalog,
+  );
+  // Hold both pickers back until the catalog loads. A caller who cannot read
+  // every container has no better catalog to wait for, so the miner picker opens.
+  const unclassified = containers === undefined && unknownIds.length > 0;
+  const unclassifiedValue = containerCatalog.failed ? "Unavailable" : "Loading…";
 
   const [template, setTemplate] = useState<UserRuleTemplate>("offline");
   const [name, setName] = useState("");
@@ -331,6 +359,8 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
   const syncKey = open ? (editingRule?.id ?? "__add__") : null;
   if (syncedFor !== syncKey) {
     setSyncedFor(syncKey);
+    // A picker is a modal of its own, so close it with the editor too.
+    setOpenPicker(null);
     if (open) {
       saveSessionRef.current += 1;
       const cfg = editingRule?.config;
@@ -358,7 +388,6 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
       setDurationSeconds(cfg?.duration_seconds ?? editingRule?.duration_seconds ?? DEFAULT_DURATION.offline);
       routing.reset(null);
       scope.reset(cfg?.scope ?? null);
-      setOpenPicker(null);
       setErrorMsg("");
       setSaving(false);
     }
@@ -484,11 +513,21 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
     }
   };
 
-  const applied = scopeSummary(scope, countDevices(scope.deviceIds, containerIdentifiers, !unclassified));
+  const devices = countDevices(scope.deviceIds, containerIdentifiers, unknownIds.length === 0);
+  const applied = scopeSummary(scope, devices);
   const summary = triggerSummary(template, amount, unit, durationSeconds, applied.included);
   const sitesValue = scope.allSites ? "All sites" : getTargetButtonLabel(scope.siteIds.length, "site");
-  const preview = useScopeSampleMiners(open, { ...scope, deviceIds: minerIds });
-  const included = includedLabel(preview.total, scope, containerCatalog);
+  // Wait for the catalog, so that the lookup runs once and never for a container.
+  const classifying = unclassified && containerCatalog.loading;
+  const preview = useScopeSampleMiners(open && !classifying, { ...scope, deviceIds: minerIds });
+  const coverage = containerCoverage(scope, devices, containerCatalog);
+  const included =
+    preview.total === null || containerCatalog.loading
+      ? null
+      : includedLabel(preview.total, coverage, applied.included);
+  // A CT1 reports no expected hashrate, so it measures as 100%, or as 0% when it stops.
+  const showContainerLimit =
+    template === "hashrate" && unit === "%" && !containerCatalog.loading && (coverage.count > 0 || !coverage.exact);
 
   const sampleValue = (miner: MinerStateSnapshot): string => {
     if (template === "offline") {
@@ -536,7 +575,7 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
               <Callout
                 intent="danger"
                 prefixIcon={<Alert />}
-                title="This rule targets specific miners you don't have access to view, so it can't be edited. Ask for organization-wide miner access."
+                title="This rule targets specific devices you don't have access to view, so it can't be edited. Ask for organization-wide miner access."
               />
             ) : null}
             {configOutOfSync ? (
@@ -656,12 +695,18 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
             <Section title="Apply to">
               <div className="grid">
                 {canReadSites ? (
-                  <TargetSelectButton label="Sites" value={sitesValue} onClick={() => setOpenPicker("sites")} />
+                  <TargetSelectButton
+                    label="Sites"
+                    value={sitesValue}
+                    disabled={saving}
+                    onClick={() => setOpenPicker("sites")}
+                  />
                 ) : null}
                 {canReadSites ? (
                   <TargetSelectButton
                     label="Buildings"
                     value={getTargetButtonLabel(scope.buildingIds.length, "building")}
+                    disabled={saving}
                     onClick={() => setOpenPicker("buildings")}
                   />
                 ) : null}
@@ -669,6 +714,7 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
                   <TargetSelectButton
                     label="Racks"
                     value={getTargetButtonLabel(scope.rackIds.length, "rack")}
+                    disabled={saving}
                     onClick={() => setOpenPicker("racks")}
                   />
                 ) : null}
@@ -676,6 +722,7 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
                   <TargetSelectButton
                     label="Groups"
                     value={getTargetButtonLabel(scope.groupIds.length, "group")}
+                    disabled={saving}
                     onClick={() => setOpenPicker("groups")}
                   />
                 ) : null}
@@ -683,14 +730,14 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
                   label="Miners"
                   value={
                     scopeRedacted
-                      ? "Restricted miners"
+                      ? "Restricted devices"
                       : scope.isOrgWide
                         ? "All miners"
                         : unclassified
                           ? unclassifiedValue
-                          : getTargetButtonLabel(minerIds.length, "miner")
+                          : getTargetButtonLabel(minerIds.length, unknownIds.length > 0 ? "device" : "miner")
                   }
-                  disabled={unclassified}
+                  disabled={saving || unclassified}
                   onClick={() => {
                     setPickerIds(minerIds);
                     setOpenPicker("miners");
@@ -700,7 +747,7 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
                   <TargetSelectButton
                     label="Containers"
                     value={unclassified ? unclassifiedValue : getTargetButtonLabel(containerIds.length, "container")}
-                    disabled={unclassified}
+                    disabled={saving || unclassified}
                     onClick={() => {
                       setPickerIds(containerIds);
                       setOpenPicker("containers");
@@ -713,13 +760,27 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
                   Couldn&apos;t load containers. Miners and containers can be changed once they load.
                 </p>
               ) : null}
+              {unknownIds.length > 0 && !unclassified ? (
+                <p className="text-200 text-text-primary-50">
+                  You don&apos;t have access to all containers. Devices that the miner list doesn&apos;t show stay in
+                  this rule.
+                </p>
+              ) : null}
             </Section>
           </section>
         }
         secondaryPane={
           <div className="flex min-h-[360px] flex-1 items-center justify-center rounded-[24px] bg-surface-overlay px-8 py-12 laptop:min-h-0 laptop:px-16 laptop:py-6">
             <div className="flex w-full max-w-[620px] flex-col gap-10">
-              <p className="text-heading-200 text-text-primary">{summary}</p>
+              <div className="grid gap-3">
+                <p className="text-heading-200 text-text-primary">{summary}</p>
+                {showContainerLimit ? (
+                  <p className="text-300 text-text-primary-70">
+                    A CT1 container doesn&apos;t report an expected hashrate. It triggers this alert only when its
+                    hashrate is zero. Use TH/s or PH/s to detect a partial loss.
+                  </p>
+                ) : null}
+              </div>
               <div className="grid gap-1">
                 <p className="text-emphasis-300 text-text-primary">{applied.title}</p>
                 <p className="text-300 text-text-primary-70">{applied.detail}</p>
@@ -817,7 +878,14 @@ const AddRuleModal = ({ open, editingRule, containerCatalog, onDismiss }: AddRul
               // A true "all miners" is org-wide: it supersedes every other dimension.
               scope.clearAll();
             } else {
-              scope.setDeviceIds(applyPickerEdits(scope.deviceIds, pickerIds, selection.selectedMinerIds));
+              // "Select none" also clears ids that the list never showed. Keep a
+              // container that the catalog has named since the picker opened, and
+              // an unknown id unless the list showed that it is a miner.
+              const listed = new Set(selection.listedMinerIds);
+              const offered = pickerIds.filter(
+                (id) => !containerIdentifiers.has(id) && (!unknownIds.includes(id) || listed.has(id)),
+              );
+              scope.setDeviceIds(applyPickerEdits(scope.deviceIds, offered, selection.selectedMinerIds));
             }
             setOpenPicker(null);
             clearError();

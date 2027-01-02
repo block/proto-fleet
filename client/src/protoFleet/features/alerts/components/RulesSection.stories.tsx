@@ -1,3 +1,4 @@
+import { type ReactNode, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { spyOn, userEvent, within } from "storybook/test";
@@ -8,7 +9,7 @@ import { ContainerSchema, ListContainersResponseSchema } from "@/protoFleet/api/
 import { ListMinerStateSnapshotsResponseSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { AlertsContext } from "@/protoFleet/features/alerts/api/AlertsContext";
 import type { UseAlertsResult } from "@/protoFleet/features/alerts/api/useAlerts";
-import type { Rule, RuleScope } from "@/protoFleet/features/alerts/types";
+import type { Rule, RuleConfig, RuleScope } from "@/protoFleet/features/alerts/types";
 import { useFleetStore } from "@/protoFleet/store";
 
 const containers = [
@@ -16,42 +17,92 @@ const containers = [
   create(ContainerSchema, { deviceIdentifier: "ct1-north-b", name: "North B", site: { id: 1n, label: "North" } }),
   create(ContainerSchema, { deviceIdentifier: "ct1-spare", name: "Container SN-0042" }),
 ];
+const miners = [
+  { deviceIdentifier: "rig-1", name: "Rig 1" },
+  { deviceIdentifier: "rig-2", name: "Rig 2" },
+];
 
-const offlineRule = (name: string, scope?: Partial<RuleScope>): Rule => ({
-  id: name,
-  organization_id: "1",
-  name,
-  template: "offline",
-  group: "custom",
-  severity: "warning",
-  summary: "Device is offline for at least 30 minutes.",
-  description: "",
-  duration_seconds: 1800,
-  enabled: true,
-  origin: "user",
-  config: {
-    name,
-    duration_seconds: 1800,
-    offline: {},
-    scope: scope && {
-      site_ids: [],
-      device_ids: [],
-      building_ids: [],
-      rack_ids: [],
-      group_ids: [],
-      all_sites: false,
-      ...scope,
-    },
-  },
-  routing: { mode: "default", channel_ids: [] },
+const userRule = (config: RuleConfig): Rule => {
+  const minutes = config.duration_seconds / 60;
+  return {
+    id: config.name,
+    organization_id: "1",
+    name: config.name,
+    template: config.hashrate ? "hashrate" : "offline",
+    group: "custom",
+    severity: "warning",
+    summary: config.hashrate
+      ? `Device hashrate is below its threshold for at least ${minutes} minutes.`
+      : `Device is offline for at least ${minutes} minutes.`,
+    description: "",
+    duration_seconds: config.duration_seconds,
+    enabled: true,
+    origin: "user",
+    config,
+    routing: { mode: "default", channel_ids: [] },
+  };
+};
+
+const scopeOf = (scope: Partial<RuleScope>): RuleScope => ({
+  site_ids: [],
+  device_ids: [],
+  building_ids: [],
+  rack_ids: [],
+  group_ids: [],
+  all_sites: false,
+  ...scope,
 });
 
-const rules = [
-  offlineRule("All devices offline"),
-  offlineRule("North site offline", { site_ids: ["1"] }),
-  offlineRule("North A offline", { device_ids: ["ct1-north-a"] }),
-  offlineRule("Critical devices offline", { device_ids: ["rig-1", "rig-2", "ct1-north-b"] }),
+const offline = { duration_seconds: 1800, offline: {} };
+const storedRules = [
+  userRule({ ...offline, name: "All devices offline" }),
+  userRule({ ...offline, name: "North site offline", scope: scopeOf({ site_ids: ["1"] }) }),
+  userRule({ ...offline, name: "North A offline", scope: scopeOf({ device_ids: ["ct1-north-a"] }) }),
+  userRule({
+    ...offline,
+    name: "Critical devices offline",
+    scope: scopeOf({ device_ids: ["rig-1", "rig-2", "ct1-north-b"] }),
+  }),
+  userRule({
+    name: "North A hashrate",
+    duration_seconds: 1200,
+    hashrate: { mode: "pct_expected", value: 75 },
+    scope: scopeOf({ device_ids: ["ct1-north-a"] }),
+  }),
 ];
+
+const notInStory = async () => {
+  throw new Error("This story has no server for the action");
+};
+
+// Keeps the rules in memory, so a save in the editor shows in the table.
+const AlertsFixture = ({ children }: { children: ReactNode }) => {
+  const [rules, setRules] = useState(storedRules);
+  const alerts: UseAlertsResult = {
+    rules,
+    maintenanceWindows: [],
+    loading: false,
+    refresh: async () => {},
+    createRule: async (config) => {
+      const created = userRule(config);
+      setRules((current) => [...current, created]);
+      return created;
+    },
+    updateRule: async (id, config) => {
+      const updated = { ...userRule(config), id };
+      setRules((current) => current.map((rule) => (rule.id === id ? updated : rule)));
+      return updated;
+    },
+    pauseRule: notInStory,
+    resumeRule: notInStory,
+    removeRule: notInStory,
+    setRuleRouting: notInStory,
+    createMaintenanceWindow: notInStory,
+    updateMaintenanceWindow: notInStory,
+    removeMaintenanceWindow: notInStory,
+  };
+  return <AlertsContext.Provider value={alerts}>{children}</AlertsContext.Provider>;
+};
 
 const edit = async (name: string) => {
   const page = within(document.body);
@@ -61,24 +112,30 @@ const edit = async (name: string) => {
   await userEvent.click(await page.findByText("Edit"));
 };
 
+const READ_PERMISSIONS = ["alert:manage", "site:read", "fleet:read", "miner:read", "rack:read"];
+
 const meta = {
   title: "Proto Fleet/Alerts/Rules",
   component: RulesSection,
   decorators: [
     (Story) => (
-      <AlertsContext.Provider value={{ rules, maintenanceWindows: [] } as unknown as UseAlertsResult}>
+      <AlertsFixture>
         <div className="p-6">
           <Story />
         </div>
-      </AlertsContext.Provider>
+      </AlertsFixture>
     ),
   ],
   beforeEach: () => {
     const { permissions, setPermissions } = useFleetStore.getState().auth;
-    setPermissions(["alert:manage", "site:read", "fleet:read", "miner:read", "rack:read"]);
+    setPermissions(READ_PERMISSIONS);
     spyOn(containersClient, "listContainers").mockResolvedValue(create(ListContainersResponseSchema, { containers }));
-    spyOn(fleetManagementClient, "listMinerStateSnapshots").mockResolvedValue(
-      create(ListMinerStateSnapshotsResponseSchema),
+    // The miner list has no containers, so the North site reports no miners.
+    spyOn(fleetManagementClient, "listMinerStateSnapshots").mockImplementation(async ({ filter }) =>
+      create(
+        ListMinerStateSnapshotsResponseSchema,
+        filter?.siteIds?.length ? {} : { miners, totalMiners: miners.length },
+      ),
     );
     return () => setPermissions(permissions);
   },
@@ -98,5 +155,15 @@ export const SelectContainers: Story = {
   },
 };
 
-// The miner list has no containers, so this site reports no miners.
 export const EditSiteWithOnlyContainers: Story = { play: () => edit("North site offline") };
+
+// A CT1 reports no expected hashrate, so the preview explains what a percentage detects.
+export const EditContainerPercentageRule: Story = { play: () => edit("North A hashrate") };
+
+// Without site:read, the editor cannot tell which of the saved devices are containers.
+export const EditWithoutContainerAccess: Story = {
+  beforeEach: () => {
+    useFleetStore.getState().auth.setPermissions(READ_PERMISSIONS.filter((permission) => permission !== "site:read"));
+  },
+  play: () => edit("Critical devices offline"),
+};

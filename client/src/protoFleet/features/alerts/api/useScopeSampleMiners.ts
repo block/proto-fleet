@@ -23,8 +23,7 @@ export interface ScopeSampleResult {
 // facets AND server-side, so each dimension fetches separately and merges to keep union semantics.
 export function useScopeSampleMiners(enabled: boolean, scope: UseAlertScopeResult): ScopeSampleResult {
   const { listSites } = useSites();
-  const [sample, setSample] = useState<MinerStateSnapshot[]>([]);
-  const [total, setTotal] = useState<number | null>(null);
+  const [result, setResult] = useState<{ scopeKey: string } & Pick<ScopeSampleResult, "sample" | "total">>();
   const [loading, setLoading] = useState(false);
 
   const scopeKey = JSON.stringify({
@@ -92,14 +91,10 @@ export function useScopeSampleMiners(enabled: boolean, scope: UseAlertScopeResul
           }
         }
         if (cancelled) return;
-        setSample([...byId.values()].slice(0, SCOPE_SAMPLE_SIZE));
-        setTotal(exactTotal);
+        setResult({ scopeKey, sample: [...byId.values()].slice(0, SCOPE_SAMPLE_SIZE), total: exactTotal });
       } catch {
         // Preview only: a failed sample never blocks the form; the summary text still renders.
-        if (!cancelled) {
-          setSample([]);
-          setTotal(null);
-        }
+        if (!cancelled) setResult(undefined);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -113,5 +108,7 @@ export function useScopeSampleMiners(enabled: boolean, scope: UseAlertScopeResul
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, scopeKey, listSites]);
 
-  return { sample, total, loading };
+  // While a new scope loads, the miners of the previous one do not describe it.
+  const current = result?.scopeKey === scopeKey ? result : undefined;
+  return { sample: current?.sample ?? [], total: current?.total ?? null, loading };
 }

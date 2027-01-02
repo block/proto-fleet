@@ -2,14 +2,21 @@ import { useMemo, useState } from "react";
 import type { Container } from "./generated/containers/v1/containers_pb";
 import { useContainers } from "./useContainers";
 import { useHasPermission } from "@/protoFleet/store";
+import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 const NO_CONTAINERS: Container[] = [];
+
+// ListContainers returns a container only to callers holding all three at its site.
+const READ_PERMISSIONS = ["site:read", "fleet:read", "miner:read"];
 
 export interface ContainerCatalog {
   canRead: boolean;
   // Undefined until a catalog loads. Empty for a caller who cannot read containers.
   containers: Container[] | undefined;
   identifiers: ReadonlySet<string>;
+  // True once the catalog has every container. Until then, or for a caller who
+  // cannot read the containers at every site, a device outside it can be one.
+  complete: boolean;
   // Both describe a catalog that has not loaded yet. A later refresh sets neither.
   loading: boolean;
   failed: boolean;
@@ -17,25 +24,32 @@ export interface ContainerCatalog {
 
 // A target scope keeps miners and containers in one list of device
 // identifiers. The catalog of readable containers tells them apart.
-export function useContainerCatalog(enabled = true): ContainerCatalog {
+// Without `poll`, the requests stop when one catalog has loaded.
+export function useContainerCatalog(enabled = true, poll = true): ContainerCatalog {
   const canReadSites = useHasPermission("site:read");
   const canReadFleet = useHasPermission("fleet:read");
   const canReadMiners = useHasPermission("miner:read");
-  // ListContainers returns a container only to callers holding all three.
   const canRead = canReadSites && canReadFleet && canReadMiners;
-  const latest = useContainers([], false, enabled && canRead);
+  // An assignment at a site replaces the organization permissions there.
+  const sitePermissions = useFleetStore((state) => state.auth.sitePermissions);
+  const canReadEverySite =
+    canRead &&
+    Object.values(sitePermissions).every((site) => READ_PERMISSIONS.every((key) => site.permissions.includes(key)));
   // The last catalog that loaded. A failed refresh keeps it, so an error never
   // turns saved containers into miners for the miner picker to drop.
   const [loaded, setLoaded] = useState<Container[]>();
-  if (enabled && canRead && !latest.loading && latest.error === undefined && latest.containers !== loaded) {
+  const active = enabled && canRead && (poll || loaded === undefined);
+  const latest = useContainers([], false, active);
+  if (active && !latest.loading && latest.error === undefined && latest.containers !== loaded) {
     setLoaded(latest.containers);
   }
   const containers = canRead ? loaded : NO_CONTAINERS;
+  const complete = canReadEverySite && containers !== undefined;
   const failed = containers === undefined && latest.error !== undefined;
   const loading = enabled && containers === undefined && !failed;
   const identifiers = useMemo(() => new Set(containers?.map((container) => container.deviceIdentifier)), [containers]);
   return useMemo(
-    () => ({ canRead, containers, identifiers, loading, failed }),
-    [canRead, containers, identifiers, loading, failed],
+    () => ({ canRead, containers, identifiers, complete, loading, failed }),
+    [canRead, containers, identifiers, complete, loading, failed],
   );
 }
